@@ -51,6 +51,13 @@ npm run dev           # http://localhost:3000
 
 ## Demo logins (password for all: `Password123!`)
 
+There are two sign-in pages:
+
+- **`/login` (customers)**: Google, Apple, or a 6-digit code and one-tap link by email. No password; the first
+  sign-in creates the account. Business, supplier and staff emails are sent to Business login.
+- **`/business/login` (takeaways, suppliers and staff)**: email and password, then staff use their authenticator
+  app, and business accounts that turned it on in `/dashboard/security` get a code by text (Twilio Verify).
+
 | Role           | Email                     | What to try                                            |
 | -------------- | ------------------------- | ------------------------------------------------------ |
 | Super admin    | admin@truoffers.co.uk     | `/admin`: every module, including plans, billing, settings and the admin team |
@@ -58,13 +65,14 @@ npm run dev           # http://localhost:3000
 | Business owner | owner@bellanapoli.co.uk   | `/dashboard`: offers, promote, insights, team, billing (verified, Professional plan) |
 | Business staff | staff@bellanapoli.co.uk   | `/dashboard`: offers only; billing and team are owner-only |
 | Claimant       | li@goldendragon.example   | `/dashboard/verification`: a claim waiting for review (approve it as the moderator) |
-| Customer       | customer@example.com      | Follow takeaways, save offers, report an offer         |
+| Customer       | customer@example.com      | Sign in at `/login` with an email code; follow takeaways, save offers, report an offer |
 | Supplier       | sales@packright.co.uk     | `/dashboard`: lead inbox                               |
 
 Staff accounts sign in with two-factor authentication. Locally, either add the seed's dev secret
 `JBSWY3DPEHPK3PXPTRUOFFERSDEVONLY` to an authenticator app, or set `ADMIN_2FA_DISABLED=true` in
-`backend/.env` (ignored in production). In development the claim phone check shows its code on
-screen instead of sending an SMS, and emails go to the log in `/admin/notifications`.
+`backend/.env` (ignored in production). In development the claim phone check, business sign-in codes by
+text and customer email codes show their code on screen instead of sending it, and emails go to the log
+in `/admin/notifications`.
 
 ## MVP spec (October 2026)
 
@@ -80,9 +88,15 @@ Where the two disagree, the MVP spec wins.
   businesses switch between them in the dashboard.
 - **Audit log**: every admin, moderator and owner action, with before and after values, in
   `/admin/audit` (filters and CSV). Entries can't be edited.
+- **Business sign-up (`/claim-your-business`)**: four steps with a progress bar: find your takeaway
+  (claim it, or add a new one with a duplicate check), verify the shop phone by SMS or call, create the
+  account, choose a plan (Free, Standard or Professional). The first two steps work before there is an
+  account; progress is saved on the server under a token the browser keeps, so people can leave and come
+  back. Codes to one shop line are capped across sign-ups, and guests pass reCAPTCHA when it is set up.
+  A paid plan chosen here starts from Plan and billing once the business is verified.
 - **Claim and verification**: claim an existing listing or add a new one (with a duplicate check),
   pass a phone check by SMS or voice (Twilio Verify; 3 attempts, 10 minutes) to reach level 1
-  (drafts only), then add one more piece of evidence: a document (private storage), a domain email
+  (drafts only), confirm the account email, then add one more piece of evidence: a document (private storage), a domain email
   or website meta tag, a food hygiene (FHRS) match, or a shop-front photo with a code. A moderator
   reviews it side by side with a checklist and can approve, ask for more information (the claim
   closes after 14 days) or reject with a reason. A second claim on an owned listing freezes it as a
@@ -102,7 +116,7 @@ Where the two disagree, the MVP spec wins.
   moderation with the rules editor, reports, businesses (create, edit, merge, change owner, set
   level, suspend, view as business), users (edit, reset link, ban, GDPR delete, login history),
   plans, promotions, subscriptions and payments (refunds), coupons, categories and cities, content
-  (homepage blocks, banners, FAQs, help pages), email templates, admin team, audit log, settings,
+  (homepage blocks, banners, FAQs, owner testimonials for /business, help pages), email templates, admin team, audit log, settings,
   and the import robot. Lists have search, filters, bulk actions where they make sense, CSV export
   and a detail drawer.
 - **Reports**: customers report an offer (guests pass reCAPTCHA). Reports from three different
@@ -390,14 +404,41 @@ After upgrading, run `npm run migrate:scraper` (or `migrate:scraper:prod` in the
 It is idempotent: it registers the built-in adapters and creates the indexes for every phase.
 Unless provider review is on, it also releases websites held for a provider that isn't blocked.
 
+## Site-wide: app, SEO, privacy, accessibility
+
+- **Installable app and web push.** `app/manifest.ts` plus `public/sw.js` (offline page at `/offline`, cached
+  build files, push display). Following a takeaway shows a small "turn on notifications" card; the browser's
+  permission dialog only opens from its button, and "Not now" waits 30 days. On an iPhone in Safari it explains
+  Add to Home Screen first (iOS 16.4+ delivers push to installed web apps only). Each device can be switched in
+  the takeaway page's alerts sheet. Push needs `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`
+  (`npx web-push generate-vapid-keys`, set once, never rotate); without them the site never asks. The service
+  worker only registers in production builds (`NEXT_PUBLIC_SW_IN_DEV=1` to try it under `next dev`).
+- **Titles and structured data.** Every page has its own title (`%s | TruOffers`; business pages
+  `… | TruOffers for Business`), e.g. "Bella Napoli, Leeds – Offers & Deals | TruOffers". Takeaway pages get
+  their title, description and Restaurant + Offer JSON-LD from a server layout; private pages are noindex.
+- **Cookies (UK GDPR / PECR).** A banner with equal Accept / Reject before anything optional is stored. The
+  only optional item is an anonymous visit ID for analytics; events are still counted without it (Insights
+  needs the totals) but carry no ID. Details and the choice live at `/cookies` (`lib/consent.ts`).
+- **Funnel events.** postcode_search, filter_apply, offer_detail_view, code_copy, order_click, call_click,
+  follow (server side) and sign_up (server side, every sign-up route), plus the push prompt's events.
+- **Images.** Uploaded photos are served as AVIF/WebP at the requested width: `/api/files/public/…?w=640`
+  (`lib/images.ts` builds the srcset; each size is made once with sharp and stored under `variants/`).
+- **Accessibility and motion.** Tokens meet 4.5:1 in light and dark, focus rings turn yellow on green, small
+  controls have 44px hit areas, and "reduce motion" switches off page transitions and animations. Pages
+  crossfade with React's `<ViewTransition>` (offer labels morph from the card into the offer page).
+- **Dark mode.** Follows the device, with a Device / Light / Dark switch in the top bar, the menu and
+  `/account`. Tokens are re-pointed under `[data-theme="dark"]` in `app/globals.css`.
+- **Design system.** `/design-system` (not indexed) renders the real tokens, type, buttons, chips, cards,
+  fields, icons and cuisine illustrations.
+
 ## Not yet built
 
 Honest gaps against the blueprint, so nobody plans around something that isn't there:
 
 - **Native mobile apps (§13)**: no iOS or Android app; the blueprint puts them in V2. The site is
-  responsive and installable (it has a web app manifest, so phones can add it to the home screen).
-- **Web push notifications**: campaigns and alerts reach people by email, text and the in-app
-  notification bell, not by browser push.
+  responsive and installable as an app with web push (see "Site-wide" above).
+- **Push for campaigns**: web push carries only "new offer from a takeaway you follow"; campaigns still go
+  by email and text.
 
 The blueprint's `email_domain` and `google_profile_match` claim methods were replaced by the MVP spec's
 evidence list (domain email or website meta tag, FHRS match, documents, shop-front photo).
@@ -492,7 +533,7 @@ gitignored.
 | `.env.build` | build machine (Mac/CI) | `build-and-push.sh` | `SITE_URL`, `PLATFORM`, `REGISTRY`, public client IDs — **no secrets** |
 | `.env` (repo root) | **VPS only** | `docker compose` / `deploy.sh` | `SITE_DOMAIN`, `SITE_URL`, `JWT_SECRET`, Stripe/API keys |
 
-Every optional key (Stripe, Twilio, Resend, reCAPTCHA, S3, OAuth, Google Places, Anthropic) degrades
+Every optional key (Stripe, Twilio, Resend, reCAPTCHA, S3, OAuth, Google Places, Anthropic, VAPID) degrades
 gracefully when blank: the feature switches to mock or template mode rather than crashing. Stripe,
 Twilio, Resend and reCAPTCHA keys can also be entered in `/admin/settings` after deploying; a key
 saved there wins over the environment. They're encrypted with `SETTINGS_ENCRYPTION_KEY` (or
