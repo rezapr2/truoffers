@@ -24,6 +24,13 @@ interface Faq {
   question: string;
   answer: string;
 }
+interface Testimonial {
+  quote: string;
+  author: string;
+  business: string;
+  town?: string;
+  active: boolean;
+}
 interface HelpPage {
   _id: string;
   slug: string;
@@ -37,6 +44,7 @@ const TABS = [
   { value: 'home', label: 'Homepage' },
   { value: 'banners', label: 'Banners' },
   { value: 'faqs', label: 'FAQs' },
+  { value: 'testimonials', label: 'Testimonials' },
   { value: 'help', label: 'Help pages' },
 ] as const;
 type Tab = (typeof TABS)[number]['value'];
@@ -282,6 +290,72 @@ function Faqs() {
   );
 }
 
+function Testimonials() {
+  const { data, error, setData } = useApi<Testimonial[]>('/admin/content/testimonials');
+  const action = useAction();
+  const [draft, setDraft] = useState<Testimonial[] | null>(null);
+  if (!data) return error ? <Feedback error={error} /> : <Spinner />;
+  const list = draft ?? data;
+  const update = (i: number, patch: Partial<Testimonial>) => setDraft(list.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  const move = (i: number, to: number) => setDraft(list.map((x, j) => (j === to ? list[i] : j === i ? list[to] : x)));
+  const save = async () => {
+    const result = await action.run('save', () => api<Testimonial[]>('/admin/content/testimonials', { method: 'PUT', body: JSON.stringify({ testimonials: list }) }), 'Testimonials saved');
+    if (result) {
+      setData(result);
+      setDraft(null);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-muted">
+        Quotes from takeaway owners on the For business page (/business). The section only appears once at least one is showing. Use real owners’ words, with their permission.
+      </p>
+      <Feedback error={action.error} notice={action.notice} />
+      {list.length === 0 && <EmptyState title="No testimonials yet">Add a quote from an owner to show the section on the For business page.</EmptyState>}
+      {list.map((t, i) => (
+        <Card key={i}>
+          <div className="flex flex-col gap-3">
+            <Field label="Quote">
+              <textarea rows={3} maxLength={600} className={inputClass} value={t.quote} onChange={(e) => update(i, { quote: e.target.value })} />
+            </Field>
+            <div className="grid md:grid-cols-3 gap-3">
+              <Field label="Owner’s name">
+                <input className={inputClass} maxLength={80} value={t.author} onChange={(e) => update(i, { author: e.target.value })} />
+              </Field>
+              <Field label="Takeaway">
+                <input className={inputClass} maxLength={120} value={t.business} onChange={(e) => update(i, { business: e.target.value })} />
+              </Field>
+              <Field label="Town (optional)">
+                <input className={inputClass} maxLength={80} value={t.town ?? ''} onChange={(e) => update(i, { town: e.target.value })} />
+              </Field>
+            </div>
+            <div className="flex gap-2 items-center flex-wrap">
+              <Toggle checked={t.active} onChange={(v) => update(i, { active: v })} label="Showing" />
+              <button className={`${btn.small} ml-auto`} disabled={i === 0} onClick={() => move(i, i - 1)}>
+                ↑ Up
+              </button>
+              <button className={btn.small} disabled={i === list.length - 1} onClick={() => move(i, i + 1)}>
+                ↓ Down
+              </button>
+              <button className={btn.smallDanger} onClick={() => setDraft(list.filter((_, j) => j !== i))}>
+                Remove
+              </button>
+            </div>
+          </div>
+        </Card>
+      ))}
+      <div className="flex gap-3">
+        <button className={btn.secondary} onClick={() => setDraft([...list, { quote: '', author: '', business: '', town: '', active: true }])}>
+          <PlusIcon className="w-4 h-4" /> Add testimonial
+        </button>
+        <button className={btn.primary} disabled={!draft || !!action.busy} onClick={save}>
+          Save testimonials
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function HelpPages() {
   const { data, error, reload } = useApi<HelpPage[]>('/admin/content/help');
   const action = useAction();
@@ -398,6 +472,7 @@ export default function AdminContentPage() {
         {tab === 'home' && <HomeBlocks />}
         {tab === 'banners' && <Banners />}
         {tab === 'faqs' && <Faqs />}
+        {tab === 'testimonials' && <Testimonials />}
         {tab === 'help' && <HelpPages />}
       </AdminPage>
     </RequireCapability>

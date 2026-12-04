@@ -55,3 +55,19 @@ export function offerSummary(offer: Offer): string {
   else parts.push('ongoing');
   return parts.join(', ');
 }
+
+/** Which ways of ordering an offer's own words mention: "first collection order" says collection only. */
+export function channelsMentioned(...texts: string[]): { collection: boolean; delivery: boolean } {
+  const text = texts.join(' ').toLowerCase();
+  return {
+    collection: /\bcollect(ion|ed|ing)?\b|\bpick[ -]?up\b|\btake[ -]?away only\b/.test(text),
+    delivery: /\bdeliver(y|ies|ed)?\b/.test(text),
+  };
+}
+
+/** Deal types that only make sense one way: free delivery is for delivery, a collection discount for collection. */
+export const CHANNEL_FOR_TYPE: Record<string, { delivery: boolean; collection: boolean }> = {
+  free_delivery: { delivery: true, collection: false },
+  delivery_discount: { delivery: true, collection: false },
+  collection_discount: { delivery: false, collection: true },
+};

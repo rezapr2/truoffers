@@ -1,4 +1,6 @@
-export const metadata = { title: 'Privacy policy — TruOffers' };
+import Link from 'next/link';
+
+export const metadata = { title: 'Privacy policy' };
 
 export default function PrivacyPage() {
   return (
@@ -13,6 +15,10 @@ export default function PrivacyPage() {
         <p>
           We never sell personal data. Aggregated, anonymised trends (e.g. “demand for pizza in M14”)
           may be shared with listed businesses and suppliers.
+        </p>
+        <p>
+          What we keep in your browser, and your choice about analytics, is explained on our{' '}
+          <Link href="/cookies" className="text-primary underline underline-offset-2">cookies page</Link>.
         </p>
         <p>
           You can request deletion of your account and data at any time via

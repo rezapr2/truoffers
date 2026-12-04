@@ -9,17 +9,17 @@ import { useBusiness } from '@/lib/business-context';
 import { ukDateInputValue } from '@/lib/dates';
 import type { Offer } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, Toggle } from '@/components/ui';
-import { CheckIcon, UploadIcon } from '@/components/icons';
+import { CheckIcon, GiftIcon, MealBoxIcon, SparklesIcon, UploadIcon } from '@/components/icons';
 import VerifiedBadge from '@/components/VerifiedBadge';
-import { REDEEM_LABELS, WEEKDAY_LABELS } from './offer-meta';
+import { CHANNEL_FOR_TYPE, REDEEM_LABELS, WEEKDAY_LABELS, channelsMentioned } from './offer-meta';
 import { UpgradeHint } from './shared';
 
 const TYPES = [
   { value: 'percent', label: '% off', hint: 'e.g. 20% off orders over £15', icon: '％' },
   { value: 'fixed', label: '£ off', hint: 'e.g. £5 off your first order', icon: '£' },
   { value: 'bogof', label: '2-for-1', hint: 'Buy one, get one free', icon: '2×' },
-  { value: 'free_item', label: 'Freebie', hint: 'e.g. free garlic bread', icon: '🎁' },
-  { value: 'meal_deal', label: 'Meal deal', hint: 'A bundle at a set price', icon: '🍱' },
+  { value: 'free_item', label: 'Freebie', hint: 'e.g. free garlic bread', icon: <GiftIcon className="w-7 h-7" /> },
+  { value: 'meal_deal', label: 'Meal deal', hint: 'A bundle at a set price', icon: <MealBoxIcon className="w-7 h-7" /> },
   { value: 'custom', label: 'Other', hint: 'Anything else', icon: '✦' },
 ] as const;
 
@@ -31,6 +31,12 @@ const REDEEM = [
 ] as const;
 
 const STEPS = ['Offer type', 'Details', 'How to redeem', 'Schedule'] as const;
+
+const CHANNEL_CHOICES = [
+  { label: 'Collection & delivery', collection: true, delivery: true },
+  { label: 'Collection only', collection: true, delivery: false },
+  { label: 'Delivery only', collection: false, delivery: true },
+];
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 interface FormState {
@@ -176,6 +182,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
     const errors: Record<number, string | null> = { 0: null, 1: null, 2: null, 3: null };
     if (['percent', 'fixed'].includes(form.discountType) && !(Number(form.value) > 0)) errors[0] = form.discountType === 'percent' ? 'Enter the percentage off' : 'Enter the amount off';
     if (form.title.trim().length < 4) errors[1] = 'Give the offer a title (at least 4 characters)';
+    else if (!form.collection && !form.delivery) errors[1] = 'Choose whether it’s for collection, delivery or both';
     if (form.redemptionType === 'code' && !form.code.trim()) errors[2] = 'Enter the coupon code';
     if (form.redemptionType === 'direct_link' && !form.redemptionUrl.trim() && !business?.orderUrl) errors[2] = 'Add the link to your ordering page';
     if (!form.ongoing && !form.endsAt) errors[3] = 'Pick an end date, or make it ongoing';
@@ -183,6 +190,20 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
     if ((form.dailyStartTime && !form.dailyEndTime) || (!form.dailyStartTime && form.dailyEndTime)) errors[3] = 'Set both times of the time window';
     return errors;
   }, [form, business?.orderUrl]);
+
+  // The offer's own words against "Available for": "first collection order" shouldn't be offered for delivery too
+  const mentioned = channelsMentioned(form.title, form.description, form.terms);
+  const channelClash: { message: string; fix: Partial<FormState>; fixLabel: string } | null = (() => {
+    const inTitle = !!form.title && channelsMentioned(form.title)[mentioned.collection && !mentioned.delivery ? 'collection' : 'delivery'];
+    const where = inTitle ? 'Your title says' : 'Your description or terms say';
+    if (mentioned.collection && !mentioned.delivery && form.delivery) {
+      return { message: `${where} collection, but this offer is set for ${form.collection ? 'collection & delivery' : 'delivery only'}.`, fix: { collection: true, delivery: false }, fixLabel: 'Make it collection only' };
+    }
+    if (mentioned.delivery && !mentioned.collection && form.collection && !CHANNEL_FOR_TYPE[form.discountType]) {
+      return { message: `${where} delivery, but this offer is set for ${form.delivery ? 'collection & delivery' : 'collection only'}.`, fix: { collection: false, delivery: true }, fixLabel: 'Make it delivery only' };
+    }
+    return null;
+  })();
 
   if (!business || !manage) return null;
 
@@ -307,10 +328,13 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                   <button
                     key={t.value}
                     type="button"
-                    onClick={() => set('discountType', t.value)}
+                    onClick={() =>
+                      // A delivery- or collection-only deal type sets "Available for" to match
+                      setForm((f) => ({ ...f, discountType: t.value, ...(CHANNEL_FOR_TYPE[t.value] ?? {}) }))
+                    }
                     className={`text-left rounded-2xl border p-4 cursor-pointer transition-colors ${form.discountType === t.value ? 'border-primary bg-tint-blue' : 'border-line hover:border-primary'}`}
                   >
-                    <div className="text-2xl mb-1">{t.icon}</div>
+                    <div className="text-2xl mb-1 h-8 flex items-center">{t.icon}</div>
                     <div className="font-extrabold">{t.label}</div>
                     <div className="text-[12.5px] text-muted">{t.hint}</div>
                   </button>
@@ -335,7 +359,13 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                   <input value={form.title} maxLength={120} onChange={(e) => set('title', e.target.value)} className={inputClass} placeholder="e.g. 20% off orders over £15" />
                   {flags?.aiOfferWriter && (
                     <button type="button" onClick={writeWithAi} disabled={busy === 'ai'} className={`${btn.secondary} whitespace-nowrap`}>
-                      {busy === 'ai' ? 'Writing…' : '✨ Write it'}
+                      {busy === 'ai' ? (
+                        'Writing…'
+                      ) : (
+                        <>
+                          <SparklesIcon className="w-4 h-4" /> Write it
+                        </>
+                      )}
                     </button>
                   )}
                 </div>
@@ -367,11 +397,42 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                   )}
                 </div>
               </Field>
-              <div className="flex flex-col gap-3">
-                <Toggle checked={form.delivery} onChange={(v) => set('delivery', v)} label="Valid for delivery" />
-                <Toggle checked={form.collection} onChange={(v) => set('collection', v)} label="Valid for collection" />
-                <Toggle checked={form.newCustomersOnly} onChange={(v) => set('newCustomersOnly', v)} label="New customers only" />
-              </div>
+              <Field label="Available for" required hint="Shown on the offer as “Available for”. Keep it the same as your title and terms.">
+                <div className="flex gap-2 flex-wrap" role="radiogroup" aria-label="Available for">
+                  {CHANNEL_CHOICES.map((c) => {
+                    const on = form.collection === c.collection && form.delivery === c.delivery;
+                    const locked = !!CHANNEL_FOR_TYPE[form.discountType] && !on;
+                    return (
+                      <button
+                        key={c.label}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        disabled={locked}
+                        onClick={() => setForm((f) => ({ ...f, collection: c.collection, delivery: c.delivery }))}
+                        className={`text-sm font-bold px-4 py-2.5 rounded-full border cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                          on ? 'border-primary bg-tint-blue text-primary' : 'border-line hover:border-primary'
+                        }`}
+                      >
+                        {c.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+              {channelClash && (
+                <Alert
+                  tone="warning"
+                  action={
+                    <button type="button" className={btn.small} onClick={() => setForm((f) => ({ ...f, ...channelClash.fix }))}>
+                      {channelClash.fixLabel}
+                    </button>
+                  }
+                >
+                  {channelClash.message}
+                </Alert>
+              )}
+              <Toggle checked={form.newCustomersOnly} onChange={(v) => set('newCustomersOnly', v)} label="New customers only" />
             </>
           )}
 

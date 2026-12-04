@@ -4,6 +4,31 @@ const nextConfig: NextConfig = {
   // Emits .next/standalone with a minimal server.js so the production image
   // ships without node_modules. See the Docker stage in ./Dockerfile.
   output: "standalone",
+  // React's <ViewTransition>: pages crossfade and an offer's label morphs from the list into the offer page.
+  // Browsers without the View Transitions API just navigate; "reduce motion" turns it off (globals.css).
+  experimental: {
+    viewTransition: true,
+  },
+  // The service worker must never be cached, or a fix to it would take days to reach installed apps
+  async headers() {
+    return [
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
+    ];
+  },
+  // Pricing and the supplier marketplace moved into the For business area
+  async redirects() {
+    return [
+      { source: "/pricing", destination: "/business/pricing", permanent: true },
+      { source: "/suppliers", destination: "/business/suppliers", permanent: true },
+      { source: "/suppliers/:slug", destination: "/business/suppliers/:slug", permanent: true },
+    ];
+  },
 };
 
 export default nextConfig;

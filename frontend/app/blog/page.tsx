@@ -3,7 +3,7 @@ import PageHero from '@/components/PageHero';
 import { serverApi } from '@/lib/server-api';
 import BlogCover from '@/components/BlogCover';
 
-export const metadata = { title: 'Blog — TruOffers', description: 'Guides for takeaway customers and owners, and news from TruOffers.' };
+export const metadata = { title: 'Blog', description: 'Guides for takeaway customers and owners, and news from TruOffers.' };
 
 interface PostSummary {
   _id: string;

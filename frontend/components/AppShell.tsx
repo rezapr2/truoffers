@@ -6,13 +6,18 @@ import { useState } from 'react';
 import { isStaff, useAuth } from '@/lib/auth-context';
 import { useSite } from '@/lib/site';
 import Logo from './Logo';
+import MobileTabBar from './MobileTabBar';
 import Sidebar from './Sidebar';
 import TopNav from './TopNav';
+import BusinessNav from './business/BusinessNav';
+import { inBusinessArea } from './nav';
 import { CloseIcon, MenuIcon } from './icons';
 
 // The signed-in workspaces get the sidebar layout (supplied by their own layouts); everything else is the public site
 const APP_PREFIXES = ['/dashboard', '/admin'];
-const ALWAYS_OPEN = ['/login', '/reset-password', '/forgot-password'];
+const ALWAYS_OPEN = ['/login', '/business/login', '/reset-password', '/forgot-password'];
+// Full-page screens with their own look: no customer top bar or footer
+const BARE = ['/business/login'];
 
 /** Shown on every page while an admin is viewing the site as a business owner (read-only). */
 function ImpersonationBanner() {
@@ -46,7 +51,7 @@ function Maintenance({ message }: { message: string }) {
         </div>
         <h1 className="font-display text-3xl font-extrabold mb-3">We’ll be right back</h1>
         <p className="text-leaf-soft/85 leading-relaxed">{message}</p>
-        <Link href="/login" className="inline-block mt-8 text-sm font-bold text-sun underline underline-offset-4">
+        <Link href="/business/login" className="inline-block mt-8 text-sm font-bold text-sun underline underline-offset-4">
           Staff sign-in
         </Link>
       </div>
@@ -69,6 +74,15 @@ export default function AppShell({ children, footer }: { children: React.ReactNo
     return <Maintenance message={site.maintenanceMessage} />;
   }
 
+  if (BARE.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+    return (
+      <>
+        <ImpersonationBanner />
+        {children}
+      </>
+    );
+  }
+
   if (isWorkspace) {
     return (
       <>
@@ -79,9 +93,11 @@ export default function AppShell({ children, footer }: { children: React.ReactNo
   }
 
   return (
-    <div className="theme-public min-h-screen bg-card flex flex-col">
+    // On phones the bottom tab bar covers the last 4rem (plus the home-indicator area), so the page ends above it
+    <div className="theme-public min-h-screen bg-card flex flex-col pb-[calc(4rem+1px+env(safe-area-inset-bottom))] lg:pb-0">
       <ImpersonationBanner />
       <TopNav onOpenMenu={() => setOpen(true)} />
+      {inBusinessArea(pathname) && <BusinessNav />}
       {open && (
         <div className="lg:hidden fixed inset-0 z-50">
           <button aria-label="Close menu" onClick={() => setOpen(false)} className="absolute inset-0 bg-ink/40 cursor-pointer" />
@@ -99,6 +115,7 @@ export default function AppShell({ children, footer }: { children: React.ReactNo
       )}
       <div className="flex-1 min-w-0 flex flex-col">{children}</div>
       {footer}
+      <MobileTabBar />
     </div>
   );
 }

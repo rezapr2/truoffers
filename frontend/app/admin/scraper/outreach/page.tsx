@@ -53,7 +53,7 @@ function InvitationPanel({ pack, onClose }: { pack: InvitationPack; onClose: () 
         </div>
         <div className="flex flex-col items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={pack.qrCode} alt="QR code for the claim link" className="w-44 h-44 rounded-xl border border-line bg-white" />
+          <img src={pack.qrCode} alt="QR code for the claim link" className="w-44 h-44 rounded-xl border border-line bg-[#fff]" />
           <a href={pack.qrCode} download={`claim-${pack.invitation.tokenHint}.png`} className={btn.outline}>Download QR</a>
         </div>
       </div>

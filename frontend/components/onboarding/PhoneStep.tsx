@@ -1,0 +1,146 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { api, errorMessage } from '@/lib/api';
+import { track } from '@/lib/analytics';
+import { useAuth } from '@/lib/auth-context';
+import type { OnboardingView } from '@/lib/onboarding';
+import { useRecaptcha } from '@/lib/recaptcha';
+import { useSite } from '@/lib/site';
+import CodeInput from '../CodeInput';
+import { Alert, btn } from '../ui';
+import { PhoneIcon } from '../icons';
+
+/** Step 2: a code by text or call to the shop line proves the person can answer it. */
+export default function PhoneStep({
+  token,
+  view,
+  onView,
+  onChangeBusiness,
+}: {
+  token: string;
+  view: OnboardingView;
+  onView: (view: OnboardingView) => void;
+  onChangeBusiness: () => void;
+}) {
+  const { user } = useAuth();
+  const site = useSite();
+  const { ref: captchaRef, token: captchaToken, failed: captchaFailed, required: captchaRequired } = useRecaptcha(user ? undefined : site?.recaptchaSiteKey);
+  const [code, setCode] = useState('');
+  const [devCode, setDevCode] = useState<string | null>(null);
+  const [wait, setWait] = useState(0);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const check = view.phoneCheck;
+  const business = view.business;
+  const sent = !!check.sentAt;
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  async function send(channel: 'sms' | 'call') {
+    setBusy(channel);
+    setError(null);
+    try {
+      const res = await api<{ devCode?: string }>(`/onboarding/${token}/phone/send`, {
+        method: 'POST',
+        body: JSON.stringify({ channel, recaptchaToken: captchaToken ?? undefined }),
+      });
+      setDevCode(res.devCode ?? null);
+      setCode('');
+      setWait(30);
+      onView(await api<OnboardingView>(`/onboarding/${token}`));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function verify(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy('verify');
+    setError(null);
+    try {
+      const next = await api<OnboardingView>(`/onboarding/${token}/phone/verify`, { method: 'POST', body: JSON.stringify({ code }) });
+      track('claim_start', { businessId: business?._id, metadata: { step: 'phone_verified', via: 'onboarding' } });
+      onView(next);
+    } catch (err) {
+      setError(errorMessage(err));
+      setCode('');
+      onView(await api<OnboardingView>(`/onboarding/${token}`).catch(() => view));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const needsCaptcha = captchaRequired && !captchaToken && !sent;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h2 className="font-display text-2xl font-extrabold">Verify the shop phone</h2>
+        <p className="text-sm text-muted mt-1">
+          We’ll send a 6-digit code to the shop line ending <strong className="text-ink">{check.phoneHint?.replace(/^•+\s*/, '')}</strong>. Answer it at the shop to prove the takeaway is yours.
+        </p>
+      </div>
+
+      {business && (
+        <div className="flex items-center gap-4 bg-surface rounded-2xl px-4 py-3">
+          <div className="flex-1 min-w-0">
+            <div className="font-extrabold truncate">
+              {business.name}
+              {business.isNew && <span className="ml-2 text-[11px] font-extrabold uppercase tracking-wide text-muted">New listing</span>}
+            </div>
+            <div className="text-[13px] text-muted truncate">{[business.address, business.town, business.postcode].filter(Boolean).join(', ')}</div>
+          </div>
+          <button type="button" onClick={onChangeBusiness} className={`${btn.link} text-sm flex-none`}>
+            Change
+          </button>
+        </div>
+      )}
+      {business?.hasOwner && (
+        <Alert tone="warning">Someone already runs this listing. If you prove the phone line, our team reviews who runs it and both of you are told.</Alert>
+      )}
+
+      {error && <Alert tone="danger">{error}</Alert>}
+      {devCode && <Alert tone="info">Development only: the code is {devCode}</Alert>}
+
+      {!sent && captchaRequired && <div ref={captchaRef} />}
+      {captchaFailed && <Alert tone="warning">The robot check didn’t load. Refresh the page and try again.</Alert>}
+
+      <div className="flex gap-3 flex-wrap">
+        <button type="button" className={btn.primary} disabled={!!busy || wait > 0 || check.sendsLeft < 1 || needsCaptcha} onClick={() => send('sms')}>
+          <PhoneIcon className="w-4 h-4" />
+          {busy === 'sms' ? 'Sending…' : sent ? 'Text me a new code' : 'Text me a code'}
+        </button>
+        <button type="button" className={btn.secondary} disabled={!!busy || wait > 0 || check.sendsLeft < 1 || needsCaptcha} onClick={() => send('call')}>
+          {busy === 'call' ? 'Calling…' : 'Call the shop instead'}
+        </button>
+        {wait > 0 && <span className="self-center text-[13px] text-muted">You can ask again in {wait}s</span>}
+      </div>
+
+      {sent && (
+        <form onSubmit={verify} className="flex flex-col gap-3 border-t border-line pt-5">
+          <p className="text-sm text-ink-soft">
+            {check.channel === 'call' ? 'We’re calling the shop now. Enter the code you hear.' : 'Enter the code from the text message.'} It works for 10 minutes.
+          </p>
+          <div className="max-w-xs">
+            <CodeInput value={code} onChange={setCode} />
+          </div>
+          <div className="flex items-center gap-4 flex-wrap">
+            <button type="submit" disabled={!!busy || code.length !== 6} className={btn.primary}>
+              {busy === 'verify' ? 'Checking…' : 'Check code'}
+            </button>
+            <span className="text-[13px] text-muted">
+              {check.attemptsLeft} {check.attemptsLeft === 1 ? 'try' : 'tries'} left · {check.sendsLeft} {check.sendsLeft === 1 ? 'code' : 'codes'} left to send
+            </span>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

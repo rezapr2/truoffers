@@ -56,14 +56,28 @@ function loadScript(src: string): Promise<void> {
  */
 export default function SocialLogin({
   role,
+  customerOnly = false,
+  marketingEmails = false,
+  divider = true,
   onSuccess,
 }: {
   role?: string;
+  /** The customer sign-in page: business and staff accounts are sent to Business login. */
+  customerOnly?: boolean;
+  /** "Email me offers and news", ticked on the page: recorded as consent when the account signs in. */
+  marketingEmails?: boolean;
+  /** The "or continue with" rule above the buttons, for when they follow a form. */
+  divider?: boolean;
   /** A session, or the second-factor step staff take next. */
   onSuccess: (step: LoginStep) => void;
 }) {
   const { acceptSession } = useAuth();
   const googleDiv = useRef<HTMLDivElement>(null);
+  // Google's button is set up once; its callback reads the box as it is when clicked
+  const marketing = useRef(marketingEmails);
+  useEffect(() => {
+    marketing.current = marketingEmails;
+  }, [marketingEmails]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,7 +101,7 @@ export default function SocialLogin({
             try {
               const res = await api('/auth/google', {
                 method: 'POST',
-                body: JSON.stringify({ idToken: response.credential, role }),
+                body: JSON.stringify({ idToken: response.credential, role, customerOnly: customerOnly || undefined, marketingEmails: marketing.current || undefined }),
               });
               await finish(res);
             } catch (err) {
@@ -99,7 +113,8 @@ export default function SocialLogin({
           theme: 'outline',
           size: 'large',
           shape: 'pill',
-          width: 360,
+          // Google's button takes 200-400px; fit it to narrow phones
+          width: Math.max(200, Math.min(400, googleDiv.current.offsetWidth || 360)),
           text: 'continue_with',
         });
       })
@@ -107,7 +122,7 @@ export default function SocialLogin({
     return () => {
       cancelled = true;
     };
-  }, [role, finish]);
+  }, [role, customerOnly, finish]);
 
   async function appleSignIn() {
     if (!APPLE_CLIENT_ID) {
@@ -132,7 +147,7 @@ export default function SocialLogin({
       const name = nameObj ? `${nameObj.firstName ?? ''} ${nameObj.lastName ?? ''}`.trim() : undefined;
       const res = await api('/auth/apple', {
         method: 'POST',
-        body: JSON.stringify({ identityToken: response.authorization.id_token, name, role }),
+        body: JSON.stringify({ identityToken: response.authorization.id_token, name, role, customerOnly: customerOnly || undefined, marketingEmails: marketing.current || undefined }),
       });
       await finish(res);
     } catch (err) {
@@ -148,11 +163,13 @@ export default function SocialLogin({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-3 text-[13px] font-bold text-muted">
-        <span className="flex-1 h-px bg-line" />
-        or continue with
-        <span className="flex-1 h-px bg-line" />
-      </div>
+      {divider && (
+        <div className="flex items-center gap-3 text-[13px] font-bold text-muted">
+          <span className="flex-1 h-px bg-line" />
+          or continue with
+          <span className="flex-1 h-px bg-line" />
+        </div>
+      )}
 
       {error && (
         <div className="bg-danger/10 border border-danger/25 text-danger-dark text-[13px] font-bold rounded-xl px-4 py-2.5">

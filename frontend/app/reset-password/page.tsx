@@ -23,8 +23,8 @@ function ResetInner() {
     try {
       const res = await api('/auth/password/reset', { method: 'POST', body: JSON.stringify({ token: params.get('token'), password }) });
       const step = acceptSession(res);
-      // Staff still complete their second step at the normal login.
-      router.push(step.kind === 'session' ? homeFor(step.user) : '/login');
+      // Staff (and business accounts with codes by text) complete their second step at Business login.
+      router.push(step.kind === 'session' ? homeFor(step.user) : '/business/login');
     } catch (err) {
       setError(errorMessage(err));
     } finally {

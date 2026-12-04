@@ -8,10 +8,16 @@ import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Business, Offer } from '@/lib/types';
 import VerifiedBadge, { FoodbellTag } from '@/components/VerifiedBadge';
 import { assetUrl } from '@/lib/api';
+import { responsiveImage } from '@/lib/images';
 import FollowButton from '@/components/FollowButton';
-import OfferFlipCard from '@/components/OfferFlipCard';
-import BusinessJsonLd from '@/components/BusinessJsonLd';
-import ClaimBanner from './ClaimBanner';
+import OfferCard from '@/components/OfferCard';
+import BusinessLogo from '@/components/BusinessLogo';
+import CoverArt from '@/components/CoverArt';
+import FollowAlerts from '@/components/FollowAlerts';
+import { useAuth } from '@/lib/auth-context';
+import { deliveryLabel, mainCuisine, openStatus, ukWeekday } from '@/lib/offer-display';
+import OwnerLink from './OwnerLink';
+import { PhoneIcon, PinIcon } from '@/components/icons';
 
 interface MenuItem {
   _id: string;
@@ -30,12 +36,17 @@ interface ProfileData {
 }
 
 const TABS = ['Offers', 'Menu', 'Reviews', 'Info'] as const;
+const WEEK = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
 export default function BusinessProfilePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
   const [data, setData] = useState<ProfileData | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [tab, setTab] = useState<(typeof TABS)[number]>('Offers');
+  const { user } = useAuth();
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  // Fixed when the page opens: today's row in the hours, and open/closed
+  const [now] = useState(() => new Date());
 
   useEffect(() => {
     api<ProfileData>(`/businesses/${slug}`)
@@ -61,84 +72,112 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
     ? (business.categories as { name?: string }[]).map((c) => c?.name).filter(Boolean).join(' · ')
     : '';
   const sections = [...new Set(menu.map((m) => m.section))];
+  const cuisine = mainCuisine(business);
+  const status = openStatus(business.openingHours, now);
+  const today = ukWeekday(now);
+  const following = !!user?.followedBusinesses?.includes(business._id);
+  const chips = [
+    business.delivery !== false ? deliveryLabel(business) : null,
+    business.collection !== false ? 'Collection' : null,
+    business.minOrder ? `Min order £${business.minOrder}` : null,
+  ].filter(Boolean) as string[];
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     `${business.name} ${business.address ?? ''} ${business.postcode}`,
   )}`;
 
   return (
     <div className="mx-auto max-w-5xl px-5 md:px-10 py-8">
-      <BusinessJsonLd business={business} offers={offers} />
-      {/* Header */}
-      <div className="bg-card border border-line rounded-3xl p-7 md:p-10 mb-5">
-        <div className="flex flex-col md:flex-row gap-6 md:items-center">
-          <div className="w-20 h-20 md:w-24 md:h-24 flex-none rounded-full bg-sun-soft flex items-center justify-center font-display font-extrabold text-3xl text-brand-deep overflow-hidden">
-            {business.logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={assetUrl(business.logoUrl)} alt="" className="w-full h-full object-cover" />
-            ) : (
-              business.name.charAt(0)
-            )}
+      {/* Header: cover (or the cuisine illustrated), logo, what matters before ordering, and Follow as the main action */}
+      <div className="bg-card border border-line rounded-3xl overflow-hidden mb-5">
+        <CoverArt
+          photo={business.coverUrl || business.photos?.[0]}
+          cuisine={cuisine}
+          tintKey={cuisine?.slug ?? business.name}
+          className="h-36 md:h-52"
+          artClass="w-28 h-28 md:w-40 md:h-40 right-8 md:right-16"
+          sizes="(min-width: 1024px) 1024px, 100vw"
+          priority
+        />
+        <div className="px-6 md:px-10 pb-7 md:pb-9">
+          <div className="-mt-12 md:-mt-14 mb-3 relative">
+            <BusinessLogo business={business} size="xl" />
           </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight">
-                {business.name}
-              </h1>
-              <FollowButton businessId={business._id} />
-            </div>
-            <div className="text-sm font-semibold text-muted mt-1">
-              {cats}
-              {business.town ? ` · ${business.town} ${business.postcode}` : ''}
-            </div>
-            <div className="flex gap-3 mt-2 text-sm font-bold flex-wrap">
-              {business.reviews?.rating > 0 && (
-                <span className="text-star">
-                  ★ {business.reviews.rating.toFixed(1)}
-                  <span className="text-muted font-semibold"> ({business.reviews.count})</span>
+          <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight">{business.name}</h1>
+          <div className="text-sm font-semibold text-muted mt-1">
+            {cats}
+            {business.town ? ` · ${business.town} ${business.postcode}` : ''}
+          </div>
+          <div className="flex gap-3 mt-2 text-sm font-bold flex-wrap items-center">
+            {business.reviews?.rating > 0 && (
+              <span className="text-star">
+                ★ {business.reviews.rating.toFixed(1)}
+                <span className="text-muted font-semibold"> ({business.reviews.count})</span>
+              </span>
+            )}
+            <VerifiedBadge level={business.verificationLevel} hygiene={business.fhrsRating} />
+            <FoodbellTag show={business.isFoodbellClient} />
+            {business.followerCount > 0 && <span className="text-muted">{business.followerCount} follower{business.followerCount === 1 ? '' : 's'}</span>}
+          </div>
+
+          {(status || chips.length > 0) && (
+            <div className="flex gap-2 mt-4 flex-wrap text-[13px] font-bold">
+              {status && (
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 ${status.open ? 'bg-verified/10 text-verified' : 'bg-surface text-muted-2'}`}>
+                  <span className={`w-2 h-2 rounded-full ${status.open ? 'bg-verified' : 'bg-muted/50'}`} />
+                  {status.label}
                 </span>
               )}
-              <VerifiedBadge level={business.verificationLevel} hygiene={business.fhrsRating} />
-              <FoodbellTag show={business.isFoodbellClient} />
-              {business.followerCount > 0 && (
-                <span className="text-muted">{business.followerCount} followers</span>
-              )}
+              {chips.map((c) => (
+                <span key={c} className="rounded-full px-3 py-1.5 bg-surface text-ink-soft">
+                  {c}
+                </span>
+              ))}
             </div>
-          </div>
-        </div>
-        <div className="flex gap-3 mt-6 flex-wrap">
-          {business.orderUrl && (
+          )}
+
+          <div className="flex gap-3 mt-6 flex-wrap">
+            <FollowButton businessId={business._id} businessName={business.name} size="lg" className="w-full sm:w-auto" onFollowed={() => setAlertsOpen(true)} />
+            {business.orderUrl && (
+              <a
+                href={referralUrl(business.orderUrl, 'listing')}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => trackOrderClick(e, business.orderUrl!, 'listing', { businessId: business._id })}
+                className="btn-sun flex-1 sm:flex-none text-center font-extrabold text-[15px] px-7 py-3.5 rounded-full"
+              >
+                Order online
+              </a>
+            )}
+            {business.phone && (
+              <a
+                href={`tel:${business.phone}`}
+                onClick={() => track('call_click', { businessId: business._id })}
+                aria-label={`Call ${business.name}`}
+                className="inline-flex items-center justify-center gap-2 border border-line bg-card font-bold w-[52px] sm:w-auto sm:px-6 py-3.5 rounded-full hover:border-primary hover:text-primary transition-colors"
+              >
+                <PhoneIcon className="w-5 h-5 sm:hidden" />
+                <span className="hidden sm:inline">Call</span>
+              </a>
+            )}
             <a
-              href={referralUrl(business.orderUrl, 'listing')}
+              href={mapsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={(e) => trackOrderClick(e, business.orderUrl!, 'listing', { businessId: business._id })}
-              className="btn-soft font-bold px-7 py-3.5 rounded-2xl"
+              onClick={() => track('directions_click', { businessId: business._id })}
+              aria-label="Directions"
+              className="inline-flex items-center justify-center gap-2 border border-line bg-card font-bold w-[52px] sm:w-auto sm:px-6 py-3.5 rounded-full hover:border-primary hover:text-primary transition-colors"
             >
-              Order online
+              <PinIcon className="w-5 h-5 sm:hidden" />
+              <span className="hidden sm:inline">Directions</span>
             </a>
+          </div>
+          {following && (
+            <div className="mt-4">
+              <FollowAlerts open={alertsOpen} onOpenChange={setAlertsOpen} />
+            </div>
           )}
-          {business.phone && (
-            <a
-              href={`tel:${business.phone}`}
-              onClick={() => track('call_click', { businessId: business._id })}
-              className="border border-line bg-card font-bold px-7 py-3.5 rounded-full hover:border-primary hover:text-primary transition-colors"
-            >
-              Call
-            </a>
-          )}
-          <a
-            href={mapsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => track('directions_click', { businessId: business._id })}
-            className="border border-line bg-card font-bold px-7 py-3.5 rounded-full hover:border-primary hover:text-primary transition-colors"
-          >
-            Directions
-          </a>
         </div>
       </div>
-
-      <ClaimBanner business={business} />
 
       {/* Tabs */}
       <div className="flex gap-2 mb-6 flex-wrap">
@@ -159,7 +198,7 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
       {tab === 'Offers' && (
         <div className="grid sm:grid-cols-2 gap-4">
           {offers.map((o) => (
-            <OfferFlipCard key={o._id} offer={{ ...o, business }} />
+            <OfferCard key={o._id} offer={{ ...o, business }} variant="profile" />
           ))}
           {checkingAvailability > 0 && (
             <div className="bg-card rounded-2xl p-6 text-muted font-semibold sm:col-span-2 text-center border border-dashed border-line">
@@ -244,8 +283,9 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
               {business.description || 'No description yet.'}
             </p>
             <div className="flex gap-2 mt-4 flex-wrap">
-              {business.delivery !== false && <span className="text-[12px] font-extrabold bg-tint-mint text-verified px-2.5 py-1 rounded-full">Delivery</span>}
+              {business.delivery !== false && <span className="text-[12px] font-extrabold bg-tint-mint text-verified px-2.5 py-1 rounded-full">{deliveryLabel(business)}</span>}
               {business.collection !== false && <span className="text-[12px] font-extrabold bg-tint-mint text-verified px-2.5 py-1 rounded-full">Collection</span>}
+              {business.minOrder ? <span className="text-[12px] font-extrabold bg-surface text-ink-soft px-2.5 py-1 rounded-full">Min order £{business.minOrder}</span> : null}
             </div>
             <h3 className="font-display text-lg font-extrabold mt-6 mb-3">Contact</h3>
             <dl className="text-[15px] font-semibold text-ink-soft space-y-1.5">
@@ -269,14 +309,24 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
           <div>
             <h3 className="font-display text-lg font-extrabold mb-3">Opening hours</h3>
             {business.openingHours ? (
-              <dl className="text-[15px] font-semibold text-ink-soft space-y-1.5">
-                {Object.entries(business.openingHours).map(([day, hours]) => (
-                  <div key={day} className="flex justify-between gap-6">
-                    <dt className="capitalize">{day}</dt>
-                    <dd>{hours || 'Closed'}</dd>
-                  </div>
-                ))}
-              </dl>
+              <>
+                {status && <p className={`text-sm font-extrabold mb-3 ${status.open ? 'text-verified' : 'text-muted-2'}`}>{status.label}</p>}
+                <dl className="text-[15px] font-semibold text-ink-soft flex flex-col gap-0.5">
+                  {WEEK.map((day) => (
+                    <div
+                      key={day}
+                      aria-current={day === today ? 'date' : undefined}
+                      className={`flex justify-between gap-6 rounded-xl px-3 py-1.5 -mx-3 ${day === today ? 'bg-tint-blue text-ink font-extrabold' : ''}`}
+                    >
+                      <dt className="capitalize">
+                        {day}
+                        {day === today && <span className="ml-2 text-[11px] uppercase tracking-wide text-primary">Today</span>}
+                      </dt>
+                      <dd>{business.openingHours?.[day] || 'Not listed'}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
             ) : (
               <p className="text-muted font-semibold">Not provided yet.</p>
             )}
@@ -287,13 +337,22 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                 {business.photos.map((photo) => (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img key={photo} src={assetUrl(photo)} alt="" className="w-full aspect-[4/3] object-cover rounded-2xl bg-surface" />
+                  <img
+                    key={photo}
+                    {...responsiveImage(photo, '(min-width: 1024px) 240px, (min-width: 640px) 33vw, 50vw', 960)}
+                    alt={`Photo from ${business.name}`}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full aspect-[4/3] object-cover rounded-2xl bg-surface"
+                  />
                 ))}
               </div>
             </div>
           )}
         </div>
       )}
+
+      <OwnerLink business={business} />
     </div>
   );
 }

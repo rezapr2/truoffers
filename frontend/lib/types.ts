@@ -4,6 +4,8 @@ export interface Category {
   slug: string;
   emoji?: string;
   businessCount: number;
+  /** Live offers in this cuisine (near the visitor when asked with a location): GET /categories?liveOffers=true */
+  liveOfferCount?: number;
   sortOrder?: number;
   seoText?: string;
   active?: boolean;
@@ -68,6 +70,10 @@ export interface Business {
   isFoodbellClient?: boolean;
   delivery?: boolean;
   collection?: boolean;
+  // How far they deliver, or which districts, and the smallest delivery order
+  deliveryRadiusMiles?: number;
+  deliveryAreas?: string[];
+  minOrder?: number;
   openingHours?: Record<string, string>;
   socialLinks?: { facebook?: string; instagram?: string; tiktok?: string; x?: string };
   menuPdfUrl?: string;
@@ -249,8 +255,18 @@ export interface Supplier {
   phone?: string;
   email?: string;
   website?: string;
+  logoUrl?: string;
   featured: boolean;
   leadCount: number;
+}
+
+/** An owner's quote on the /business page, managed in Content → Testimonials. */
+export interface Testimonial {
+  quote: string;
+  author: string;
+  business: string;
+  town?: string;
+  active: boolean;
 }
 
 export interface User {
@@ -262,9 +278,14 @@ export interface User {
   postcode?: string;
   emailVerified?: boolean;
   twoFactorEnabled?: boolean;
+  /** Business accounts: sign-in codes by text message. */
+  smsTwoFactor?: { enabled: boolean; phoneHint?: string };
   capabilities?: string[];
   impersonatedBy?: string;
   offerAlerts?: boolean;
+  // Text alerts for followed takeaways, to a confirmed mobile (shown as its last digits)
+  offerAlertsSms?: boolean;
+  offerAlertPhoneHint?: string | null;
   marketingEmails?: boolean;
   marketingSms?: boolean;
   favouriteCuisines: string[];

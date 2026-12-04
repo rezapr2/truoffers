@@ -7,6 +7,8 @@ import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth-context';
 import type { Supplier } from '@/lib/types';
 import SupplierBadge from '@/components/SupplierBadge';
+import SupplierLogo from '@/components/SupplierLogo';
+import { SUPPLIER_CATEGORY_LABELS } from '@/lib/suppliers';
 
 export default function SupplierPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
@@ -33,7 +35,7 @@ export default function SupplierPage({ params }: { params: Promise<{ slug: strin
     return (
       <div className="py-24 text-center">
         <h1 className="font-display text-2xl font-extrabold mb-3">Supplier not found</h1>
-        <Link href="/suppliers" className="text-primary font-bold">Back to marketplace →</Link>
+        <Link href="/business/suppliers" className="text-primary font-bold">Back to marketplace →</Link>
       </div>
     );
   }
@@ -61,15 +63,20 @@ export default function SupplierPage({ params }: { params: Promise<{ slug: strin
   return (
     <div className="mx-auto max-w-4xl px-5 md:px-10 py-10">
       <nav className="text-sm font-bold text-muted mb-4">
-        <Link href="/suppliers" className="hover:text-primary">Suppliers</Link> / {supplier.name}
+        <Link href="/business/suppliers" className="hover:text-primary">Suppliers</Link> / {supplier.name}
       </nav>
       <div className="bg-card border border-line rounded-3xl p-8 md:p-10 mb-5">
-        <div className="flex items-center gap-3 flex-wrap mb-2">
-          <h1 className="font-display text-3xl font-extrabold tracking-tight">{supplier.name}</h1>
-          <SupplierBadge status={supplier.verificationStatus} />
-        </div>
-        <div className="text-sm font-bold text-muted capitalize mb-5">
-          {supplier.category} · {supplier.serviceArea}
+        <div className="flex items-center gap-5 mb-5">
+          <SupplierLogo supplier={supplier} size="lg" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-3 flex-wrap mb-1">
+              <h1 className="font-display text-3xl font-extrabold tracking-tight">{supplier.name}</h1>
+              <SupplierBadge status={supplier.verificationStatus} />
+            </div>
+            <div className="text-sm font-bold text-muted capitalize">
+              {SUPPLIER_CATEGORY_LABELS[supplier.category] || supplier.category} · {supplier.serviceArea}
+            </div>
+          </div>
         </div>
         <p className="text-[15px] font-semibold text-ink-soft leading-relaxed max-w-2xl">
           {supplier.description}

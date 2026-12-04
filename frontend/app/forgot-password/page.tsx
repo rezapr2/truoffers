@@ -36,8 +36,8 @@ export default function ForgotPasswordPage() {
               Development: <a className="text-primary font-bold break-all" href={sent.devResetUrl}>open the reset link</a>
             </p>
           )}
-          <Link href="/login" className={btn.secondary}>
-            Back to log in
+          <Link href="/business/login" className={btn.secondary}>
+            Back to Business login
           </Link>
         </div>
       ) : (

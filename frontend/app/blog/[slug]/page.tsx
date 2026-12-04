@@ -26,11 +26,11 @@ const fmt = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: 'numer
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const data = await load((await params).slug);
-  if (!data) return { title: 'Blog — TruOffers' };
+  if (!data) return { title: 'Blog' };
   const { post } = data;
   const description = post.seoDescription || post.excerpt;
   return {
-    title: `${post.seoTitle || post.title} — TruOffers`,
+    title: post.seoTitle || post.title,
     description,
     alternates: { canonical: `/blog/${post.slug}` },
     openGraph: { title: post.seoTitle || post.title, description, type: 'article', publishedTime: post.publishedAt, url: `${SITE_URL}/blog/${post.slug}` },
@@ -71,7 +71,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
         {post.authorName ? ` · ${post.authorName}` : ''}
       </div>
       <div className="rounded-3xl overflow-hidden mb-8">
-        <BlogCover url={post.coverUrl} title={post.title} label={post.tags[0]} className="aspect-[21/9]" />
+        <BlogCover url={post.coverUrl} title={post.title} label={post.tags[0]} className="aspect-[21/9]" sizes="(min-width: 768px) 768px, 100vw" priority />
       </div>
       {post.excerpt && <p className="text-lg font-semibold text-ink-soft leading-relaxed mb-6">{post.excerpt}</p>}
       <HelpBody body={post.body} />

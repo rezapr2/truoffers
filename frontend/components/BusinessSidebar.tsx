@@ -19,10 +19,12 @@ import {
   ExternalIcon,
   FlagIcon,
   HelpIcon,
+  LayersIcon,
   LogoutIcon,
   MegaphoneIcon,
   OffersIcon,
   PlusIcon,
+  ShieldIcon,
   StoreIcon,
   TruckIcon,
   UserIcon,
@@ -50,8 +52,11 @@ const ITEMS: Item[] = [
   { href: '/dashboard/insights', label: 'Insights', icon: ChartIcon },
   { href: '/dashboard/team', label: 'Team', icon: UsersIcon },
   { href: '/dashboard/branches', label: 'Branches', icon: BranchIcon },
+  // Packaging, EPOS and other suppliers for the shop; opens the marketplace in the For business area
+  { href: '/business/suppliers', label: 'Supplier marketplace', icon: LayersIcon },
   { href: '/dashboard/reports', label: 'Customer reports', icon: FlagIcon },
   { href: '/dashboard/notifications', label: 'Notifications', icon: BellIcon },
+  { href: '/dashboard/security', label: 'Sign-in security', icon: ShieldIcon },
   { href: '/dashboard/support', label: 'Support', icon: HelpIcon },
 ];
 

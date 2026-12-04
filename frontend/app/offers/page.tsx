@@ -1,15 +1,40 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { api } from '@/lib/api';
+import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { api, ApiError } from '@/lib/api';
 import { track } from '@/lib/analytics';
+import { offersHrefFor, useSavedLocation } from '@/lib/location';
+import { discountScore, offerBusiness, openStatus } from '@/lib/offer-display';
+import SearchBox from '@/components/SearchBox';
 import type { Category, SearchResult, Offer } from '@/lib/types';
-import OfferFlipCard from '@/components/OfferFlipCard';
+import OfferCard, { OfferCardSkeleton } from '@/components/OfferCard';
 import FlashDealCard from '@/components/FlashDealCard';
 import BusinessCard from '@/components/BusinessCard';
 import PageHero from '@/components/PageHero';
+import CuisineArt from '@/components/CuisineArt';
+import { btn, Modal, Toggle } from '@/components/ui';
+import { ShareIcon } from '@/components/icons';
+
+type Sort = '' | 'nearest' | 'discount' | 'newest' | 'ending';
+const SORTS: { value: Sort; label: string; needsLocation?: boolean }[] = [
+  { value: '', label: 'Recommended' },
+  { value: 'nearest', label: 'Nearest', needsLocation: true },
+  { value: 'discount', label: 'Biggest discount' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'ending', label: 'Ending soon' },
+];
+
+// What the Filters sheet holds (cuisines stay in the chip row)
+const FILTERS = [
+  { key: 'delivery', label: 'Delivery', hint: 'They deliver to you' },
+  { key: 'collection', label: 'Collection', hint: 'You pick it up' },
+  { key: 'verifiedOnly', label: 'Verified only', hint: 'Takeaways with the TruOffers verified badge' },
+  { key: 'openNow', label: 'Open now', hint: 'Open at the moment, by their listed hours' },
+] as const;
+type FilterKey = (typeof FILTERS)[number]['key'];
 
 // Leaflet touches `window` — client-only
 const OffersMap = dynamic(() => import('@/components/OffersMap'), {
@@ -17,11 +42,20 @@ const OffersMap = dynamic(() => import('@/components/OffersMap'), {
   loading: () => <div className="text-muted font-bold py-10 text-center">Loading map…</div>,
 });
 
+/**
+ * Changes this page's own query (cuisine, filters, sort, location) with the browser's history API, which Next keeps
+ * in sync with useSearchParams. A router.push to the same page with only a new query didn't navigate in production
+ * builds, which left the cuisine chips and filters doing nothing.
+ */
+function setOffersQuery(query: URLSearchParams | string, replace = false) {
+  const url = `/offers${query.toString() ? `?${query.toString()}` : ''}`;
+  if (replace) window.history.replaceState(null, '', url);
+  else window.history.pushState(null, '', url);
+}
+
 function OffersPageInner() {
-  const router = useRouter();
   const params = useSearchParams();
 
-  const [postcode, setPostcode] = useState(params.get('postcode') || '');
   const [categories, setCategories] = useState<Category[]>([]);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [allOffers, setAllOffers] = useState<Offer[] | null>(null);
@@ -35,9 +69,26 @@ function OffersPageInner() {
   const delivery = params.get('delivery') === 'true';
   const collection = params.get('collection') === 'true';
   const verifiedOnly = params.get('verifiedOnly') === 'true';
+  const openNow = params.get('openNow') === 'true';
+  const sort = (params.get('sort') ?? '') as Sort;
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [draft, setDraft] = useState<Record<FilterKey, boolean>>({ delivery, collection, verifiedOnly, openNow });
   const lat = params.get('lat');
   const lng = params.get('lng');
   const searchedPostcode = params.get('postcode');
+  // "See offers from everywhere": skip the saved location
+  const anywhere = params.get('anywhere') === '1';
+  const saved = useSavedLocation();
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  // No location in the link: use the visitor's saved one (header pill), keeping any filters
+  useEffect(() => {
+    if (searchedPostcode || lat || anywhere || !saved) return;
+    const target = new URL(offersHrefFor(saved), window.location.origin);
+    const q = new URLSearchParams(params.toString());
+    target.searchParams.forEach((value, key) => q.set(key, value));
+    if (q.has('postcode') || q.has('lat')) setOffersQuery(q, true);
+  }, [searchedPostcode, lat, anywhere, saved, params]);
 
   useEffect(() => {
     void api<Category[]>('/categories').then(setCategories).catch(() => {});
@@ -46,11 +97,14 @@ function OffersPageInner() {
 
   const runSearch = useCallback(async () => {
     setError(null);
+    setLocationError(null);
     // No location at all → show latest offers nationwide
     if (!searchedPostcode && !lat) {
-      const offers = await api<Offer[]>('/offers?limit=40').catch(() => []);
+      setLoading(true);
+      const offers = await api<Offer[]>('/offers?limit=60').catch(() => []);
       setAllOffers(offers);
       setResult(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -65,16 +119,25 @@ function OffersPageInner() {
       if (delivery) q.set('delivery', 'true');
       if (collection) q.set('collection', 'true');
       if (verifiedOnly) q.set('verifiedOnly', 'true');
+      if (sort) q.set('sort', sort);
       q.set('radiusKm', '30');
       const res = await api<SearchResult>(`/search/offers?${q.toString()}`);
       setResult(res);
       setAllOffers(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Search failed');
+      // An unknown postcode (e.g. an old or mistyped link): say so by the search box and show offers from
+      // everywhere, rather than an empty results page
+      if (searchedPostcode && e instanceof ApiError && e.status === 400) {
+        setLocationError(`We couldn’t find ${searchedPostcode.toUpperCase()}. Check the postcode and try again; meanwhile here are offers from everywhere.`);
+        setResult(null);
+        setAllOffers(await api<Offer[]>('/offers?limit=40').catch(() => []));
+      } else {
+        setError(e instanceof Error ? e.message : 'Search failed');
+      }
     } finally {
       setLoading(false);
     }
-  }, [searchedPostcode, lat, lng, activeCategory, delivery, collection, verifiedOnly]);
+  }, [searchedPostcode, lat, lng, activeCategory, delivery, collection, verifiedOnly, sort]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- re-runs the search when URL params change; runSearch resets error/loading before awaiting
@@ -86,122 +149,189 @@ function OffersPageInner() {
     if (value) q.set(key, value);
     else q.delete(key);
     track('filter_apply', { metadata: { [key]: value } });
-    router.push(`/offers?${q.toString()}`);
+    setOffersQuery(q);
   }
 
-  function submitPostcode(e: React.FormEvent) {
-    e.preventDefault();
-    if (!postcode.trim()) return;
+  // Location searches are filtered and sorted by the API; the nationwide list here. "Open now" is by listed hours.
+  const offers = useMemo(() => {
+    let list = result ? result.offers : allOffers || [];
+    if (!result) {
+      list = list.filter((o) => {
+        const b = offerBusiness(o);
+        if (activeCategory && !(b.categories ?? []).some((c) => typeof c === 'object' && c.slug === activeCategory)) return false;
+        if (delivery && !o.delivery) return false;
+        if (collection && !o.collection) return false;
+        if (verifiedOnly && (b.verificationLevel ?? 0) < 2) return false;
+        return true;
+      });
+      const by: Partial<Record<Sort, (a: Offer, b: Offer) => number>> = {
+        discount: (a, b) => discountScore(b) - discountScore(a),
+        newest: (a, b) => (b.publishedAt ?? b.createdAt ?? '').localeCompare(a.publishedAt ?? a.createdAt ?? ''),
+        ending: (a, b) => (a.endsAt ? Date.parse(a.endsAt) : Infinity) - (b.endsAt ? Date.parse(b.endsAt) : Infinity),
+      };
+      if (by[sort]) list = [...list].sort(by[sort]);
+    }
+    if (openNow) list = list.filter((o) => openStatus(offerBusiness(o).openingHours)?.open);
+    return list;
+  }, [result, allOffers, activeCategory, delivery, collection, verifiedOnly, openNow, sort]);
+
+  const activeFilters = FILTERS.filter((f) => params.get(f.key) === 'true').length;
+  const hasLocation = !!(searchedPostcode || lat) && !locationError;
+
+  function applyFilters(next: Record<FilterKey, boolean>) {
     const q = new URLSearchParams(params.toString());
-    q.set('postcode', postcode.trim());
-    q.delete('lat');
-    q.delete('lng');
-    track('postcode_search', { postcodeArea: postcode.trim().split(' ')[0].toUpperCase() });
-    router.push(`/offers?${q.toString()}`);
+    for (const f of FILTERS) {
+      if (next[f.key]) q.set(f.key, 'true');
+      else q.delete(f.key);
+    }
+    track('filter_apply', { metadata: next });
+    setFiltersOpen(false);
+    setOffersQuery(q);
   }
 
-  const offers = result ? result.offers : allOffers || [];
-  const toggles: Array<[string, string, boolean]> = [
-    ['delivery', 'Delivery', delivery],
-    ['collection', 'Collection', collection],
-    ['verifiedOnly', 'Verified only', verifiedOnly],
-  ];
+  // The current filters without a location, for "See offers from everywhere"
+  const everywhereQuery = (() => {
+    const q = new URLSearchParams(params.toString());
+    ['postcode', 'lat', 'lng'].forEach((k) => q.delete(k));
+    q.set('anywhere', '1');
+    return q.toString();
+  })();
+
+  // Everything but cuisine and the filters, for "Clear filters"
+  const clearedQuery = (() => {
+    const q = new URLSearchParams(params.toString());
+    ['category', ...FILTERS.map((f) => f.key)].forEach((k) => q.delete(k));
+    return q.toString();
+  })();
 
   return (
     <div>
       <PageHero
         title={
-          result?.searchedArea
+          result?.searchedArea && !locationError
             ? `Offers near ${result.searchedArea}`
+            : searchedPostcode && loading
+              ? `Offers near ${searchedPostcode.toUpperCase()}`
             : lat
               ? 'Offers near you'
               : 'All live offers'
         }
         subtitle="Live deals from takeaways near you — tap a card to see how to redeem it."
       >
-        {/* Search bar */}
-        <form
-          onSubmit={submitPostcode}
-          className="field-shell field-shell-on-dark flex gap-2 bg-card rounded-full p-1.5 pl-6 max-w-xl items-center shadow-lg"
-        >
-          <span className="w-2.5 h-2.5 border-[2.5px] border-primary rounded-full flex-none" />
-          <input
-            value={postcode}
-            onChange={(e) => setPostcode(e.target.value)}
-            placeholder="Your postcode — e.g. M14 5TQ"
-            className="field-bare flex-1 min-w-0 border-none outline-none text-base font-bold text-ink bg-transparent"
-          />
-          <button
-            type="submit"
-            className="btn-sun text-[15px] font-extrabold px-7 py-3 rounded-full cursor-pointer"
-          >
-            Search
-          </button>
-        </form>
+        <SearchBox tone="dark" defaultValue={searchedPostcode ?? ''} initialError={locationError} />
+        {(searchedPostcode || lat) && !locationError ? (
+          <Link href={`/offers?${everywhereQuery}`} className="inline-block mt-4 text-sm font-bold text-leaf hover:text-sun">
+            See offers from everywhere
+          </Link>
+        ) : anywhere && saved ? (
+          <Link href={offersHrefFor(saved)} className="inline-block mt-4 text-sm font-bold text-leaf hover:text-sun">
+            Show offers near {saved.label}
+          </Link>
+        ) : null}
       </PageHero>
 
       <div className="mx-auto max-w-7xl px-5 md:px-10 py-8">
-      {/* Filters */}
-      <div className="flex gap-2 flex-wrap mb-8">
+      {/* Cuisines: one row that scrolls sideways */}
+      <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 md:mx-0 md:px-0 pb-1">
+        {[{ _id: 'all', slug: '', name: 'All cuisines' } as Pick<Category, '_id' | 'slug' | 'name'>, ...categories].map((cat) => {
+          const on = activeCategory === cat.slug;
+          return (
+            <button
+              key={cat._id}
+              onClick={() => updateParam('category', cat.slug && !on ? cat.slug : null)}
+              aria-pressed={on}
+              className={`flex-none inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-bold px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
+                on ? 'bg-tint-blue text-primary' : 'bg-card border border-line hover:border-primary'
+              }`}
+            >
+              {cat.slug && <CuisineArt slug={cat.slug} name={cat.name} className="w-5 h-5 -my-1 -ml-1" />}
+              {cat.name}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Filters, sort, view */}
+      <div className="flex items-center gap-2 flex-wrap mt-4 mb-7">
         <button
-          onClick={() => updateParam('category', null)}
-          className={`text-sm font-bold px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
-            !activeCategory ? 'bg-tint-blue text-primary' : 'bg-card border border-line hover:border-primary'
+          type="button"
+          onClick={() => {
+            setDraft({ delivery, collection, verifiedOnly, openNow });
+            setFiltersOpen(true);
+          }}
+          className={`inline-flex items-center gap-2 text-sm font-bold px-4 py-2.5 rounded-full border cursor-pointer transition-colors ${
+            activeFilters ? 'border-primary bg-tint-blue text-primary' : 'border-line bg-card hover:border-primary'
           }`}
         >
-          All cuisines
+          Filters
+          {activeFilters > 0 && (
+            <span className="min-w-5 h-5 px-1.5 rounded-full bg-primary text-white text-[11px] font-extrabold inline-flex items-center justify-center">{activeFilters}</span>
+          )}
         </button>
-        {categories.map((cat) => (
-          <button
-            key={cat._id}
-            onClick={() => updateParam('category', activeCategory === cat.slug ? null : cat.slug)}
-            className={`text-sm font-bold px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
-              activeCategory === cat.slug
-                ? 'bg-tint-blue text-primary'
-                : 'bg-card border border-line hover:border-primary'
-            }`}
-          >
-            {cat.name}
+        {activeFilters > 0 && (
+          <button type="button" onClick={() => applyFilters({ delivery: false, collection: false, verifiedOnly: false, openNow: false })} className={`${btn.link} text-sm px-1`}>
+            Clear all
           </button>
-        ))}
-        <span className="w-px bg-line mx-1 hidden md:block" />
-        {toggles.map(([key, label, active]) => (
-          <button
-            key={key}
-            onClick={() => updateParam(key, active ? null : 'true')}
-            className={`text-sm font-bold px-4 py-2.5 rounded-full transition-colors cursor-pointer ${
-              active ? 'bg-primary text-cream' : 'bg-card border border-line hover:border-primary'
-            }`}
+        )}
+        <span className="ml-auto text-sm text-muted font-semibold hidden sm:inline">
+          {!loading && `${offers.length} offer${offers.length === 1 ? '' : 's'}`}
+        </span>
+        <label className="inline-flex items-center gap-2 text-sm font-bold">
+          <span className="text-muted">Sort</span>
+          <select
+            value={sort}
+            onChange={(e) => updateParam('sort', e.target.value || null)}
+            className="bg-card border border-line rounded-full pl-4 pr-8 py-2.5 font-bold cursor-pointer focus:border-primary outline-none"
           >
-            {label}
-          </button>
-        ))}
+            {SORTS.filter((o) => !o.needsLocation || hasLocation).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
         {result && result.businesses.length > 0 && (
-          <>
-            <span className="w-px bg-line mx-1 hidden md:block" />
-            <div className="flex bg-card border border-line rounded-full p-1">
-              {(['list', 'map'] as const).map((v) => (
-                <button
-                  key={v}
-                  onClick={() => setView(v)}
-                  className={`text-sm font-bold px-4 py-1.5 rounded-full cursor-pointer transition-colors ${
-                    view === v ? 'bg-tint-blue text-primary' : 'text-muted'
-                  }`}
-                >
-                  {v === 'list' ? 'List' : 'Map'}
-                </button>
-              ))}
-            </div>
-          </>
+          <div className="flex bg-card border border-line rounded-full p-1">
+            {(['list', 'map'] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={`text-sm font-bold px-4 py-1.5 rounded-full cursor-pointer transition-colors ${view === v ? 'bg-tint-blue text-primary' : 'text-muted'}`}
+              >
+                {v === 'list' ? 'List' : 'Map'}
+              </button>
+            ))}
+          </div>
         )}
       </div>
+
+      <Modal
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filters"
+        footer={
+          <>
+            <button type="button" className={btn.secondary} onClick={() => applyFilters({ delivery: false, collection: false, verifiedOnly: false, openNow: false })}>
+              Clear all
+            </button>
+            <button type="button" className={btn.primary} onClick={() => applyFilters(draft)}>
+              Show offers
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-5">
+          {FILTERS.map((f) => (
+            <Toggle key={f.key} checked={draft[f.key]} onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} label={f.label} hint={f.hint} />
+          ))}
+        </div>
+      </Modal>
 
       {error && (
         <div className="bg-danger/10 border border-danger/25 text-danger-dark font-bold rounded-2xl px-6 py-4 mb-6">
           {error}
         </div>
       )}
-      {loading && <div className="text-muted font-bold py-10 text-center">Searching…</div>}
 
       {/* Map view */}
       {!loading && view === 'map' && result && (
@@ -211,7 +341,8 @@ function OffersPageInner() {
       )}
 
       {/* Ending soon */}
-      {!loading && view === 'list' && flash.length > 0 && (
+      {/* (a search that found nothing nearby shouldn't lead with a deal from elsewhere) */}
+      {!loading && view === 'list' && flash.length > 0 && offers.length > 0 && (
         <section className="mb-10">
           <h2 className="font-display text-xl font-extrabold tracking-tight mb-4">Ending soon</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -222,26 +353,35 @@ function OffersPageInner() {
         </section>
       )}
 
-      {/* Offer cards */}
-      {!loading && view === 'list' && (
-        <>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {offers.map((offer) => (
-              <OfferFlipCard key={offer._id} offer={offer} />
+      {/* Offer cards, with card-shaped placeholders while they load */}
+      {view === 'list' &&
+        (loading ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4" aria-busy="true" aria-label="Loading offers">
+            {Array.from({ length: 6 }, (_, i) => (
+              <OfferCardSkeleton key={i} />
             ))}
           </div>
-          {offers.length === 0 && !error && (
-            <div className="bg-card border border-line rounded-2xl p-10 text-center text-muted font-semibold">
-              No offers found{result?.searchedArea ? ` near ${result.searchedArea}` : ''}. Try a wider
-              search or different filters.
-            </div>
-          )}
-        </>
-      )}
+        ) : offers.length > 0 ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {offers.map((offer) => (
+              <OfferCard key={offer._id} offer={offer} />
+            ))}
+          </div>
+        ) : (
+          !error && (
+            <EmptyOffers
+              area={hasLocation ? (result?.searchedArea ?? 'you') : null}
+              filtered={activeFilters > 0 || !!activeCategory}
+              onClearFilters={() => setOffersQuery(clearedQuery)}
+              widerHref={`/offers?${everywhereQuery}`}
+              nearbyCount={result?.businesses.length ?? 0}
+            />
+          )
+        ))}
 
       {/* Nearby businesses */}
       {result && result.businesses.length > 0 && (
-        <section className="mt-12">
+        <section id="nearby" className="mt-12 scroll-mt-24">
           <h2 className="font-display text-2xl font-extrabold tracking-tight mb-5">
             Takeaways in this area
           </h2>
@@ -252,6 +392,83 @@ function OffersPageInner() {
           </div>
         </section>
       )}
+      </div>
+    </div>
+  );
+}
+
+/** No offers: say where, offer a wider search, the takeaways nearby to follow, and a way to bring a local one on. */
+function EmptyOffers({
+  area,
+  filtered,
+  onClearFilters,
+  widerHref,
+  nearbyCount,
+}: {
+  area: string | null;
+  filtered: boolean;
+  onClearFilters: () => void;
+  widerHref: string;
+  nearbyCount: number;
+}) {
+  const [shared, setShared] = useState(false);
+  async function share() {
+    const url = `${window.location.origin}/business`;
+    const text = 'Our local takeaways are posting their deals on TruOffers. Free to list, and orders come straight to you:';
+    track('share_offer', { metadata: { network: 'invite_takeaway' } });
+    if (typeof navigator.share === 'function') {
+      await navigator.share({ title: 'TruOffers for takeaways', text, url }).catch(() => {});
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      setShared(true);
+    } catch {
+      window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, '_blank', 'noopener');
+    }
+  }
+  return (
+    <div className="bg-surface rounded-3xl px-6 py-10 md:py-12 text-center">
+      <h2 className="font-display text-xl md:text-2xl font-extrabold">
+        {filtered ? 'No offers match these filters' : area ? `No offers near ${area} yet` : 'No live offers right now'}
+      </h2>
+      <p className="text-sm text-muted mt-1.5 max-w-md mx-auto">
+        {filtered ? 'Try fewer filters, or a wider area.' : 'Try a wider area. New offers are added every day.'}
+      </p>
+      <div className="flex gap-3 justify-center flex-wrap mt-5">
+        {filtered && (
+          <button type="button" onClick={onClearFilters} className={btn.primary}>
+            Clear filters
+          </button>
+        )}
+        {area && (
+          <Link href={widerHref} className={filtered ? btn.secondary : btn.primary}>
+            Try a wider area
+          </Link>
+        )}
+      </div>
+      <div className="mt-8 pt-6 border-t border-line max-w-lg mx-auto flex flex-col gap-3 text-sm">
+        <p className="text-ink-soft">
+          {nearbyCount > 0 ? (
+            <>
+              <a href="#nearby" className="font-bold text-primary">
+                Follow takeaways nearby
+              </a>{' '}
+              and we’ll tell you the moment they post a deal.
+            </>
+          ) : (
+            <>
+              <Link href="/takeaways" className="font-bold text-primary">
+                Follow takeaways
+              </Link>{' '}
+              and we’ll tell you the moment they post a deal.
+            </>
+          )}
+        </p>
+        <button type="button" onClick={share} className="inline-flex items-center justify-center gap-2 font-bold text-primary cursor-pointer">
+          <ShareIcon className="w-4 h-4" />
+          {shared ? 'Link copied. Send it to your local takeaway!' : 'Tell your local takeaway about TruOffers'}
+        </button>
       </div>
     </div>
   );

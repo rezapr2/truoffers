@@ -1,34 +1,45 @@
 'use client';
 
 import Link from 'next/link';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth, type LoginStep } from '@/lib/auth-context';
+import { MailIcon } from '@/components/icons';
 import SocialLogin from '@/components/SocialLogin';
+import { Spinner } from '@/components/ui';
 import type { User } from '@/lib/types';
 
+// Business sign-up only: customers sign up at /login (Google, Apple or an emailed code)
 const ROLES = [
-  { value: 'customer', label: 'Customer', hint: 'Find offers and follow takeaways' },
   { value: 'business_owner', label: 'Takeaway owner', hint: 'Claim your listing and post offers' },
   { value: 'supplier', label: 'Supplier', hint: 'Reach thousands of takeaways' },
 ];
+const isBusinessRole = (role: string | null) => ROLES.some((r) => r.value === role);
 
 function RegisterInner() {
   const { register } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
+  const requestedRole = params.get('role');
   const [form, setForm] = useState({
     name: '',
     email: '',
     password: '',
-    postcode: '',
-    role: params.get('role') || 'customer',
+    role: isBusinessRole(requestedRole) ? requestedRole! : 'business_owner',
     marketingEmails: false,
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [verifyUrl, setVerifyUrl] = useState<string | null | undefined>(undefined);
+
+  // Old customer sign-up links (no role, or role=customer) go to the customer sign-in, which creates accounts
+  const forCustomer = !isBusinessRole(requestedRole);
+  useEffect(() => {
+    if (!forCustomer) return;
+    const next = params.get('next');
+    router.replace(`/login${next ? `?next=${encodeURIComponent(next)}` : ''}`);
+  }, [forCustomer, params, router]);
 
   function redirectFor(user: User) {
     const next = params.get('next');
@@ -57,11 +68,15 @@ function RegisterInner() {
     }
   }
 
+  if (forCustomer) return <Spinner />;
+
   if (verifyUrl !== undefined) {
     return (
       <div className="mx-auto max-w-md px-5 py-16">
         <div className="bg-card border border-line rounded-3xl p-8 text-center">
-          <div className="text-5xl mb-4">📬</div>
+          <div className="mx-auto mb-5 w-16 h-16 rounded-full bg-tint-mint text-brand flex items-center justify-center">
+            <MailIcon className="w-8 h-8" />
+          </div>
           <h1 className="font-display text-2xl font-extrabold mb-2">Check your email</h1>
           <p className="text-muted mb-6">
             We sent a link to <strong className="text-ink">{form.email}</strong>. Confirm your address to claim a business and get offer alerts.
@@ -84,8 +99,8 @@ function RegisterInner() {
 
   return (
     <div className="mx-auto max-w-md px-5 py-16">
-      <h1 className="font-display text-3xl font-extrabold tracking-tight mb-2">Create your account</h1>
-      <p className="text-muted font-semibold mb-8">Free for customers, free listings for businesses.</p>
+      <h1 className="font-display text-3xl font-extrabold tracking-tight mb-2">Create your business account</h1>
+      <p className="text-muted font-semibold mb-8">Free listings for takeaways and suppliers.</p>
       <form onSubmit={submit} className="bg-card border border-line rounded-3xl p-7 flex flex-col gap-4">
         {error && (
           <div className="bg-danger/10 border border-danger/25 text-danger-dark text-sm font-bold rounded-xl px-4 py-3">
@@ -93,7 +108,7 @@ function RegisterInner() {
           </div>
         )}
         <div className="flex flex-col gap-2">
-          <span className="text-sm font-extrabold">I am a…</span>
+          <span className="text-sm font-extrabold">Your business</span>
           {ROLES.map((r) => (
             <button
               key={r.value}
@@ -138,17 +153,6 @@ function RegisterInner() {
             className="border border-line rounded-xl px-4 py-3 font-semibold outline-none focus:border-primary bg-surface"
           />
         </label>
-        {form.role === 'customer' && (
-          <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-extrabold">Postcode (optional)</span>
-            <input
-              value={form.postcode}
-              onChange={(e) => setForm({ ...form, postcode: e.target.value })}
-              placeholder="M14 5TQ"
-              className="border border-line rounded-xl px-4 py-3 font-semibold outline-none focus:border-primary bg-surface"
-            />
-          </label>
-        )}
         <label className="flex items-start gap-3 text-sm font-semibold text-ink-soft cursor-pointer">
           <input
             type="checkbox"
@@ -169,8 +173,14 @@ function RegisterInner() {
       </form>
       <p className="text-sm font-semibold text-muted mt-5 text-center">
         Already have an account?{' '}
+        <Link href="/business/login" className="text-primary font-bold">
+          Business login
+        </Link>
+      </p>
+      <p className="text-[13px] font-semibold text-muted mt-3 text-center">
+        Looking for offers?{' '}
         <Link href="/login" className="text-primary font-bold">
-          Log in
+          Customer sign-up →
         </Link>
       </p>
     </div>

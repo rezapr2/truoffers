@@ -1,0 +1,78 @@
+'use client';
+
+/** Business sign-up (/claim-your-business): what the API returns for a sign-up in progress. */
+export type OnboardingStep = 'business' | 'phone' | 'account' | 'plan' | 'done';
+
+export interface OnboardingView {
+  step: OnboardingStep;
+  business: {
+    _id?: string;
+    name: string;
+    slug?: string;
+    address?: string;
+    town?: string;
+    postcode?: string;
+    verificationLevel?: number;
+    hasOwner?: boolean;
+    isNew: boolean;
+  } | null;
+  phoneCheck: {
+    phoneHint: string | null;
+    channel?: 'sms' | 'call';
+    sentAt?: string;
+    expiresAt?: string;
+    attemptsLeft: number;
+    sendsLeft: number;
+    passedAt?: string;
+  };
+  claimId?: string;
+  planKey?: string;
+  completedAt?: string;
+}
+
+export const ONBOARDING_STEPS: { key: Exclude<OnboardingStep, 'done'>; label: string }[] = [
+  { key: 'business', label: 'Your takeaway' },
+  { key: 'phone', label: 'Verify phone' },
+  { key: 'account', label: 'Your account' },
+  { key: 'plan', label: 'Choose a plan' },
+];
+
+// The sign-up's secret token, so leaving and coming back carries on where you were
+const TOKEN_KEY = 'truoffers_onboarding';
+// What was typed into "Add your takeaway", kept between visits
+export const ADD_FORM_KEY = 'truoffers_onboarding_add';
+
+export function savedToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable: progress lasts for this visit only */
+  }
+}
+
+export function readLocal<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLocal(key: string, value: unknown) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* ignore */
+  }
+}

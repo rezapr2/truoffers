@@ -17,16 +17,17 @@
   --color-primary-dark: #0A5335;
   --color-ink: #161821;
   --color-ink-soft: #4A4F5E;
-  --color-muted: #6E7466;
+  /* Secondary text: at least 4.5:1 on white, surface, page and the mint tints (WCAG 2.2 AA) */
+  --color-muted: #63685C;
   --color-muted-2: #565C52;
   /* Text on primary and ink backgrounds */
   --color-cream: #FFFFFF;
   --color-peach: #F7DFA6;
   --color-peach-2: #E9F2E2;
   --color-line: #E6E5DA;
-  --color-verified: #1E8A5A;
+  --color-verified: #1A784E;
   --color-star: #D98A12;
-  --color-danger: #D7432F;
+  --color-danger: #C63E2B;
   --color-danger-dark: #A9301F;
   /* Second series colour, used beside primary */
   --color-accent: #EE5B3B;
@@ -45,6 +46,8 @@
   --color-sun: #F3C141;
   --color-sun-soft: #FBE79B;
   --color-tomato: #EE5B3B;
+  /* Tomato behind white text (badges, strips): 4.6:1, where plain tomato is only 3.4:1 */
+  --color-tomato-strong: #C84C32;
   --color-tomato-soft: #F9C4B3;
   --color-leaf: #C9E3A5;
   --color-leaf-soft: #E8F3D9;
@@ -66,6 +69,104 @@
   --shadow-canvas: 0 40px 80px -40px rgb(16 50 34 / 0.3);
 }
 
+/* `dark:` utilities follow the site's theme (data-theme on <html>, lib/theme.ts), not only the device setting */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ---------------------------------------------------------------------------
+   Dark mode. The same tokens, re-pointed: surfaces go dark, text goes light, the brand greens and yellows stay.
+   Every text/background pair below was checked for 4.5:1 (WCAG 2.2 AA).
+   --------------------------------------------------------------------------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-backdrop: #080B09;
+  --color-page: #1E2521;
+  --color-surface: #171D19;
+  --color-card: #111613;
+  /* Primary is text, links and outlines on dark; filled primary buttons are re-pointed below */
+  --color-primary: #5CC994;
+  --color-primary-dark: #86DBB0;
+  --color-ink: #EDF0E8;
+  --color-ink-soft: #C6CBBF;
+  --color-muted: #A3A999;
+  --color-muted-2: #BBC0B2;
+  --color-peach: #4A3A17;
+  --color-peach-2: #1C2A1F;
+  --color-line: #2C342F;
+  --color-verified: #5CC994;
+  --color-star: #F1B23E;
+  --color-danger: #FF8670;
+  --color-danger-dark: #FFA898;
+  --color-accent: #F07A5E;
+  --color-tint-blue: #1A2E22;
+  --color-tint-peach: #3A2C1A;
+  --color-tint-mint: #1B3224;
+  --color-tint-lilac: #25271E;
+  --color-brand-deep: #0E3D29;
+  --color-brand-deeper: #0A2C1E;
+  /* sun-soft, leaf-soft and tomato-soft stay light: they are also text on the green bars. Their fills are below. */
+  --color-cream-2: #1A1F1B;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 16px -8px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 16px 38px -16px rgb(0 0 0 / 0.7);
+}
+
+/* Filled greens keep white text readable (primary itself is light green in dark mode) */
+[data-theme="dark"] .bg-primary,
+[data-theme="dark"] .hover\:bg-primary:hover {
+  background-color: #177A50;
+}
+[data-theme="dark"] .bg-primary-dark,
+[data-theme="dark"] .hover\:bg-primary-dark:hover {
+  background-color: #0F5C3A;
+}
+/* The pale yellow, mint and tomato fills become deep tints of the same hue */
+[data-theme="dark"] :is(.bg-sun-soft, .bg-sun-soft\/60, .bg-sun-soft\/70, .hover\:bg-sun-soft:hover) {
+  background-color: #3A3116;
+}
+[data-theme="dark"] :is(.bg-leaf-soft, .hover\:bg-leaf-soft:hover) {
+  background-color: #1D3022;
+}
+[data-theme="dark"] :is(.bg-tomato-soft, .bg-tomato-soft\/40, .bg-tomato-soft\/60) {
+  background-color: #4C241A;
+}
+/* Ink as a background (toasts, overlays) stays dark */
+[data-theme="dark"] .bg-ink {
+  background-color: #2A332D;
+}
+[data-theme="dark"] .bg-ink\/40,
+[data-theme="dark"] .bg-ink\/45 {
+  background-color: rgb(0 0 0 / 0.6);
+}
+[data-theme="dark"] .bg-ink\/75,
+[data-theme="dark"] .bg-ink\/80 {
+  background-color: rgb(20 26 22 / 0.88);
+}
+/* White panels become cards (a QR code keeps its white with bg-[#fff]) */
+[data-theme="dark"] .bg-white {
+  background-color: var(--color-card);
+}
+[data-theme="dark"] .hover\:bg-white:hover {
+  background-color: #EDF0E8;
+}
+/* Deep green as text would vanish on dark: leaf green instead, except on the bright yellow and leaf fills */
+[data-theme="dark"] :is(.text-brand-deep, .text-brand-deeper, .text-brand):not(.bg-sun, .bg-leaf, .btn-sun, .hover\:bg-white) {
+  color: var(--color-leaf);
+}
+/* The amber text used on pale yellow badges, on the dark amber they become */
+[data-theme="dark"] :is(.text-\[\#7a5408\], .text-\[\#8A5A0B\], .text-\[\#9a6210\], .text-\[\#5e430b\]):not(.bg-sun) {
+  color: #F3D27A;
+}
+[data-theme="dark"] .text-\[\#145c3c\] {
+  color: #8FE0B5;
+}
+[data-theme="dark"] ::placeholder {
+  color: #8E9489;
+}
+
+/* Sheets lock scrolling; keeping the scrollbar's space stops the page shifting sideways when they open */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   background: var(--color-card);
   color: var(--color-ink);
@@ -78,12 +179,21 @@ body {
 }
 
 ::placeholder {
-  color: #A3A8B5;
+  /* 4.6:1 on surface: placeholder text has to be readable too */
+  color: #6C6F77;
 }
 
 :focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* On the dark green hero, banners and footer a green ring would vanish: yellow there */
+.bg-brand-deep :focus-visible,
+.bg-brand-deeper :focus-visible,
+.bg-ink :focus-visible,
+.hero-pattern :focus-visible {
+  outline-color: var(--color-sun);
 }
 
 /* The primary action everywhere: the solid brand-green pill */
@@ -102,27 +212,19 @@ body {
   filter: none;
 }
 
-/* Offer flip card */
-.flip-scene {
-  perspective: 1200px;
+/* The cuisine illustration on offer cards without a photo: the same doodles, in dark green on the tint */
+.food-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 260 260'%3E%3Cg fill='none' stroke='%2310462F' stroke-opacity='0.09' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M40 62c0-13 11-23 24-23s24 10 24 23z'/%3E%3Cpath d='M36 72h56'/%3E%3Ccircle cx='196' cy='48' r='16'/%3E%3Cpath d='M186 48h20M196 38v20'/%3E%3Cpath d='M150 150l26-26c4-4 10-4 14 0s4 10 0 14l-26 26z'/%3E%3Cpath d='M60 168c12-10 28-10 40 0'/%3E%3Cpath d='M58 178h44'/%3E%3Ccircle cx='222' cy='196' r='11'/%3E%3Cpath d='M96 228h34'/%3E%3Cpath d='M113 219v18'/%3E%3C/g%3E%3C/svg%3E");
 }
-.flip-inner {
-  transition: transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
-  transform-style: preserve-3d;
-  position: relative;
+
+/* A row that scrolls sideways (cuisine chips) without a visible scrollbar */
+.no-scrollbar {
+  scrollbar-width: none;
 }
-.flip-inner.flipped {
-  transform: rotateY(180deg);
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
-.flip-face {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-.flip-back {
-  transform: rotateY(180deg);
-  position: absolute;
-  inset: 0;
-}
+
 
 /* ---------------------------------------------------------------------------
    `theme-public` marks the viewer side (everything outside /dashboard and /admin). The colour tokens are the
@@ -146,16 +248,6 @@ body {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260' viewBox='0 0 260 260'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.04' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M40 62c0-13 11-23 24-23s24 10 24 23z'/%3E%3Cpath d='M36 72h56'/%3E%3Ccircle cx='196' cy='48' r='16'/%3E%3Cpath d='M186 48h20M196 38v20'/%3E%3Cpath d='M150 150l26-26c4-4 10-4 14 0s4 10 0 14l-26 26z'/%3E%3Cpath d='M60 168c12-10 28-10 40 0'/%3E%3Cpath d='M58 178h44'/%3E%3Ccircle cx='222' cy='196' r='11'/%3E%3Cpath d='M96 228h34'/%3E%3Cpath d='M113 219v18'/%3E%3C/g%3E%3C/svg%3E");
 }
 
-/* The plate the hero and the category section are built around */
-.plate {
-  background:
-    radial-gradient(circle at 50% 42%, #fff 0%, #FBF6E9 46%, #F2E6CC 68%, #E6D5B2 100%);
-  box-shadow:
-    inset 0 0 0 10px rgb(255 255 255 / 0.55),
-    inset 0 0 0 11px rgb(0 0 0 / 0.04),
-    0 30px 60px -25px rgb(10 50 34 / 0.55);
-}
-
 /* Countdown digits on the flash-deal cards */
 .countdown-cell {
   background: var(--color-surface);
@@ -165,9 +257,7 @@ body {
 
 /* ---------------------------------------------------------------------------
    Motion. Entrances run once on load (used above the fold, where they are
-   actually seen); the drifting loops keep the hero and the cuisine cards alive.
-   Anything that keeps moving is layered on its own element, so a hover
-   transform on the child never fights the animation on the parent.
+   actually seen).
    --------------------------------------------------------------------------- */
 @keyframes rise {
   from {
@@ -195,18 +285,6 @@ body {
   }
 }
 
-@keyframes bob {
-  50% {
-    transform: translateY(-11px);
-  }
-}
-
-@keyframes turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 @keyframes nudge-down {
   0%,
   100% {
@@ -228,20 +306,6 @@ body {
   animation: pop-in 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
 }
 
-/* Loops: duration and delay are varied inline so a group drifts out of step */
-.bob {
-  animation: bob 5s ease-in-out infinite;
-}
-
-.bob-slow {
-  animation: bob 7s ease-in-out infinite;
-}
-
-/* The dashed ring that turns behind the plate */
-.ring-turn {
-  animation: turn 46s linear infinite;
-}
-
 .nudge-down {
   animation: nudge-down 1.8s ease-in-out infinite;
 }
@@ -249,12 +313,34 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .rise,
   .pop-in,
-  .bob,
-  .bob-slow,
-  .ring-turn,
   .nudge-down {
     animation: none;
     opacity: 1;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Page transitions (React <ViewTransition>, next.config experimental.viewTransition): a quick crossfade between
+   pages, and an offer's label morphing from its card into the offer page. Kept short so it never feels slow.
+   --------------------------------------------------------------------------- */
+::view-transition-group(*) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* "Reduce motion": no page transitions, and hover lifts, presses and pops happen without movement */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }
 

@@ -1,24 +1,12 @@
-'use client';
+import type { Metadata } from 'next';
+import AdminFrame from './_components/AdminFrame';
 
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import { WorkspaceFrame } from '@/components/AppShell';
-import AdminSidebar from '@/components/AdminSidebar';
-import { Spinner } from '@/components/ui';
-import { isStaff, useAuth } from '@/lib/auth-context';
+// Private workspace: never indexed. The frame (sidebar, sign-in gate) is a client component.
+export const metadata: Metadata = {
+  title: { default: 'Admin', template: '%s | Admin | TruOffers' },
+  robots: { index: false, follow: false },
+};
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
-  const router = useRouter();
-  const pathname = usePathname();
-
-  useEffect(() => {
-    if (loading) return;
-    if (!user) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-    // While viewing as a business, the admin panel is out of reach until they exit.
-    else if (!isStaff(user)) router.replace(user.impersonatedBy ? '/dashboard' : '/');
-  }, [loading, user, router, pathname]);
-
-  if (loading || !user || !isStaff(user)) return <Spinner />;
-  return <WorkspaceFrame sidebar={(close) => <AdminSidebar onNavigate={close} />}>{children}</WorkspaceFrame>;
+export default function Layout({ children }: { children: React.ReactNode }) {
+  return <AdminFrame>{children}</AdminFrame>;
 }

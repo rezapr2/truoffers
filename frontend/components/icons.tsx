@@ -267,6 +267,12 @@ export const ChartIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const HeartIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M12 19.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 6.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z" />
+  </Icon>
+);
+
 export const BellIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 2h-15z" />
@@ -432,5 +438,28 @@ export const AlertIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M12 4 21 19.5H3Z" />
     <path d="M12 10v4M12 17h.01" />
+  </Icon>
+);
+
+export const GiftIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.5" y="8" width="17" height="4" rx="1" />
+    <path d="M5 12v7.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V12M12 8v12.5" />
+    <path d="M12 8C10.5 4.5 7 4.5 7 6.3 7 7.5 8.6 8 12 8Zm0 0c1.5-3.5 5-3.5 5-1.7C17 7.5 15.4 8 12 8Z" />
+  </Icon>
+);
+
+export const MealBoxIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.5" y="6.5" width="17" height="12" rx="2" />
+    <path d="M12 6.5v12M3.5 12.5H12" />
+    <circle cx="16.3" cy="12.5" r="2" />
+  </Icon>
+);
+
+export const SparklesIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M10 4.5 11.6 9l4.4 1.5-4.4 1.6L10 16.5l-1.6-4.4L4 10.5 8.4 9Z" />
+    <path d="M17.5 3v3M16 4.5h3M18 15v4M16 17h4" />
   </Icon>
 );

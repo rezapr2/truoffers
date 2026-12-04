@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: { params: Promise<{ town: str
   const { town } = await params;
   const title = titleOf(town, await loadArea(decodeURIComponent(town)));
   return {
-    title: `Takeaways in ${title} — live offers | TruOffers`,
+    title: `Takeaways in ${title} – Live Offers & Deals`,
     description: `Find the best takeaway offers in ${title}. Verified businesses, real reviews and direct ordering.`,
   };
 }
@@ -57,7 +57,7 @@ export default async function TownPage({ params }: { params: Promise<{ town: str
       {(!data || data.items.length === 0) && (
         <div className="bg-card border border-line rounded-2xl p-10 text-center text-muted font-semibold">
           No takeaways listed in {title} yet.{' '}
-          <Link href="/claim-your-business" className="text-primary font-bold">
+          <Link href="/business" className="text-primary font-bold">
             Add your business →
           </Link>
         </div>

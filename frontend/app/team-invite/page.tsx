@@ -51,8 +51,8 @@ function InviteInner() {
         {acceptError && <Alert tone="danger" className="mb-4">{acceptError}</Alert>}
         {!user ? (
           <div className="flex flex-col gap-3">
-            <Link href={`/register?next=${encodeURIComponent(next)}`} className={btn.primary}>Create an account with {invite.email}</Link>
-            <Link href={`/login?next=${encodeURIComponent(next)}`} className={btn.secondary}>I already have an account</Link>
+            <Link href={`/login?next=${encodeURIComponent(next)}`} className={btn.primary}>Create an account with {invite.email}</Link>
+            <Link href={`/business/login?next=${encodeURIComponent(next)}`} className={btn.secondary}>I already have an account</Link>
           </div>
         ) : user.email !== invite.email ? (
           <div className="flex flex-col gap-3">

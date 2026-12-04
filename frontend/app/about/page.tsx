@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-export const metadata = { title: 'About — TruOffers' };
+export const metadata = { title: 'About us' };
 
 export default function AboutPage() {
   return (
@@ -29,7 +29,7 @@ export default function AboutPage() {
         <Link href="/offers" className="btn-soft font-bold px-7 py-3.5 rounded-2xl">
           Find offers near you
         </Link>
-        <Link href="/claim-your-business" className="border border-line bg-card font-bold px-7 py-3.5 rounded-full hover:border-primary hover:text-primary transition-colors">
+        <Link href="/business" className="border border-line bg-card font-bold px-7 py-3.5 rounded-full hover:border-primary hover:text-primary transition-colors">
           List your takeaway
         </Link>
       </div>

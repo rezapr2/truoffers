@@ -3,7 +3,7 @@ import { serverApi } from '@/lib/server-api';
 import PageHero from '@/components/PageHero';
 
 export const metadata = {
-  title: 'Help — TruOffers',
+  title: 'Help centre',
   description: 'How TruOffers works for customers and takeaways: offers, verification, plans and listings.',
 };
 

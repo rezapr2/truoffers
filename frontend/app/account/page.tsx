@@ -12,6 +12,7 @@ import { accountHref, useAuth } from '@/lib/auth-context';
 import { date } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
 import type { Business, Offer } from '@/lib/types';
+import ThemeSwitch from '@/components/ThemeSwitch';
 
 interface Ticket {
   _id: string;
@@ -99,6 +100,13 @@ function PreferencesCard() {
           hint={user?.phone ? 'Sent to your mobile number. Reply STOP to any text to opt out.' : 'Add your mobile number above first.'}
           disabled={!!action.busy || (!user?.phone && !user?.marketingSms)}
         />
+        <div className="flex items-center justify-between gap-4 flex-wrap border-t border-line pt-5">
+          <div>
+            <div className="text-sm font-bold">Appearance</div>
+            <div className="text-[12.5px] text-muted">Dark mode, or match this device’s setting.</div>
+          </div>
+          <ThemeSwitch />
+        </div>
         <p className="text-[12.5px] text-muted">Account emails, such as password resets and replies to your support requests, are always sent.</p>
         <Feedback error={action.error} notice={action.notice} />
       </div>

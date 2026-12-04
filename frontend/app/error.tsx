@@ -1,5 +1,7 @@
 'use client';
 
+import CuisineArt from '@/components/CuisineArt';
+
 export default function GlobalError({
   error,
   reset,
@@ -9,7 +11,7 @@ export default function GlobalError({
 }) {
   return (
     <div className="mx-auto max-w-xl px-5 py-24 text-center">
-      <div className="text-5xl mb-4">🍕</div>
+      <CuisineArt slug="pizza" className="w-20 h-20 mx-auto mb-4 -rotate-12" />
       <h1 className="font-display text-3xl font-extrabold tracking-tight mb-3">
         Something went wrong
       </h1>

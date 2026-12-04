@@ -15,8 +15,8 @@ const load = cache((slug: string) => serverApi<HelpPage>(`/content/help/${encode
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const page = await load((await params).slug);
-  if (!page) return { title: 'Help — TruOffers' };
-  return { title: `${page.title} — TruOffers help`, description: page.body.replace(/\s+/g, ' ').slice(0, 155) };
+  if (!page) return { title: 'Help' };
+  return { title: `${page.title} – Help`, description: page.body.replace(/\s+/g, ' ').slice(0, 155) };
 }
 
 export default async function HelpArticle({ params }: { params: Promise<{ slug: string }> }) {

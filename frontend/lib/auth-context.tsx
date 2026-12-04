@@ -3,14 +3,19 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, ApiError, endImpersonation, getToken, setToken, startImpersonation } from './api';
 import type { User } from './types';
+import { forgetDevicePush } from './push';
 
 type Session = { accessToken: string; user: User };
 
-/** A password (or Google/Apple) login: a session, or the second step staff must take first. */
+/**
+ * A sign-in result: a session, or a second step first (staff: authenticator app; business accounts that turned it
+ * on: a code by text message).
+ */
 export type LoginStep =
   | { kind: 'session'; user: User }
   | { kind: 'two_factor'; challengeToken: string }
-  | { kind: 'two_factor_setup'; challengeToken: string };
+  | { kind: 'two_factor_setup'; challengeToken: string }
+  | { kind: 'two_factor_sms'; challengeToken: string; phoneHint: string; devCode?: string };
 
 interface RegisterInput {
   name: string;
@@ -83,7 +88,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const acceptSession = useCallback((result: unknown): LoginStep => {
-    const r = result as Partial<Session> & { twoFactorRequired?: boolean; twoFactorSetupRequired?: boolean; challengeToken?: string };
+    const r = result as Partial<Session> & {
+      twoFactorRequired?: boolean;
+      twoFactorSetupRequired?: boolean;
+      challengeToken?: string;
+      method?: string;
+      phoneHint?: string;
+      devCode?: string;
+    };
+    if (r.twoFactorRequired && r.challengeToken && r.method === 'sms') {
+      return { kind: 'two_factor_sms', challengeToken: r.challengeToken, phoneHint: r.phoneHint ?? '', devCode: r.devCode };
+    }
     if (r.twoFactorRequired && r.challengeToken) return { kind: 'two_factor', challengeToken: r.challengeToken };
     if (r.twoFactorSetupRequired && r.challengeToken) return { kind: 'two_factor_setup', challengeToken: r.challengeToken };
     if (!r.accessToken || !r.user) throw new Error('Unexpected sign-in response');
@@ -108,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    void forgetDevicePush();
     endImpersonation();
     setToken(null);
     setUser(null);
@@ -153,9 +169,13 @@ export function accountHref(user: Pick<User, 'role'> | null | undefined): string
   return '/account';
 }
 
-/** Where someone lands after signing in. */
+/**
+ * Where someone lands after signing in when no page asked to be returned to: staff in the admin panel, takeaway
+ * owners and staff in their dashboard, suppliers in their supplier dashboard (/dashboard shows suppliers their
+ * lead inbox), and customers on their Following feed.
+ */
 export function homeFor(user: Pick<User, 'role'>): string {
   if (isStaff(user)) return '/admin';
   if (['business_owner', 'business_staff', 'supplier'].includes(user.role)) return '/dashboard';
-  return '/';
+  return '/following';
 }

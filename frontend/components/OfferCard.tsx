@@ -1,120 +1,171 @@
+'use client';
+
 import Link from 'next/link';
-import type { Business, Category, Offer } from '@/lib/types';
-import VerifiedBadge from './VerifiedBadge';
-import ReportOffer from './ReportOffer';
-import { offerHref } from '@/lib/offer-url';
-import { assetUrl } from '@/lib/api';
-import { ArrowRightIcon, ClockIcon, PinIcon } from './icons';
-import { endsLabel as formatEnds } from '@/lib/dates';
-
-// Warm tiles behind the headline, cycled by position so a row never repeats itself
-const TILES = [
-  'bg-sun-soft',
-  'bg-leaf-soft',
-  'bg-tomato-soft/60',
-  'bg-tint-peach',
-];
-
-function offerBusiness(offer: Offer): Partial<Business> {
-  if (offer.business) return offer.business;
-  if (typeof offer.businessId === 'object') return offer.businessId as Partial<Business>;
-  return {};
-}
-
-/** The cuisine names on a business, e.g. "Pizza · Italian". */
-export function cuisineLabel(business: Partial<Business>): string {
-  const cats = business.categories;
-  if (!Array.isArray(cats) || cats.length === 0 || typeof cats[0] !== 'object') return '';
-  return (cats as Category[]).map((c) => c.name).join(' · ');
-}
+import { useEffect, useRef, useState, ViewTransition } from 'react';
+import { track } from '@/lib/analytics';
+import { distanceLabel, offerBusiness, offerTiming, openStatus } from '@/lib/offer-display';
+import type { Offer } from '@/lib/types';
+import BusinessLogo from './BusinessLogo';
+import OfferMenu from './OfferMenu';
+import OfferVisual from './OfferVisual';
+import RedeemSheet from './RedeemSheet';
+import VerifiedBadge, { FoodbellTag } from './VerifiedBadge';
+import { ClockIcon, PinIcon } from './icons';
 
 /**
- * A menu-style card for one offer: the deal on a warm tile, then who is offering
- * it, how long it runs and a round button through to the offer.
+ * One offer: a food photo (or the cuisine illustrated) with the takeaway's logo, the discount as the biggest thing on
+ * the card, then who and where: distance, open now, and when the offer can be used. "Tap to redeem" opens the
+ * redeem sheet, so the grid never changes size.
  */
-export default function OfferCard({ offer, index = 0 }: { offer: Offer; index?: number }) {
+export default function OfferCard({
+  offer,
+  variant = 'default',
+}: {
+  offer: Offer;
+  index?: number;
+  /** `profile`: on the takeaway's own page, where its name, logo, badges and opening hours are already shown. */
+  variant?: 'default' | 'profile';
+}) {
+  const onProfile = variant === 'profile';
+  const [redeeming, setRedeeming] = useState(false);
+  const seen = useRef(false);
+  const card = useRef<HTMLElement>(null);
   const business = offerBusiness(offer);
+  const businessId = typeof offer.businessId === 'string' ? offer.businessId : business._id;
+  const distance = distanceLabel(business.distanceMiles);
+  const status = openStatus(business.openingHours);
+  const timing = offerTiming(offer);
   const rating = business.reviews?.rating;
-  const cuisine = cuisineLabel(business);
-  const ends = offer.endsAt
-    ? formatEnds(offer.endsAt)
-    : offer.maxRedemptions > 0
-      ? `First ${offer.maxRedemptions}`
-      : 'Ongoing';
+
+  // offer_impression when the card is seen
+  useEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !seen.current) {
+          seen.current = true;
+          track('offer_impression', { offerId: offer._id, businessId });
+          obs.disconnect();
+        }
+      },
+      { threshold: 0.4 },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [offer._id, businessId]);
+
+  function redeem() {
+    // Counted as the old "flip" in Insights
+    track('offer_flip', { offerId: offer._id, businessId });
+    setRedeeming(true);
+  }
 
   return (
-    <div className="group bg-card border border-line rounded-3xl p-3 flex flex-col hover:shadow-lg transition-shadow">
-      <div
-        className={`relative h-36 rounded-2xl flex items-center justify-center px-4 text-center overflow-hidden ${TILES[index % TILES.length]}`}
-      >
-        {offer.imageUrl && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={assetUrl(offer.imageUrl)} alt="" className="absolute inset-0 w-full h-full object-cover" />
-        )}
-        <span className={`relative font-display text-[34px] leading-none font-extrabold text-brand-deep ${offer.imageUrl ? 'bg-card/90 px-3 py-1.5 rounded-xl' : ''}`}>
-          {offer.displayLabel}
-        </span>
+    <article ref={card} onClick={redeem} className="group min-w-0 bg-card border border-line rounded-3xl p-3 flex flex-col cursor-pointer hover:shadow-lg transition-shadow">
+      <OfferVisual offer={offer} business={business} className="h-32">
         {offer.promoted && (
-          <span className="absolute top-2.5 left-2.5 bg-ink/75 text-white rounded-full px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide">
-            Promoted
-          </span>
+          <span className="absolute top-2.5 left-2.5 bg-ink/75 text-white rounded-full px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide">Promoted</span>
         )}
-        {rating != null && rating > 0 && (
-          <span className="absolute top-2.5 right-2.5 bg-card rounded-full px-2.5 py-1 text-[12px] font-extrabold inline-flex items-center gap-1 shadow-sm">
-            <span className="text-star">★</span>
-            {rating.toFixed(1)}
-          </span>
-        )}
-        {(offer.delivery || offer.collection) && (
-          <span className="absolute bottom-2.5 left-2.5 bg-card/85 rounded-full px-2.5 py-1 text-[11px] font-extrabold text-ink-soft">
-            {offer.delivery && offer.collection
-              ? 'Delivery & collection'
-              : offer.delivery
-                ? 'Delivery'
-                : 'Collection'}
-          </span>
-        )}
-      </div>
-
-      <div className="pt-3.5 px-1.5 pb-1 flex-1 flex flex-col">
-        <div className="flex items-baseline gap-2">
-          <Link
-            href={business.slug ? `/takeaway/${business.slug}` : offerHref(offer)}
-            className="font-display font-extrabold text-[16px] leading-snug truncate hover:text-primary transition-colors"
-          >
-            {business.name}
-          </Link>
-          <VerifiedBadge level={business.verificationLevel} className="text-[11px] flex-none" />
-        </div>
-        <div className="text-[12.5px] text-muted mt-0.5 truncate">{cuisine || offer.title}</div>
-
-        <div className="flex items-center gap-3 mt-2.5 text-[12px] font-bold text-muted-2">
-          <span className="inline-flex items-center gap-1.5">
-            <ClockIcon className="w-3.5 h-3.5" />
-            {ends}
-          </span>
-          {business.town && (
-            <span className="inline-flex items-center gap-1.5 truncate">
-              <PinIcon className="w-3.5 h-3.5 flex-none" />
-              {business.town}
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+          {!onProfile && rating != null && rating > 0 && (
+            <span className="bg-card rounded-full px-2.5 py-1 text-[12px] font-extrabold inline-flex items-center gap-1 shadow-sm">
+              <span className="text-star">★</span>
+              {rating.toFixed(1)}
             </span>
           )}
+          <OfferMenu offer={offer} businessId={businessId} businessName={business.name} />
         </div>
+      </OfferVisual>
 
-        <div className="mt-auto pt-3.5 flex items-center justify-between gap-2">
-          <span className="flex flex-col min-w-0">
-            <span className="text-[13px] font-extrabold text-primary truncate">
-              {offer.minOrder > 0 ? `Min order £${offer.minOrder}` : 'View offer'}
-            </span>
-            <ReportOffer offerId={offer._id} offerTitle={offer.title} className="mt-0.5" />
-          </span>
-          <Link
-            href={offerHref(offer)}
-            aria-label={`View ${offer.title}`}
-            className="w-9 h-9 flex-none rounded-full bg-brand text-white flex items-center justify-center group-hover:translate-x-0.5 transition-transform"
+      {!onProfile && (
+        <div className="px-2 -mt-6 relative">
+          <BusinessLogo business={business} />
+        </div>
+      )}
+
+      <div className={`px-2 pb-1 flex-1 flex flex-col ${onProfile ? 'pt-3' : 'pt-2'}`}>
+        <ViewTransition name={`offer-label-${offer._id}`} share="morph">
+          <div className="font-display text-[30px] leading-[1.05] font-extrabold text-brand-deep">{offer.displayLabel}</div>
+        </ViewTransition>
+        {onProfile ? (
+          <div className="mt-1.5 text-[14.5px] font-bold text-ink-soft line-clamp-2">{offer.title}</div>
+        ) : (
+          <>
+            <div className="mt-2 flex items-center gap-2 min-w-0">
+              <Link
+                href={business.slug ? `/takeaway/${business.slug}` : '#'}
+                onClick={(e) => e.stopPropagation()}
+                className="font-extrabold text-[15.5px] truncate hover:text-primary transition-colors"
+              >
+                {business.name}
+              </Link>
+              <VerifiedBadge level={business.verificationLevel} className="text-[11px] flex-none" quiet />
+              <FoodbellTag show={business.isFoodbellClient} />
+            </div>
+            <div className="text-[13px] text-muted line-clamp-1">{offer.title}</div>
+          </>
+        )}
+
+        {!onProfile && (distance || status) && (
+          <div className="flex items-center gap-x-3 gap-y-1 flex-wrap mt-2.5 text-[12.5px] font-bold text-muted-2">
+            {distance && (
+              <span className="inline-flex items-center gap-1">
+                <PinIcon className="w-3.5 h-3.5" />
+                {distance}
+              </span>
+            )}
+            {status && (
+              <span className={`inline-flex items-center gap-1.5 ${status.open ? 'text-verified' : ''}`}>
+                <span className={`w-2 h-2 rounded-full ${status.open ? 'bg-verified' : 'bg-muted/50'}`} />
+                {status.label}
+              </span>
+            )}
+          </div>
+        )}
+        {timing && (
+          <div className="flex items-center gap-1.5 mt-1.5 text-[12.5px] font-bold text-[#8A5A0B]">
+            <ClockIcon className="w-3.5 h-3.5 flex-none" />
+            <span className="truncate">{timing}</span>
+          </div>
+        )}
+
+        <div className="mt-auto pt-4 flex items-center justify-between gap-3">
+          <span className="min-w-0 text-[13px] font-extrabold text-primary truncate">{offer.minOrder > 0 ? `Min order £${offer.minOrder}` : ''}</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              redeem();
+            }}
+            aria-haspopup="dialog"
+            aria-label={`Redeem ${offer.displayLabel}${business.name ? ` at ${business.name}` : ''}`}
+            className="flex-none min-h-11 text-[13px] font-extrabold text-white bg-brand hover:bg-brand-dark active:scale-95 rounded-full px-4 py-2 cursor-pointer transition-[background-color,transform]"
           >
-            <ArrowRightIcon className="w-4 h-4" />
-          </Link>
+            Tap to redeem
+          </button>
+        </div>
+      </div>
+      <RedeemSheet offer={offer} open={redeeming} onClose={() => setRedeeming(false)} />
+    </article>
+  );
+}
+
+/** A card-shaped placeholder while offers load. */
+export function OfferCardSkeleton() {
+  return (
+    <div aria-hidden="true" className="bg-card border border-line rounded-3xl p-3 flex flex-col animate-pulse">
+      <div className="h-32 rounded-2xl bg-surface" />
+      <div className="px-2 -mt-6">
+        <div className="w-12 h-12 rounded-full bg-page ring-[3px] ring-card" />
+      </div>
+      <div className="px-2 pt-3 pb-1 flex flex-col gap-2.5">
+        <div className="h-7 w-28 rounded-lg bg-surface" />
+        <div className="h-4 w-40 rounded bg-surface" />
+        <div className="h-3.5 w-52 rounded bg-surface" />
+        <div className="h-3.5 w-32 rounded bg-surface" />
+        <div className="flex justify-end pt-3">
+          <div className="h-9 w-28 rounded-full bg-surface" />
         </div>
       </div>
     </div>

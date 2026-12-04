@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, assetUrl, errorMessage, upload } from '@/lib/api';
+import BusinessLogo from '@/components/BusinessLogo';
+import CoverArt from '@/components/CoverArt';
 import { useBusiness } from '@/lib/business-context';
 import { useApi } from '@/lib/hooks';
 import type { Business, Category } from '@/lib/types';
@@ -46,6 +48,10 @@ type Form = {
   photos: string[];
   delivery: boolean;
   collection: boolean;
+  // Kept as typed; turned into numbers and a district list on save
+  deliveryRadiusMiles: string;
+  deliveryAreas: string;
+  minOrder: string;
   socialLinks: { facebook: string; instagram: string; tiktok: string; x: string };
   menuPdfUrl: string;
 };
@@ -68,6 +74,9 @@ function formOf(b: Business): Form {
     photos: b.photos ?? [],
     delivery: b.delivery !== false,
     collection: b.collection !== false,
+    deliveryRadiusMiles: b.deliveryRadiusMiles ? String(b.deliveryRadiusMiles) : '',
+    deliveryAreas: (b.deliveryAreas ?? []).join(', '),
+    minOrder: b.minOrder ? String(b.minOrder) : '',
     socialLinks: { facebook: b.socialLinks?.facebook ?? '', instagram: b.socialLinks?.instagram ?? '', tiktok: b.socialLinks?.tiktok ?? '', x: b.socialLinks?.x ?? '' },
     menuPdfUrl: b.menuPdfUrl ?? '',
   };
@@ -233,7 +242,16 @@ export default function ProfilePage() {
     try {
       const res = await api<{ heldFields: string[] }>(`/businesses/${business!._id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ ...form, openingHours: Object.fromEntries(Object.entries(form.openingHours).filter(([, v]) => v.trim())) }),
+        body: JSON.stringify({
+          ...form,
+          openingHours: Object.fromEntries(Object.entries(form.openingHours).filter(([, v]) => v.trim())),
+          deliveryRadiusMiles: Number(form.deliveryRadiusMiles) || 0,
+          deliveryAreas: form.deliveryAreas
+            .split(/[,\s]+/)
+            .map((a) => a.trim().toUpperCase())
+            .filter(Boolean),
+          minOrder: Number(form.minOrder) || 0,
+        }),
       });
       await reload();
       setNotice(res.heldFields.length ? `Saved. Your change to ${res.heldFields.join(', ')} is waiting for a moderator.` : 'Profile saved.');
@@ -281,6 +299,19 @@ export default function ProfilePage() {
             <Toggle checked={form.delivery} onChange={(v) => set('delivery', v)} label="We deliver" />
             <Toggle checked={form.collection} onChange={(v) => set('collection', v)} label="Collection available" />
           </div>
+          {form.delivery && (
+            <div className="grid sm:grid-cols-3 gap-4">
+              <Field label="Delivery radius (miles)" hint="Shown as “Delivery within 3 mi”.">
+                <input type="number" min={0} max={50} step={0.5} value={form.deliveryRadiusMiles} onChange={(e) => set('deliveryRadiusMiles', e.target.value)} className={inputClass} />
+              </Field>
+              <Field label="Or the districts you deliver to" hint="e.g. LS1, LS6. Shown instead of the radius.">
+                <input value={form.deliveryAreas} onChange={(e) => set('deliveryAreas', e.target.value.toUpperCase())} placeholder="LS1, LS6" className={inputClass} />
+              </Field>
+              <Field label="Minimum delivery order (£)" hint="Leave empty for none.">
+                <input type="number" min={0} max={200} step={0.5} value={form.minOrder} onChange={(e) => set('minOrder', e.target.value)} className={inputClass} />
+              </Field>
+            </div>
+          )}
         </Card>
 
         <Card className="flex flex-col gap-4">
@@ -331,24 +362,37 @@ export default function ProfilePage() {
 
         <Card className="flex flex-col gap-5">
           <SectionTitle>Logo and photos</SectionTitle>
+          <p className="text-sm text-muted -mt-2">
+            Without a cover photo, customers see an illustration of your cuisine; without a logo, your first letter.
+          </p>
           <div className="flex gap-6 flex-wrap">
-            {(['logoUrl', 'coverUrl'] as const).map((key) => (
-              <div key={key} className="flex flex-col gap-2">
-                <span className="text-sm font-extrabold">{key === 'logoUrl' ? 'Logo' : 'Cover photo'}</span>
-                <div className={`${key === 'logoUrl' ? 'w-24 h-24 rounded-full' : 'w-48 h-24 rounded-2xl'} bg-surface overflow-hidden flex items-center justify-center text-muted text-xs`}>
-                  {form[key] ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={assetUrl(form[key])} alt="" className="w-full h-full object-cover" />
+            {(['logoUrl', 'coverUrl'] as const).map((key) => {
+              const isLogo = key === 'logoUrl';
+              const cuisine = (categories ?? []).find((c) => form.categories.includes(c._id));
+              return (
+                <div key={key} className="flex flex-col gap-2">
+                  <span className="text-sm font-extrabold">{isLogo ? 'Logo' : 'Cover photo'}</span>
+                  <span className="text-[12px] text-muted -mt-1.5">{isLogo ? 'Square, at least 400×400' : 'Wide, at least 1600×600'}</span>
+                  {isLogo ? (
+                    <BusinessLogo business={{ name: form.name, logoUrl: form.logoUrl || undefined }} size="xl" className="ring-0" />
                   ) : (
-                    'None'
+                    <CoverArt photo={form.coverUrl || form.photos[0]} cuisine={cuisine} tintKey={cuisine?.slug ?? form.name} className="w-72 h-28 rounded-2xl" artClass="w-16 h-16 right-6" sizes="288px" />
                   )}
+                  <div className="flex items-center gap-3">
+                    <label className={`${btn.small} cursor-pointer`}>
+                      {busy === key ? 'Uploading…' : form[key] ? 'Replace' : 'Upload'}
+                      <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => e.target.files?.[0] && uploadImage(e.target.files[0], (url) => set(key, url), key)} />
+                    </label>
+                    {form[key] && (
+                      <button type="button" className="text-[13px] font-bold text-muted hover:text-danger cursor-pointer" onClick={() => set(key, '')}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  {!isLogo && !form.coverUrl && form.photos[0] && <span className="text-[12px] text-muted">Using your first gallery photo for now.</span>}
                 </div>
-                <label className={`${btn.small} cursor-pointer`}>
-                  {busy === key ? 'Uploading…' : 'Upload'}
-                  <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => e.target.files?.[0] && uploadImage(e.target.files[0], (url) => set(key, url), key)} />
-                </label>
-              </div>
-            ))}
+              );
+            })}
           </div>
           <div>
             <div className="flex items-baseline justify-between mb-2">

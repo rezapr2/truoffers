@@ -20,7 +20,8 @@ interface Overview {
   plans: Plan[];
   payments: Payment[];
   stripeEnabled: boolean;
-  business: { hasStripeCustomer: boolean };
+  // The plan picked during sign-up, before verification
+  business: { hasStripeCustomer: boolean; plannedPlanKey?: string };
 }
 
 interface CouponPreview {
@@ -47,6 +48,7 @@ function BillingInner() {
   if (!business || !data) return <Spinner />;
   const sub = data.subscription;
   const currentKey = data.plan.key;
+  const planned = data.business.plannedPlanKey ? data.plans.find((p) => p.key === data.business.plannedPlanKey) : undefined;
   const vatNote = data.plans[0]?.pricesIncludeVat ? 'inc. VAT' : `+ VAT (${data.plans[0]?.vatRatePercent ?? 20}%)`;
 
   async function act(key: string, fn: () => Promise<unknown>, done?: string) {
@@ -95,6 +97,11 @@ function BillingInner() {
           {error && <Alert tone="danger">{error}</Alert>}
           {notice && <Alert tone="success">{notice}</Alert>}
           {!data.canBuy && <Alert tone="warning" title="Verify your business to choose a plan" action={<Link className={btn.small} href="/dashboard/verification">Verification</Link>}>Plans and promotions are for verified takeaways.</Alert>}
+          {planned && currentKey === 'free' && (
+            <Alert tone="info" title={`You chose ${planned.name} when you signed up`}>
+              {data.canBuy ? `Your takeaway is verified, so you can start ${planned.name} below.` : `You can start it here as soon as your takeaway is verified. Nothing is charged before then.`}
+            </Alert>
+          )}
 
           <Card className="flex flex-col sm:flex-row sm:items-center gap-4">
             <div className="flex-1">
@@ -145,9 +152,11 @@ function BillingInner() {
           <div className="grid md:grid-cols-3 gap-4">
             {data.plans.map((plan) => {
               const isCurrent = plan.key === currentKey && (!sub || sub.interval === interval || plan.monthlyPrice === 0);
+              const isPlanned = plan.key === planned?.key && currentKey === 'free';
               const price = interval === 'annual' ? plan.annualPrice : plan.monthlyPrice;
               return (
-                <div key={plan._id} className={`bg-card border rounded-3xl p-6 flex flex-col ${isCurrent ? 'border-primary ring-2 ring-primary/30' : 'border-line'}`}>
+                <div key={plan._id} className={`bg-card border rounded-3xl p-6 flex flex-col ${isCurrent || isPlanned ? 'border-primary ring-2 ring-primary/30' : 'border-line'}`}>
+                  {isPlanned && <div className="text-[11px] font-extrabold uppercase tracking-wide text-primary mb-2">Your choice at sign-up</div>}
                   <div className="flex items-baseline justify-between gap-2">
                     <h3 className="font-display text-lg font-extrabold">{plan.name}</h3>
                     {plan.badgeText && <span className="text-[11px] font-extrabold uppercase bg-sun text-[#43310A] px-2.5 py-1 rounded-full">{plan.badgeText}</span>}

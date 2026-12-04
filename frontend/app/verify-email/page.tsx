@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { Spinner } from '@/components/ui';
+import { AlertIcon, CheckIcon } from '@/components/icons';
 
 function VerifyInner() {
   const params = useSearchParams();
@@ -35,7 +36,11 @@ function VerifyInner() {
   if (state === 'checking') return <Spinner label="Confirming your email…" />;
   return (
     <div className="mx-auto max-w-md px-5 py-20 text-center">
-      <div className="text-5xl mb-4">{state === 'done' ? '✅' : '⚠️'}</div>
+      <div
+        className={`mx-auto mb-5 w-16 h-16 rounded-full flex items-center justify-center ${state === 'done' ? 'bg-verified/12 text-verified' : 'bg-sun-soft text-[#7a5408]'}`}
+      >
+        {state === 'done' ? <CheckIcon className="w-8 h-8" /> : <AlertIcon className="w-8 h-8" />}
+      </div>
       <h1 className="font-display text-2xl font-extrabold mb-2">{state === 'done' ? 'Email confirmed' : 'We couldn’t confirm your email'}</h1>
       <p className="text-muted mb-7">{state === 'done' ? 'Thanks. You can now claim your business and get offer alerts.' : message}</p>
       <Link href={user && ['business_owner', 'business_staff'].includes(user.role) ? '/claim-your-business' : '/'} className="btn-soft font-bold px-7 py-3 rounded-2xl">

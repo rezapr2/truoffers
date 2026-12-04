@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, errorMessage } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth-context';
@@ -19,13 +20,37 @@ const REASONS = [
 ];
 
 /**
- * Spec "Offer reports": a "Report this offer" link on every offer card and offer page. Guests pass a reCAPTCHA;
- * the email is optional for guests and prefilled for signed-in people.
+ * Spec "Offer reports": a "Report this offer" link on the offer page. Offer cards open the same dialog from their
+ * ⋯ menu (OfferMenu). Guests pass a reCAPTCHA; the email is optional for guests and prefilled for signed-in people.
  */
 export default function ReportOffer({ offerId, offerTitle, className = '', tone = 'light' }: { offerId: string; offerTitle?: string; className?: string; tone?: 'light' | 'dark' }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          setOpen(true);
+        }}
+        className={`inline-flex items-center gap-1.5 text-[12px] font-bold cursor-pointer ${tone === 'dark' ? 'text-leaf-soft/80 hover:text-white' : 'text-muted hover:text-danger'} ${className}`}
+      >
+        <FlagIcon className="w-3.5 h-3.5" /> Report this offer
+      </button>
+      <ReportOfferDialog offerId={offerId} offerTitle={offerTitle} open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+/**
+ * The report form on its own. It is portalled to <body>: offer cards can sit inside a 3D-flipped or clipped
+ * element, where a fixed overlay would be trapped inside the card. React events still bubble through the card,
+ * so clicks are stopped here and never flip or open it.
+ */
+export function ReportOfferDialog({ offerId, offerTitle, open, onClose }: { offerId: string; offerTitle?: string; open: boolean; onClose: () => void }) {
   const { user } = useAuth();
   const site = useSite();
-  const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [email, setEmail] = useState('');
@@ -69,27 +94,17 @@ export default function ReportOffer({ offerId, offerTitle, className = '', tone 
     }
   }
 
-  return (
-    <>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          e.preventDefault();
-          setOpen(true);
-        }}
-        className={`inline-flex items-center gap-1.5 text-[12px] font-bold cursor-pointer ${tone === 'dark' ? 'text-leaf-soft/80 hover:text-white' : 'text-muted hover:text-danger'} ${className}`}
-      >
-        <FlagIcon className="w-3.5 h-3.5" /> Report this offer
-      </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={sent ? 'Thanks for telling us' : 'Report this offer'}>
+  if (!open) return null;
+  return createPortal(
+    <div onClick={(e) => e.stopPropagation()}>
+      <Modal open onClose={onClose} title={sent ? 'Thanks for telling us' : 'Report this offer'}>
         {sent ? (
           <div className="flex flex-col gap-4">
             <p className="text-sm text-ink-soft leading-relaxed">
               Our team will look into it. Offers are only removed after a review, and we never tell the takeaway who reported.
               {(user || email) && ' We’ll email you the outcome.'}
             </p>
-            <button className={btn.primary} onClick={() => setOpen(false)}>
+            <button className={btn.primary} onClick={onClose}>
               Done
             </button>
           </div>
@@ -128,6 +143,7 @@ export default function ReportOffer({ offerId, offerTitle, className = '', tone 
           </form>
         )}
       </Modal>
-    </>
+    </div>,
+    document.body,
   );
 }
