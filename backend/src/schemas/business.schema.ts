@@ -142,6 +142,10 @@ export class Business {
   @Prop({ type: SchemaTypes.ObjectId, ref: 'Claim' })
   disputeClaimId?: Types.ObjectId;
 
+  // The plan picked during business sign-up, before verification; offered at checkout once verified
+  @Prop()
+  plannedPlanKey?: string;
+
   @Prop({ type: String, enum: Object.values(BusinessSource), default: BusinessSource.ADMIN })
   source: BusinessSource;
 
@@ -197,6 +201,16 @@ export class Business {
 
   @Prop({ default: true })
   collection: boolean;
+
+  // Shown on the profile: how far they deliver, or which districts ("LS1, LS6"), and the smallest delivery order
+  @Prop({ min: 0, max: 50 })
+  deliveryRadiusMiles?: number;
+
+  @Prop({ type: [String], default: undefined })
+  deliveryAreas?: string[];
+
+  @Prop({ min: 0, max: 200 })
+  minOrder?: number;
 
   @Prop({ type: SocialLinks, default: () => ({}) })
   socialLinks: SocialLinks;

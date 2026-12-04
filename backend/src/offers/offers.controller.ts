@@ -34,6 +34,13 @@ export class OffersController {
     return this.service.getPublic(id);
   }
 
+  /** "More offers nearby": other takeaways' offers around this one, or of the same cuisine. */
+  @Public()
+  @Get('offers/:id/nearby')
+  nearby(@Param('id') id: string, @Query('limit') limit?: string) {
+    return this.service.nearby(id, limit ? parseInt(limit, 10) : 4);
+  }
+
   @Public()
   @Post('offers/:id/redeem')
   redeem(@Param('id') id: string, @Body() dto: RedeemOfferDto, @CurrentUser('userId') userId?: string) {

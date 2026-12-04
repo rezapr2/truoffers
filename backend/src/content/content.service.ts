@@ -5,6 +5,7 @@ import slugify from 'slugify';
 import { BusinessStatus, DiscountType, PromotionPlacement, PUBLIC_OFFER_STATUSES } from '../common/enums';
 import { offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { BusinessesService, claimState } from '../businesses/businesses.service';
+import { geocodePostcode } from '../common/postcode.util';
 import { PromotionsService } from '../promotions/promotions.service';
 import { AuditService } from '../scraper/audit/audit.service';
 import { Business, BusinessDocument } from '../schemas/business.schema';
@@ -58,6 +59,15 @@ export interface Faq {
   answer: string;
 }
 
+/** A takeaway owner's quote for the /business landing page; the section stays hidden until one is active. */
+export interface Testimonial {
+  quote: string;
+  author: string;
+  business: string;
+  town?: string;
+  active: boolean;
+}
+
 const DEFAULT_HOME: HomeContent = {
   featuredTakeaways: { mode: 'auto', ids: [] },
   topPicks: { mode: 'auto', ids: [] },
@@ -67,6 +77,10 @@ const DEFAULT_HOME: HomeContent = {
 const OFFER_BUSINESS = { path: 'businessId', select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl orderUrl phone status categories', populate: { path: 'categories', select: 'name slug emoji' } };
 
 /** Taxonomy (spec /admin/taxonomy) and site content (/admin/content), with what the public pages read. */
+// The Offers page searches 30 km around the visitor's location (radiusKm in frontend/app/offers/page.tsx)
+const OFFERS_RADIUS_KM = 30;
+const EARTH_RADIUS_KM = 6378.1;
+
 @Injectable()
 export class ContentService {
   constructor(
@@ -86,8 +100,30 @@ export class ContentService {
   // Taxonomy
   // ---------------------------------------------------------------------------------------------------
 
-  publicCategories() {
-    return this.categories.find({ active: { $ne: false } }).sort({ sortOrder: 1, businessCount: -1, name: 1 }).lean();
+  /**
+   * The cuisines customers browse. With `liveOffers`, each carries how many live offers it has: near a postcode, within
+   * the radius the Offers page searches, so a cuisine's number matches what clicking it shows.
+   */
+  async publicCategories(opts: { liveOffers?: boolean; near?: string } = {}) {
+    const categories = await this.categories.find({ active: { $ne: false } }).sort({ sortOrder: 1, businessCount: -1, name: 1 }).lean();
+    if (!opts.liveOffers) return categories;
+
+    const now = new Date();
+    const perBusiness: { _id: Types.ObjectId; n: number }[] = await this.offers.aggregate([
+      { $match: { status: { $in: PUBLIC_OFFER_STATUSES }, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] } },
+      { $group: { _id: '$businessId', n: { $sum: 1 } } },
+    ]);
+    const businessFilter: Record<string, unknown> = { _id: { $in: perBusiness.map((b) => b._id) }, status: BusinessStatus.ACTIVE };
+    const geo = opts.near?.trim() ? await geocodePostcode(opts.near) : null;
+    if (geo) businessFilter.location = { $geoWithin: { $centerSphere: [[geo.lng, geo.lat], OFFERS_RADIUS_KM / EARTH_RADIUS_KM] } };
+    const businesses = await this.businesses.find(businessFilter).select('categories').lean();
+
+    const offersOf = new Map(perBusiness.map((b) => [String(b._id), b.n]));
+    const counts = new Map<string, number>();
+    for (const b of businesses) {
+      for (const c of b.categories ?? []) counts.set(String(c), (counts.get(String(c)) ?? 0) + (offersOf.get(String(b._id)) ?? 0));
+    }
+    return categories.map((c) => ({ ...c, liveOfferCount: counts.get(String(c._id)) ?? 0 }));
   }
 
   allCategories() {
@@ -220,6 +256,15 @@ export class ContentService {
   async saveFaqs(faqs: Faq[]) {
     await this.setValue('faqs', faqs.filter((f) => f.question?.trim() && f.answer?.trim()));
     return this.faqs();
+  }
+
+  testimonials(activeOnly = false) {
+    return this.value<Testimonial[]>('testimonials', []).then((list) => (activeOnly ? list.filter((t) => t.active) : list));
+  }
+
+  async saveTestimonials(testimonials: Testimonial[]) {
+    await this.setValue('testimonials', testimonials.filter((t) => t.quote?.trim() && t.author?.trim() && t.business?.trim()));
+    return this.testimonials();
   }
 
   banners() {

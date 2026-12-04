@@ -23,6 +23,19 @@ export class TwoFactor {
   @Prop({ select: false }) lastStep?: number;
 }
 
+/** Optional sign-in codes by text message for business and supplier accounts (staff use an authenticator app). */
+@Schema({ _id: false })
+export class SmsTwoFactor {
+  @Prop({ default: false }) enabled: boolean;
+  // E.164; codes go here once enabled
+  @Prop() phone?: string;
+  // The number being confirmed during set-up
+  @Prop() pendingPhone?: string;
+  @Prop({ type: Date }) enrolledAt?: Date;
+  // Without Twilio (development only): the hash of the code we generated instead of Twilio Verify
+  @Prop({ select: false }) mockCodeHash?: string;
+}
+
 @Schema({ timestamps: true })
 export class User {
   @Prop({ required: true, trim: true })
@@ -74,6 +87,9 @@ export class User {
   @Prop({ type: TwoFactor, default: () => ({}) })
   twoFactor: TwoFactor;
 
+  @Prop({ type: SmsTwoFactor, default: () => ({}) })
+  smsTwoFactor: SmsTwoFactor;
+
   @Prop({ type: Date })
   lastLoginAt?: Date;
 
@@ -102,6 +118,20 @@ export class User {
   // Email alerts when a followed takeaway posts an offer
   @Prop({ default: true })
   offerAlerts: boolean;
+
+  // Text-message alerts for the same, to a mobile confirmed with a code (offerAlertPhone)
+  @Prop({ default: false })
+  offerAlertsSms: boolean;
+
+  @Prop()
+  offerAlertPhone?: string;
+
+  // While confirming a new number: the number and (without Twilio, in development) the code's hash
+  @Prop({ select: false })
+  pendingAlertPhone?: string;
+
+  @Prop({ select: false })
+  pendingAlertCodeHash?: string;
 
   // Marketing consent (PECR): campaigns marked as marketing only reach people who opted in, per channel.
   @Prop({ default: false })

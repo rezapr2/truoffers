@@ -19,6 +19,19 @@ export const DOCUMENT_KINDS: FileKind[] = ['pdf', 'jpg', 'png'];
 
 const KEY_PATTERN = /^(public|private)\/\d{4}\/\d{2}\/[a-f0-9]{32}\.(jpg|png|webp|pdf)$/;
 
+// Resized copies of public images (image-variants.service.ts): variants/public/2026/11/<id>.w640.avif
+const VARIANT_PATTERN = /^variants\/public\/\d{4}\/\d{2}\/[a-f0-9]{32}\.w\d{2,4}\.(webp|avif)$/;
+export type VariantFormat = 'webp' | 'avif';
+const VARIANT_MIME: Record<VariantFormat, string> = { webp: 'image/webp', avif: 'image/avif' };
+
+/** The widths the site asks for in srcset (frontend lib/images.ts); anything else gets the nearest one up. */
+export const VARIANT_WIDTHS = [160, 320, 640, 960, 1280, 1920] as const;
+
+/** The stored key of a public image's resized copy. */
+export function variantKey(key: string, width: number, format: VariantFormat): string {
+  return `variants/${key.replace(/\.(jpg|png|webp)$/, '')}.w${width}.${format}`;
+}
+
 /** What a file really is, from its first bytes; the browser's declared type is ignored. */
 export function sniffKind(buffer: Buffer): FileKind | null {
   if (buffer.length < 12) return null;
@@ -86,10 +99,38 @@ export class StorageService {
     return { buffer: await readFile(file), mime: MIME[kind] };
   }
 
+  /** A stored resized copy, or null when it hasn't been made yet. */
+  async readVariant(key: string): Promise<Buffer | null> {
+    if (!VARIANT_PATTERN.test(key)) return null;
+    if (this.s3) return this.s3.get(key);
+    try {
+      return await readFile(this.pathFor(key));
+    } catch {
+      return null;
+    }
+  }
+
+  async writeVariant(key: string, buffer: Buffer, format: VariantFormat): Promise<void> {
+    if (!VARIANT_PATTERN.test(key)) throw new BadRequestException('Invalid variant key');
+    if (this.s3) return this.s3.put(key, buffer, VARIANT_MIME[format]);
+    const file = this.pathFor(key);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, buffer, { mode: 0o640 });
+  }
+
   async remove(key: string | undefined | null): Promise<void> {
     if (!key || !KEY_PATTERN.test(key)) return;
-    if (this.s3) return this.s3.delete(key);
+    // Its resized copies go with it
+    const variants = /^public\/.+\.(jpg|png|webp)$/.test(key)
+      ? VARIANT_WIDTHS.flatMap((w) => (['webp', 'avif'] as const).map((f) => variantKey(key, w, f)))
+      : [];
+    if (this.s3) {
+      await this.s3.delete(key);
+      await Promise.all(variants.map((v) => this.s3!.delete(v).catch(() => {})));
+      return;
+    }
     await rm(this.pathFor(key), { force: true });
+    await Promise.all(variants.map((v) => rm(this.pathFor(v), { force: true })));
   }
 
   /** The key behind a public URL produced by save(), or null for anything else (e.g. an external image). */

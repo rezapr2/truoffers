@@ -170,6 +170,59 @@ export class ClaimsService {
     return this.ownerView(claim);
   }
 
+  /**
+   * Business sign-up (onboarding): the shop line was proven before the account existed. Opens the claim (and, for a
+   * takeaway that isn't listed, the hidden listing) with the phone check already passed, then makes the claimant
+   * the owner at level 1 exactly as a phone check on the claim would. Email confirmation is still needed to submit.
+   */
+  async openVerifiedClaim(
+    input: { businessId?: Types.ObjectId; newBusiness?: CreateBusinessDto; phoneCheck: Pick<Claim['phoneCheck'], 'phone' | 'channel' | 'mode' | 'sentAt' | 'sends' | 'passedAt'> },
+    user: AuthUser,
+  ): Promise<ClaimDocument> {
+    const phoneCheck = { ...input.phoneCheck, attempts: 0 };
+    let claim: ClaimDocument | null = null;
+    if (input.businessId) {
+      const business = await this.businesses.findById(input.businessId);
+      if (!business || business.status !== BusinessStatus.ACTIVE) throw new NotFoundException('Business not found');
+      if (memberRole(business, user.userId) === BusinessMemberRole.OWNER && business.verificationLevel >= VerificationLevel.VERIFIED) {
+        throw new ConflictException('You already manage this business');
+      }
+      // The listing's number may have changed since the code was sent
+      if (this.listingPhone(business) !== input.phoneCheck.phone) {
+        throw new BadRequestException('The shop’s phone number has changed. Please check the new number again.');
+      }
+      claim = await this.openClaimFor(business._id, user.userId);
+      if (!claim) {
+        claim = await this.claims.create({
+          businessId: business._id,
+          userId: new Types.ObjectId(user.userId),
+          kind: ClaimKind.EXISTING,
+          status: ClaimStatus.DRAFT,
+          ...this.newClaimFields(business),
+        });
+      }
+    } else if (input.newBusiness) {
+      const business = await this.businessesService.create(input.newBusiness, { source: BusinessSource.OWNER, status: BusinessStatus.PENDING });
+      claim = await this.claims.create({
+        businessId: business._id,
+        userId: new Types.ObjectId(user.userId),
+        kind: ClaimKind.NEW,
+        status: ClaimStatus.DRAFT,
+        ...this.newClaimFields(business),
+      });
+      await this.audit.record({ action: 'business.added_by_owner', targetType: 'Business', targetId: business._id, after: { name: business.name, postcode: business.postcode, claim: String(claim._id) } });
+    } else {
+      throw new BadRequestException('Choose your takeaway first');
+    }
+    if (claim.phoneOtpPassed) return claim;
+    claim.set({ phoneOtpPassed: true, phoneCheck });
+    await claim.save();
+    await this.audit.record({ action: 'claim.started', targetType: 'Claim', targetId: claim._id, after: { business: String(claim.businessId), kind: claim.kind, via: 'onboarding' } });
+    await this.audit.record({ action: 'claim.phone_verified', targetType: 'Claim', targetId: claim._id, after: { via: 'onboarding' } });
+    await this.afterPhoneCheck(claim, user);
+    return claim;
+  }
+
   /** Spec "Re-verification": an owner of a verified (or claimed) business proves ownership again. */
   async startReverification(businessId: string, user: AuthUser) {
     await this.requireVerifiedEmail(user);
@@ -535,6 +588,8 @@ export class ClaimsService {
     if (![ClaimStatus.DRAFT, ClaimStatus.INFO_REQUESTED, ClaimStatus.DISPUTED].includes(claim.status)) {
       throw new BadRequestException(`This claim is ${claim.status.replace('_', ' ')}`);
     }
+    // Claims opened during business sign-up start before the email is confirmed; a moderator only sees confirmed ones
+    await this.requireVerifiedEmail(user);
     const files = await this.files.find({ claimId: claim._id, deletedAt: { $exists: false } }).lean();
     const evidence = summariseEvidence(claim, files);
     if (!evidence.phone) throw new BadRequestException('Complete the phone check first');

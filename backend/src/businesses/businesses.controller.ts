@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { BusinessesService } from './businesses.service';
+import { BusinessesService, DirectorySort } from './businesses.service';
+
+const DIRECTORY_SORTS: DirectorySort[] = ['nearest', 'rating', 'offers', 'popular'];
 import {
   CreateMenuItemDto,
   InviteMemberDto,
@@ -21,16 +23,29 @@ export class BusinessesController {
     @Query('category') category?: string,
     @Query('verified') verified?: string,
     @Query('featured') featured?: string,
+    // Only takeaways with a live offer
+    @Query('hasOffers') hasOffers?: string,
     @Query('q') q?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    // A postcode or district: takeaways within about 15 miles (the visitor's saved location)
+    @Query('near') near?: string,
+    // A postcode to measure distances from without limiting the area, e.g. "Nearest" across every town
+    @Query('from') from?: string,
+    // `nearest` (needs near or from), `rating`, `offers` (most live offers), `popular` (most followed, the
+    // Following page's suggestions); otherwise featured and verified first
+    @Query('sort') sort?: string,
   ) {
     return this.service.list({
       town,
       category,
       q,
+      near,
+      from,
+      sort: DIRECTORY_SORTS.includes(sort as DirectorySort) ? (sort as DirectorySort) : undefined,
       verified: verified === 'true',
       featured: featured === 'true',
+      hasOffers: hasOffers === 'true',
       page: page ? parseInt(page, 10) : undefined,
       limit: limit ? parseInt(limit, 10) : undefined,
     });

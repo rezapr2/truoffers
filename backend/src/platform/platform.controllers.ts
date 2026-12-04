@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   Patch,
   Post,
@@ -41,6 +42,8 @@ import { csvResponse, toCsv } from '../common/csv';
 import { Capability, RequireCapability } from '../common/permissions';
 import { EmailService } from './email.service';
 import { NotificationsService } from './notifications.service';
+import { PushService } from './push.service';
+import { ImageVariantsService } from './image-variants.service';
 import { SECRET_ENV, SecretName, SettingsService } from './settings.service';
 import { IMAGE_KINDS, StorageService } from './storage.service';
 
@@ -50,19 +53,49 @@ type UploadedBlob = { buffer: Buffer; size: number; originalname: string };
 
 @Controller('files')
 export class FilesController {
-  constructor(private readonly storage: StorageService) {}
+  constructor(
+    private readonly storage: StorageService,
+    private readonly variants: ImageVariantsService,
+  ) {}
 
+  /**
+   * `?w=640` asks for a resized copy in the best format the browser accepts (AVIF, else WebP), for srcset. Without
+   * it, or for a PDF, or a browser that takes neither, the original is sent.
+   */
   @Public()
   @Get('public/:year/:month/:name')
-  async serve(@Param('year') year: string, @Param('month') month: string, @Param('name') name: string, @Res() res: Response) {
-    const { buffer, mime } = await this.storage.read(`public/${year}/${month}/${name}`);
-    res.setHeader('Content-Type', mime);
+  async serve(
+    @Param('year') year: string,
+    @Param('month') month: string,
+    @Param('name') name: string,
+    @Query('w') w: string | undefined,
+    @Headers('accept') accept: string | undefined,
+    @Res() res: Response,
+  ) {
+    const key = `public/${year}/${month}/${name}`;
+    let body: Buffer | null = null;
+    let type = '';
+    const requested = Number(w);
+    if (w !== undefined) {
+      res.setHeader('Vary', 'Accept');
+      const format = ImageVariantsService.format(accept);
+      if (format && Number.isFinite(requested) && requested > 0 && this.storage.isValidKey(key)) {
+        body = await this.variants.get(key, ImageVariantsService.width(requested), format);
+        type = `image/${format}`;
+      }
+    }
+    if (!body) {
+      const original = await this.storage.read(key);
+      body = original.buffer;
+      type = original.mime;
+    }
+    res.setHeader('Content-Type', type);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     // Uploaded files are never rendered as documents on our origin.
     res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'");
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.send(buffer);
+    res.send(body);
   }
 }
 
@@ -122,6 +155,50 @@ export class NotificationsController {
   @Post('read')
   read(@CurrentUser('userId') userId: string, @Body() dto: MarkReadDto) {
     return this.notifications.markRead(userId, dto.ids);
+  }
+}
+
+class PushKeysDto {
+  @IsString() @MaxLength(200) p256dh: string;
+  @IsString() @MaxLength(100) auth: string;
+}
+
+class PushSubscribeDto {
+  // Push services are https: FCM, Mozilla autopush, Apple (web.push.apple.com), Windows
+  @IsUrl({ protocols: ['https'], require_protocol: true, require_tld: true }) @MaxLength(1000) endpoint: string;
+  @IsObject() @ValidateNested() @Type(() => PushKeysDto) keys: PushKeysDto;
+  @IsOptional() @IsString() @MaxLength(80) device?: string;
+}
+
+class PushUnsubscribeDto {
+  @IsString() @MaxLength(1000) endpoint: string;
+}
+
+/** Web push for "a takeaway you follow posted a new offer": the VAPID key, and this device on or off. */
+@Controller('push')
+export class PushController {
+  constructor(private readonly push: PushService) {}
+
+  @Public()
+  @Get('public-key')
+  publicKey() {
+    return { publicKey: this.push.vapidPublicKey() };
+  }
+
+  @Get('subscriptions')
+  devices(@CurrentUser('userId') userId: string) {
+    return this.push.devices(userId);
+  }
+
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('subscriptions')
+  subscribe(@CurrentUser('userId') userId: string, @Body() dto: PushSubscribeDto) {
+    return this.push.subscribe(userId, dto, dto.device);
+  }
+
+  @Delete('subscriptions')
+  unsubscribe(@CurrentUser('userId') userId: string, @Body() dto: PushUnsubscribeDto) {
+    return this.push.unsubscribe(userId, dto.endpoint);
   }
 }
 

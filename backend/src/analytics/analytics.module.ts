@@ -43,6 +43,11 @@ export const EVENT_NAMES = [
   'share_offer',
   'follow',
   'unfollow',
+  'sign_up',
+  // The web push prompt shown after a follow, and what the person chose
+  'push_prompt_shown',
+  'push_prompt_dismissed',
+  'push_permission',
   'report_offer',
   'ai_offer_writer',
 ] as const;
@@ -141,13 +146,16 @@ export class AnalyticsService {
     return { ok: true, count: Math.min(events?.length ?? 0, 50) };
   }
 
-  /** Server-side events (follows), recorded without any client involvement. */
-  async record(eventName: (typeof EVENT_NAMES)[number], fields: { businessId?: Types.ObjectId | string; offerId?: Types.ObjectId | string }) {
+  /** Server-side events (follows, sign-ups), recorded without any client involvement. */
+  async record(
+    eventName: (typeof EVENT_NAMES)[number],
+    fields: { businessId?: Types.ObjectId | string; offerId?: Types.ObjectId | string; metadata?: Record<string, unknown> },
+  ) {
     await this.eventModel.create({
       eventName,
       businessId: fields.businessId ? new Types.ObjectId(String(fields.businessId)) : undefined,
       offerId: fields.offerId ? new Types.ObjectId(String(fields.offerId)) : undefined,
-      metadata: {},
+      metadata: fields.metadata ?? {},
     });
   }
 

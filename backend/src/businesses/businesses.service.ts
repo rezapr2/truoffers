@@ -29,8 +29,8 @@ import {
 import { AuthUser } from '../common/decorators';
 import { BusinessAccessService, memberRole } from '../common/business-access';
 import { Capability, can } from '../common/permissions';
-import { PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
-import { geocodePostcode, normalisePostcode, outwardCode } from '../common/postcode.util';
+import { BUSINESS_INTERNAL_FIELDS, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
+import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '../common/postcode.util';
 import { deriveBusinessIdentity } from '../common/business-identity';
 import { checkLink, LinkCheck, normaliseUrl } from '../common/order-link';
 import { AuditService } from '../scraper/audit/audit.service';
@@ -73,7 +73,7 @@ export function lockedFields(level: VerificationLevel): string[] {
 const INVITE_DAYS = 7;
 const PROFILE_FIELDS = [
   'name', 'description', 'address', 'postcode', 'town', 'phone', 'email', 'website', 'orderUrl', 'categories',
-  'openingHours', 'logoUrl', 'coverUrl', 'photos', 'delivery', 'collection', 'socialLinks', 'menuPdfUrl',
+  'openingHours', 'logoUrl', 'coverUrl', 'photos', 'delivery', 'collection', 'deliveryRadiusMiles', 'deliveryAreas', 'minOrder', 'socialLinks', 'menuPdfUrl',
 ] as const;
 
 /** "Not verified" with Claim this business, "Claim in review", or "✓ TruOffers verified". */
@@ -81,6 +81,13 @@ export function claimState(level: VerificationLevel | undefined) {
   if ((level ?? 0) >= VerificationLevel.VERIFIED) return 'verified';
   return level === VerificationLevel.CLAIM_PENDING ? 'in_review' : 'unclaimed';
 }
+
+// The takeaway directory's "near you": about 15 miles around the visitor's saved location
+const NEAR_KM = 24;
+const EARTH_RADIUS_KM = 6378.1;
+
+/** The directory's sort orders; none means featured and verified first. `popular` is the Following page's suggestions. */
+export type DirectorySort = 'nearest' | 'rating' | 'offers' | 'popular';
 
 @Injectable()
 export class BusinessesService {
@@ -110,17 +117,41 @@ export class BusinessesService {
     category?: string;
     verified?: boolean;
     featured?: boolean;
+    hasOffers?: boolean;
     q?: string;
+    near?: string;
+    /** A postcode to measure distances from (and sort `nearest` by) without limiting the results to its area */
+    from?: string;
+    sort?: DirectorySort;
     page?: number;
     limit?: number;
   }) {
     const filter: Record<string, unknown> = { status: BusinessStatus.ACTIVE };
+    // Near a postcode: within NEAR_KM of it (a $geoWithin, so the total can still be counted)
+    let nearArea: string | undefined;
+    let point: [number, number] | undefined;
+    let withinRadius = false;
+    if (params.near?.trim()) {
+      const geo = await geocodePostcode(params.near);
+      if (geo) {
+        point = [geo.lng, geo.lat];
+        withinRadius = true;
+        filter.location = { $geoWithin: { $centerSphere: [point, NEAR_KM / EARTH_RADIUS_KM] } };
+        nearArea = geo.area;
+      }
+    }
+    if (!point && params.from?.trim()) {
+      const geo = await geocodePostcode(params.from);
+      if (geo) point = [geo.lng, geo.lat];
+    }
     if (params.town) filter.town = new RegExp(`^${escapeRegex(params.town)}$`, 'i');
     if (params.verified) filter.verificationLevel = { $gte: VerificationLevel.VERIFIED };
     if (params.featured) filter.featured = true;
+    if (params.hasOffers) filter.activeOfferCount = { $gt: 0 };
     if (params.category) {
       const cat = await this.categoryModel.findOne({ slug: params.category });
-      if (cat) filter.categories = cat._id;
+      // An unknown cuisine matches nothing rather than everything
+      filter.categories = cat ? cat._id : { $in: [] };
     }
     if (params.q) {
       // Spec T2.1: search by name or postcode.
@@ -134,18 +165,64 @@ export class BusinessesService {
 
     const page = Math.max(1, params.page || 1);
     const limit = Math.min(50, params.limit || 20);
-    const [items, total] = await Promise.all([
-      this.businessModel
-        .find(filter)
-        .select(PUBLIC_BUSINESS_PROJECTION)
-        .sort({ featured: -1, verificationLevel: -1, trustScore: -1, 'reviews.rating': -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .populate('categories', 'name slug emoji')
-        .lean(),
-      this.businessModel.countDocuments(filter),
-    ]);
-    return { items: items.map((b) => ({ ...b, claimState: claimState(b.verificationLevel) })), total, page, pages: Math.ceil(total / limit) };
+    const skip = (page - 1) * limit;
+    let items: (Business & { _id: Types.ObjectId })[];
+    let total: number;
+
+    if (params.sort === 'nearest' && point) {
+      // Closest first. Listings without a map position can't be ranked by distance, so they sit this sort out.
+      const { location: _radius, ...rest } = filter;
+      const countFilter = withinRadius ? filter : { ...rest, location: { $exists: true } };
+      const hidden = Object.fromEntries(BUSINESS_INTERNAL_FIELDS.map((f) => [f, 0]));
+      const [rows, count] = await Promise.all([
+        this.businessModel.aggregate([
+          {
+            $geoNear: {
+              near: { type: 'Point', coordinates: point },
+              distanceField: 'distanceMeters',
+              spherical: true,
+              query: rest,
+              ...(withinRadius ? { maxDistance: NEAR_KM * 1000 } : {}),
+            },
+          },
+          { $sort: { distanceMeters: 1, _id: 1 } },
+          { $skip: skip },
+          { $limit: limit },
+          { $project: { ...hidden, distanceMeters: 0 } },
+        ]),
+        this.businessModel.countDocuments(countFilter),
+      ]);
+      items = (await this.businessModel.populate(rows, { path: 'categories', select: 'name slug emoji', options: { lean: true } })) as typeof items;
+      total = count;
+    } else {
+      const sorts: Record<string, Record<string, 1 | -1>> = {
+        popular: { followerCount: -1, activeOfferCount: -1, 'reviews.rating': -1, _id: 1 },
+        rating: { 'reviews.rating': -1, 'reviews.count': -1, verificationLevel: -1, _id: 1 },
+        offers: { activeOfferCount: -1, verificationLevel: -1, 'reviews.rating': -1, _id: 1 },
+      };
+      [items, total] = await Promise.all([
+        this.businessModel
+          .find(filter)
+          .select(PUBLIC_BUSINESS_PROJECTION)
+          .sort(sorts[params.sort ?? ''] ?? { featured: -1, verificationLevel: -1, trustScore: -1, 'reviews.rating': -1, _id: 1 })
+          .skip(skip)
+          .limit(limit)
+          .populate('categories', 'name slug emoji')
+          .lean(),
+        this.businessModel.countDocuments(filter),
+      ]);
+    }
+    const distanceOf = (b: (typeof items)[number]) => {
+      const there = b.location?.coordinates;
+      return point && there?.length === 2 ? milesBetween(point, there) : null;
+    };
+    return {
+      items: items.map((b) => ({ ...b, claimState: claimState(b.verificationLevel), ...(point ? { distanceMiles: distanceOf(b) } : {}) })),
+      total,
+      page,
+      pages: Math.ceil(total / limit),
+      ...(nearArea ? { nearArea } : {}),
+    };
   }
 
   /** Live numbers for the homepage, so the stats always agree with the directory. */
@@ -344,6 +421,10 @@ export class BusinessesService {
       }
     }
     if (typeof incoming.postcode === 'string') incoming.postcode = normalisePostcode(incoming.postcode as string);
+    // A removed logo or cover, or a cleared delivery detail, is stored as none
+    for (const field of ['logoUrl', 'coverUrl', 'email'] as const) if (incoming[field] === '') incoming[field] = undefined;
+    for (const field of ['deliveryRadiusMiles', 'minOrder'] as const) if (incoming[field] === 0) incoming[field] = undefined;
+    if (Array.isArray(incoming.deliveryAreas) && incoming.deliveryAreas.length === 0) incoming.deliveryAreas = undefined;
     if (incoming.photos && !staffEdit) {
       const plan = await this.plans.planFor(business._id);
       const max = plan.limits.maxPhotos;

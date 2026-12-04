@@ -38,6 +38,9 @@ export class CreateLeadDto {
   @IsOptional() @IsString() type?: string;
 }
 
+// Supplier pages live at /business/suppliers/:slug next to these fixed pages, which a slug must not shadow.
+const RESERVED_SLUGS = new Set(['pricing', 'join']);
+
 @Injectable()
 export class SuppliersService {
   constructor(
@@ -61,7 +64,7 @@ export class SuppliersService {
     const base = slugify(dto.name, { lower: true, strict: true });
     let slug = base;
     let i = 1;
-    while (await this.supplierModel.exists({ slug })) slug = `${base}-${++i}`;
+    while (RESERVED_SLUGS.has(slug) || (await this.supplierModel.exists({ slug }))) slug = `${base}-${++i}`;
     return this.supplierModel.create({
       ...dto,
       slug,

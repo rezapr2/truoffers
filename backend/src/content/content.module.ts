@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Type } from 'class-transformer';
 import {
@@ -78,6 +78,18 @@ class FaqsDto {
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => FaqDto) faqs: FaqDto[];
 }
 
+class TestimonialDto {
+  @IsString() @MaxLength(600) quote: string;
+  @IsString() @MaxLength(80) author: string;
+  @IsString() @MaxLength(120) business: string;
+  @IsOptional() @IsString() @MaxLength(80) town?: string;
+  @IsBoolean() active: boolean;
+}
+
+class TestimonialsDto {
+  @IsArray() @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => TestimonialDto) testimonials: TestimonialDto[];
+}
+
 class BannerDto {
   @IsOptional() @IsString() id?: string;
   @IsString() @MaxLength(200) text: string;
@@ -102,10 +114,11 @@ class HelpPageDto {
 export class PublicContentController {
   constructor(private readonly content: ContentService) {}
 
+  // ?liveOffers=true adds each cuisine's live offer count; &near=<postcode> counts only those near it
   @Public()
   @Get('categories')
-  categories() {
-    return this.content.publicCategories();
+  categories(@Query('liveOffers') liveOffers?: string, @Query('near') near?: string) {
+    return this.content.publicCategories({ liveOffers: liveOffers === 'true', near });
   }
 
   @Public()
@@ -136,6 +149,12 @@ export class PublicContentController {
   @Get('content/faqs')
   faqs() {
     return this.content.faqs();
+  }
+
+  @Public()
+  @Get('content/testimonials')
+  testimonials() {
+    return this.content.testimonials(true);
   }
 
   @Public()
@@ -230,6 +249,16 @@ export class AdminContentController {
   @Put('faqs')
   saveFaqs(@Body() dto: FaqsDto) {
     return this.content.saveFaqs(dto.faqs);
+  }
+
+  @Get('testimonials')
+  testimonials() {
+    return this.content.testimonials();
+  }
+
+  @Put('testimonials')
+  saveTestimonials(@Body() dto: TestimonialsDto) {
+    return this.content.saveTestimonials(dto.testimonials);
   }
 
   @Get('banners')

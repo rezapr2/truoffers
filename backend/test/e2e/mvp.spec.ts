@@ -9,16 +9,20 @@ import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { deriveBusinessIdentity } from '../../src/common/business-identity';
 import { ActorContext } from '../../src/common/actor-context';
-import { BusinessMemberRole, DiscountType, OfferStatus, RedemptionType, Role, SubscriptionStatus, VerificationLevel } from '../../src/common/enums';
+import { BusinessMemberRole, BusinessStatus, DiscountType, OfferStatus, RedemptionType, Role, SubscriptionStatus, VerificationLevel } from '../../src/common/enums';
 import { ActorKind, OfferManagedBy, OfferOrigin, OfferVerification } from '../../src/common/scraper.enums';
 import { MVP_PLANS } from '../../src/seed/mvp-defaults';
 import { AdminAuditLog } from '../../src/schemas/admin-audit-log.schema';
 import { Business } from '../../src/schemas/business.schema';
+import { Category } from '../../src/schemas/category.schema';
 import { Offer } from '../../src/schemas/offer.schema';
 import { Plan } from '../../src/schemas/plan.schema';
 import { SiteSettings } from '../../src/schemas/site-settings.schema';
 import { Subscription } from '../../src/schemas/subscription.schema';
 import { User } from '../../src/schemas/user.schema';
+import { Area } from '../../src/schemas/taxonomy.schema';
+import { EmailLog } from '../../src/schemas/email.schema';
+import { OfferPublishingService } from '../../src/offers/offer-publishing.service';
 
 /**
  * The MVP spec's main promises, end to end through the HTTP API: roles and permissions, offer publishing
@@ -289,5 +293,190 @@ describe('MVP: verification, moderation and permissions', () => {
       const res = await request(http).get(path).set(as('admin')).expect(200);
       expect(res.headers['content-type']).toContain('text/csv');
     }
+  });
+
+  it("builds a customer's Following feed from the takeaways they follow", async () => {
+    await request(http).get('/api/users/me/following').expect(401);
+    const empty = await request(http).get('/api/users/me/following').set(as('customer')).expect(200);
+    expect(empty.body).toEqual({ offers: [], businesses: [] });
+
+    await request(http).post('/api/users/me/follow').set(as('customer')).send({ businessId: String(unclaimed._id) }).expect(201);
+    await request(http).post('/api/users/me/follow').set(as('customer')).send({ businessId: String(free._id) }).expect(201);
+    const feed = await request(http).get('/api/users/me/following').set(as('customer')).expect(200);
+    expect(feed.body.businesses.map((b: { _id: string }) => b._id).sort()).toEqual([String(unclaimed._id), String(free._id)].sort());
+    // Live offers from followed takeaways only, with the takeaway attached for the card
+    const offerIds = feed.body.offers.map((o: { _id: string }) => o._id);
+    expect(offerIds).toContain(String(importedOfferId));
+    expect(feed.body.offers.every((o: { businessId: { _id: string } }) => [String(unclaimed._id), String(free._id)].includes(o.businessId._id))).toBe(true);
+    expect(feed.body.offers.every((o: { status: string }) => ['active', 'revision_pending'].includes(o.status))).toBe(true);
+
+    // The empty feed's suggestions: the most followed takeaways come first
+    const popular = await request(http).get('/api/businesses?sort=popular&limit=2').expect(200);
+    expect(popular.body.items.map((b: { _id: string }) => b._id).sort()).toEqual([String(unclaimed._id), String(free._id)].sort());
+  });
+
+  it('names the place for the header location pill, with or without postcodes.io', async () => {
+    // Offline the town comes from the city covering the district
+    await app.get<Model<Area>>(getModelToken(Area.name)).create({ name: 'Leeds', slug: 'leeds', postcodeDistricts: ['LS6'] });
+    const ls6 = await request(http).get('/api/search/locate?postcode=LS6').expect(200);
+    expect(ls6.body.area).toBe('LS6');
+    expect(ls6.body.label).toMatch(/LS6$/);
+    expect(ls6.body.town).toBeTruthy();
+    await request(http).get('/api/search/locate?postcode=not-a-postcode').expect(400);
+    await request(http).get('/api/search/locate').expect(400);
+  });
+
+  it('suggests postcodes, towns and takeaways as people type', async () => {
+    const short = await request(http).get('/api/search/suggest?q=L').expect(200);
+    expect(short.body).toEqual({ postcodes: [], towns: [], takeaways: [] });
+
+    // A town (the Leeds city from the test above) and the takeaways whose names match
+    const town = await request(http).get('/api/search/suggest?q=lee').expect(200);
+    expect(town.body.towns).toContainEqual({ name: 'Leeds', area: 'LS6' });
+    const pizza = await request(http).get('/api/search/suggest?q=pizza').expect(200);
+    expect(pizza.body.takeaways.map((t: { name: string }) => t.name)).toContain('Pro Pizza');
+    expect(pizza.body.postcodes).toEqual([]);
+
+    // Postcodes: the whole district first, then full postcodes (from postcodes.io when it is reachable)
+    const ls6 = await request(http).get('/api/search/suggest?q=LS6').expect(200);
+    expect(ls6.body.postcodes[0]).toBe('LS6');
+    // Regex characters are searched for literally
+    await request(http).get(`/api/search/suggest?q=${encodeURIComponent('(.*')}`).expect(200);
+  });
+
+  it("keeps an offer's 'Available for' consistent with its deal type", async () => {
+    const post = (body: object) => request(http).post(`/api/businesses/${pro._id}/offers`).set(as('owner')).send({ redemptionType: 'show_in_store', ...body });
+    const none = await post({ title: 'Nothing anywhere', discountType: 'free_item', delivery: false, collection: false }).expect(400);
+    expect(none.body.message).toMatch(/collection, delivery or both/);
+    await post({ title: 'Free delivery tonight', discountType: 'free_delivery', delivery: false, collection: true }).expect(400);
+    await post({ title: '10% off collection', discountType: 'collection_discount', value: 10, delivery: true, collection: false }).expect(400);
+    await post({ title: '10% off collection', discountType: 'collection_discount', value: 10, delivery: false, collection: true }).expect(201);
+  });
+
+  it('suggests other offers nearby for an offer page, and copes with unknown offers', async () => {
+    const nearby = await request(http).get(`/api/offers/${importedOfferId}/nearby`).expect(200);
+    expect(Array.isArray(nearby.body)).toBe(true);
+    expect(nearby.body.every((o: { businessId: { _id: string } }) => o.businessId._id !== String(unclaimed._id))).toBe(true);
+    expect((await request(http).get('/api/offers/not-an-id/nearby').expect(200)).body).toEqual([]);
+  });
+
+  it('texts followers who confirmed a mobile, alongside the email', async () => {
+    await request(http).patch('/api/users/me').set(as('customer')).send({ offerAlertsSms: true }).expect(400);
+    const start = await request(http).post('/api/users/me/alert-phone').set(as('customer')).send({ phone: '07400 123456' }).expect(201);
+    expect(start.body.phoneHint).toBe('•••• 456');
+    await request(http).post('/api/users/me/alert-phone/verify').set(as('customer')).send({ code: start.body.devCode === '000000' ? '111111' : '000000' }).expect(400);
+    const on = await request(http).post('/api/users/me/alert-phone/verify').set(as('customer')).send({ code: start.body.devCode }).expect(201);
+    expect(on.body).toEqual({ offerAlerts: true, offerAlertsSms: true, offerAlertPhoneHint: '•••• 456' });
+
+    // The customer follows the unclaimed listing (see the Following feed test)
+    await app.get(OfferPublishingService).alertFollowers({ _id: importedOfferId, title: '20% off collection orders', businessId: unclaimed._id });
+    const log = app.get<Model<EmailLog>>(getModelToken(EmailLog.name));
+    expect(await log.countDocuments({ to: '+447400123456', template: 'follower_offer_alert', subject: 'SMS' })).toBe(1);
+    expect(await log.countDocuments({ to: 'customer@mvp.test', template: 'follower_offer_alert' })).toBeGreaterThanOrEqual(1);
+
+    await request(http).patch('/api/users/me').set(as('customer')).send({ offerAlertsSms: false }).expect(200);
+  });
+
+  it('shows delivery radius, areas and minimum order on the public profile', async () => {
+    // The profile form sends every field, including an empty email
+    await request(http).patch(`/api/businesses/${pro._id}`).set(as('owner')).send({ email: '', deliveryRadiusMiles: 3, deliveryAreas: ['LS1', 'LS6'], minOrder: 12 }).expect(200);
+    await request(http).patch(`/api/businesses/${pro._id}`).set(as('owner')).send({ email: 'not-an-email' }).expect(400);
+    const listing = await app.get<Model<Business>>(getModelToken(Business.name)).findById(pro._id).lean();
+    const profile = await request(http).get(`/api/businesses/${listing!.slug}`).expect(200);
+    expect(profile.body.business).toMatchObject({ deliveryRadiusMiles: 3, deliveryAreas: ['LS1', 'LS6'], minOrder: 12 });
+
+    // Clearing them, and removing a logo, leaves nothing behind
+    await request(http).patch(`/api/businesses/${pro._id}`).set(as('owner')).send({ logoUrl: '/api/files/public/logo.png' }).expect(200);
+    await request(http).patch(`/api/businesses/${pro._id}`).set(as('owner')).send({ logoUrl: '', deliveryRadiusMiles: 0, deliveryAreas: [], minOrder: 0 }).expect(200);
+    const cleared = (await request(http).get(`/api/businesses/${listing!.slug}`).expect(200)).body.business;
+    expect(cleared.logoUrl).toBeUndefined();
+    expect(cleared.deliveryRadiusMiles).toBeUndefined();
+    expect(cleared.deliveryAreas).toBeUndefined();
+    expect(cleared.minOrder).toBeUndefined();
+  });
+
+  it('shows only active owner testimonials on the For business page, edited by content admins', async () => {
+    const testimonials = [
+      { quote: 'Orders come straight to our own site now.', author: 'Sam', business: 'Sam’s Kitchen', town: 'Leeds', active: true },
+      { quote: 'Not ready yet.', author: 'Ali', business: 'Ali’s Grill', active: false },
+      { quote: '', author: 'Nobody', business: 'Blank', active: true },
+    ];
+    await request(http).put('/api/admin/content/testimonials').set(as('owner')).send({ testimonials }).expect(403);
+    const saved = await request(http).put('/api/admin/content/testimonials').set(as('admin')).send({ testimonials }).expect(200);
+    // Entries without a quote, name or takeaway are dropped
+    expect(saved.body.map((t: { author: string }) => t.author)).toEqual(['Sam', 'Ali']);
+    const shown = await request(http).get('/api/content/testimonials').expect(200);
+    expect(shown.body).toEqual([expect.objectContaining({ author: 'Sam', business: 'Sam’s Kitchen', town: 'Leeds' })]);
+  });
+
+  it('filters and sorts the takeaway directory, and counts live offers per cuisine', async () => {
+    const [kebab, sushi] = await app.get<Model<Category>>(getModelToken(Category.name)).create([
+      { name: 'Kebab test', slug: 'kebab-test', businessCount: 3 },
+      { name: 'Sushi test', slug: 'sushi-test', businessCount: 0 },
+    ]);
+    // Raw inserts: map positions and ratings as the directory sees them. LS6, LS8 (Leeds) and S1 (Sheffield, ~30 mi away)
+    const place = (name: string, coordinates: [number, number], extra: Record<string, unknown>) => ({
+      _id: new Types.ObjectId(),
+      name,
+      slug: name.toLowerCase().replace(/\s+/g, '-'),
+      town: 'Testtown',
+      status: BusinessStatus.ACTIVE,
+      categories: [kebab._id],
+      location: { type: 'Point', coordinates },
+      verificationLevel: VerificationLevel.UNCLAIMED,
+      activeOfferCount: 0,
+      ...extra,
+    });
+    const anatolia = place('Anatolia Kebab House', [-1.5734, 53.8188], { reviews: { provider: 'google', rating: 4.4, count: 10 } });
+    const leeds = place('Leeds Kebab Co', [-1.5108, 53.8331], { reviews: { provider: 'google', rating: 4.8, count: 90 }, verificationLevel: VerificationLevel.VERIFIED, activeOfferCount: 2 });
+    const sheffield = place('Sheffield Kebab Bar', [-1.4701, 53.3792], { reviews: { provider: 'google', rating: 4.6, count: 40 }, activeOfferCount: 1 });
+    await app.get<Model<Business>>(getModelToken(Business.name)).collection.insertMany([anatolia, leeds, sheffield]);
+    const live = (businessId: Types.ObjectId, extra: Record<string, unknown> = {}) => ({ businessId, title: 'Deal', status: OfferStatus.ACTIVE, endsAt: null, ...extra });
+    await offers.collection.insertMany([
+      live(leeds._id),
+      live(leeds._id),
+      live(sheffield._id),
+      // Ended but not yet swept by the expiry job: not live
+      live(sheffield._id, { endsAt: new Date(Date.now() - 3600_000) }),
+    ]);
+
+    const names = async (query: string) => {
+      const res = await request(http).get(`/api/businesses?category=kebab-test&${query}`).expect(200);
+      return res.body.items.map((b: { name: string }) => b.name);
+    };
+    expect((await names('')).sort()).toEqual(['Anatolia Kebab House', 'Leeds Kebab Co', 'Sheffield Kebab Bar']);
+    expect(await names('verified=true')).toEqual(['Leeds Kebab Co']);
+    expect((await names('hasOffers=true')).sort()).toEqual(['Leeds Kebab Co', 'Sheffield Kebab Bar']);
+    expect(await names('sort=rating')).toEqual(['Leeds Kebab Co', 'Sheffield Kebab Bar', 'Anatolia Kebab House']);
+    expect(await names('sort=offers')).toEqual(['Leeds Kebab Co', 'Sheffield Kebab Bar', 'Anatolia Kebab House']);
+    expect(await names('q=anatolia')).toEqual(['Anatolia Kebab House']);
+
+    // Nearest from a postcode across every town, with distances; or only within the area around it
+    const nearest = await request(http).get('/api/businesses?category=kebab-test&sort=nearest&from=LS6').expect(200);
+    expect(nearest.body.items.map((b: { name: string }) => b.name)).toEqual(['Anatolia Kebab House', 'Leeds Kebab Co', 'Sheffield Kebab Bar']);
+    const miles = nearest.body.items.map((b: { distanceMiles: number }) => b.distanceMiles);
+    expect(miles[0]).toBeLessThan(1);
+    expect(miles[1]).toBeGreaterThan(miles[0]);
+    expect(miles[2]).toBeGreaterThan(25);
+    expect(nearest.body.total).toBe(3);
+    expect(nearest.body.items[0]).not.toHaveProperty('members');
+    expect(nearest.body.items[0].categories[0]).toMatchObject({ slug: 'kebab-test' });
+    const inArea = await request(http).get('/api/businesses?category=kebab-test&sort=nearest&near=LS6').expect(200);
+    expect(inArea.body.items.map((b: { name: string }) => b.name)).toEqual(['Anatolia Kebab House', 'Leeds Kebab Co']);
+    expect(inArea.body.total).toBe(2);
+    // "Nearest" without a place to measure from falls back to the usual order; an unknown cuisine matches nothing
+    expect((await names('sort=nearest')).length).toBe(3);
+    const unknown = await request(http).get('/api/businesses?category=no-such-cuisine').expect(200);
+    expect(unknown.body.total).toBe(0);
+
+    // Cuisines count live offers, everywhere or near a postcode (within the Offers page's 30 km)
+    const plain = await request(http).get('/api/categories').expect(200);
+    expect(plain.body.find((c: { slug: string }) => c.slug === 'kebab-test')).not.toHaveProperty('liveOfferCount');
+    const counted = await request(http).get('/api/categories?liveOffers=true').expect(200);
+    const countOf = (body: { slug: string; liveOfferCount: number }[], slug: string) => body.find((c) => c.slug === slug)?.liveOfferCount;
+    expect(countOf(counted.body, 'kebab-test')).toBe(3);
+    expect(countOf(counted.body, sushi.slug)).toBe(0);
+    const nearLeeds = await request(http).get('/api/categories?liveOffers=true&near=LS6').expect(200);
+    expect(countOf(nearLeeds.body, 'kebab-test')).toBe(2);
   });
 });

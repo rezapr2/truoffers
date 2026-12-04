@@ -17,6 +17,7 @@ import { BusinessAccessService } from '../common/business-access';
 import { recountActiveOffers } from '../common/offer-counts';
 import { offerSlug, PUBLIC_OFFER_PROJECTION, withImportNotice } from '../common/public-offer';
 import { normaliseUrl } from '../common/order-link';
+import { milesBetween } from '../common/postcode.util';
 import { OfferOrigin } from '../common/scraper.enums';
 import { isIsoDate, londonEndOfDay, londonStartOfDay } from '../scraper/extraction/london-time';
 import { fingerprintOfPublishedOffer } from '../scraper/lifecycle/offer-mapping';
@@ -71,9 +72,9 @@ function assertNotMirrored(offer: Pick<Offer, 'external'>) {
   }
 }
 
-// The business fields public offer cards show.
+// The business fields public offer cards show: who, where, the logo and a photo, and whether it's open now.
 export const OFFER_CARD_BUSINESS_FIELDS =
-  'name slug town postcode postcodeArea verificationLevel isFoodbellClient reviews logoUrl orderUrl phone website status categories';
+  'name slug town postcode postcodeArea verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours orderUrl phone website status categories';
 
 // Owners edit content; statuses move only through the actions below.
 const CONTENT_FIELDS = [
@@ -134,6 +135,64 @@ export class OffersService {
   publicShape<T extends { _id: Types.ObjectId; title: string; businessId?: unknown }>(offer: T) {
     const business = offer.businessId as { name?: string } | undefined;
     return { ...offer, slug: offerSlug(offer.title, business?.name) };
+  }
+
+  /**
+   * "More offers nearby" under an offer: live offers from other takeaways within about 10 miles, nearest first, then
+   * (if there aren't enough) from takeaways of the same cuisine anywhere. Each carries its distance from this one.
+   */
+  async nearby(idOrSlug: string, limit = 4) {
+    const id = idOrSlug.slice(0, 24);
+    if (!Types.ObjectId.isValid(id)) return [];
+    const offer = await this.offerModel.findById(id).select('businessId').lean();
+    const home = offer ? await this.businessModel.findById(offer.businessId).select('location categories').lean() : null;
+    if (!home) return [];
+    const now = new Date();
+    const live = { status: { $in: PUBLIC_OFFER_STATUSES }, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] };
+    const point = home.location?.coordinates?.length === 2 ? home.location.coordinates : null;
+
+    // Takeaways around it, nearest first
+    const around: Types.ObjectId[] = point
+      ? (
+          await this.businessModel
+            .find({ _id: { $ne: home._id }, status: BusinessStatus.ACTIVE, location: { $nearSphere: { $geometry: { type: 'Point', coordinates: point }, $maxDistance: 16_000 } } })
+            .select('_id')
+            .limit(40)
+            .lean()
+        ).map((b) => b._id)
+      : [];
+    // Then the same cuisine anywhere
+    const sameCuisine = home.categories?.length
+      ? (await this.businessModel.find({ _id: { $nin: [home._id, ...around] }, status: BusinessStatus.ACTIVE, categories: { $in: home.categories } }).select('_id').limit(40).lean()).map((b) => b._id)
+      : [];
+    const order = [...around, ...sameCuisine].map(String);
+    if (!order.length) return [];
+
+    const offers = await this.offerModel
+      .find({ ...live, businessId: { $in: [...around, ...sameCuisine] } })
+      .select(PUBLIC_OFFER_PROJECTION)
+      .populate({ path: 'businessId', select: `${OFFER_CARD_BUSINESS_FIELDS} location`, populate: { path: 'categories', select: 'name slug emoji' } })
+      .lean();
+    // One offer per takeaway (its newest), in the order above
+    const byBusiness = new Map<string, (typeof offers)[number]>();
+    for (const o of offers.sort((a, b) => +((b as { createdAt?: Date }).createdAt ?? 0) - +((a as { createdAt?: Date }).createdAt ?? 0))) {
+      const key = String((o.businessId as unknown as { _id: Types.ObjectId })._id);
+      if (!byBusiness.has(key)) byBusiness.set(key, o);
+    }
+    return order
+      .filter((key) => byBusiness.has(key))
+      .slice(0, Math.min(8, limit))
+      .map((key) => {
+        const o = byBusiness.get(key)!;
+        const b = o.businessId as unknown as { location?: { coordinates?: number[] } } & Record<string, unknown>;
+        const there = b.location?.coordinates;
+        const { location: _location, ...business } = b;
+        return {
+          ...this.publicShape(o),
+          businessId: business,
+          business: { ...business, distanceMiles: point && there?.length === 2 ? milesBetween(point, there) : null },
+        };
+      });
   }
 
   /** Accepts "{id}" or the shareable "{id}-{slug}". Unpublished offers and hidden listings don't load. */
@@ -290,6 +349,14 @@ export class OffersService {
     }
     if ((dto?.dailyStartTime && !dto.dailyEndTime) || (!dto?.dailyStartTime && dto?.dailyEndTime)) {
       throw new BadRequestException('Set both the start and end of the time window');
+    }
+    // "Available for" has to make sense: something, and what the deal type implies
+    if (dto?.delivery === false && dto.collection === false) throw new BadRequestException('Choose whether the offer is for collection, delivery or both');
+    if ((dto?.discountType === DiscountType.FREE_DELIVERY || dto?.discountType === DiscountType.DELIVERY_DISCOUNT) && dto.delivery === false) {
+      throw new BadRequestException('A delivery offer has to be available for delivery');
+    }
+    if (dto?.discountType === DiscountType.COLLECTION_DISCOUNT && dto.collection === false) {
+      throw new BadRequestException('A collection offer has to be available for collection');
     }
   }
 

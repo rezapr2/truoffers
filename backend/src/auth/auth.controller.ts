@@ -1,14 +1,19 @@
 import { Body, Controller, Get, Post, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsString } from 'class-validator';
 import type { Request } from 'express';
 import { AuthService, RequestMeta } from './auth.service';
 import { OAuthService } from './oauth.service';
 import {
+  EmailLoginCodeDto,
+  EmailLoginStartDto,
   ForgotPasswordDto,
   LoginDto,
   RegisterDto,
   ResetPasswordDto,
+  SmsTwoFactorDisableDto,
+  SmsTwoFactorEnableDto,
+  SmsTwoFactorStartDto,
   TokenDto,
   TwoFactorChallengeDto,
   TwoFactorCodeDto,
@@ -23,6 +28,16 @@ export class GoogleLoginDto {
   @IsOptional()
   @IsEnum(Role)
   role?: Role;
+
+  // Sent from the customer sign-in page: business and staff accounts are sent to Business login
+  @IsOptional()
+  @IsBoolean()
+  customerOnly?: boolean;
+
+  // "Email me offers and news", ticked on the customer sign-in page
+  @IsOptional()
+  @IsBoolean()
+  marketingEmails?: boolean;
 }
 
 export class AppleLoginDto {
@@ -36,6 +51,14 @@ export class AppleLoginDto {
   @IsOptional()
   @IsEnum(Role)
   role?: Role;
+
+  @IsOptional()
+  @IsBoolean()
+  customerOnly?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  marketingEmails?: boolean;
 }
 
 // Tighter limit on credential endpoints to slow brute-force attempts
@@ -79,14 +102,34 @@ export class AuthController {
   @Post('google')
   async google(@Body() dto: GoogleLoginDto, @Req() req: Request) {
     const profile = await this.oauthService.verifyGoogleToken(dto.idToken);
-    return this.authService.oauthLogin(profile, dto.role, meta(req));
+    return this.authService.oauthLogin(profile, dto.role, meta(req), { customerOnly: dto.customerOnly, marketingEmails: dto.marketingEmails });
   }
 
   @Public()
   @Post('apple')
   async apple(@Body() dto: AppleLoginDto, @Req() req: Request) {
     const profile = await this.oauthService.verifyAppleToken(dto.identityToken, dto.name);
-    return this.authService.oauthLogin(profile, dto.role, meta(req));
+    return this.authService.oauthLogin(profile, dto.role, meta(req), { customerOnly: dto.customerOnly, marketingEmails: dto.marketingEmails });
+  }
+
+  // ---- Passwordless customer sign-in (emailed code or link) ----
+
+  @Public()
+  @Post('login-code')
+  startEmailLogin(@Body() dto: EmailLoginStartDto) {
+    return this.authService.startEmailLogin(dto.email, dto.next, dto.marketingEmails);
+  }
+
+  @Public()
+  @Post('login-code/verify')
+  verifyEmailCode(@Body() dto: EmailLoginCodeDto, @Req() req: Request) {
+    return this.authService.verifyEmailCode(dto.email, dto.code, meta(req));
+  }
+
+  @Public()
+  @Post('login-link/verify')
+  verifyEmailLink(@Body() dto: TokenDto, @Req() req: Request) {
+    return this.authService.verifyEmailLink(dto.token, meta(req));
   }
 
   // ---- Staff second factor ----
@@ -107,6 +150,35 @@ export class AuthController {
   @Post('2fa/verify')
   twoFactorVerify(@Body() dto: TwoFactorCodeDto, @Req() req: Request) {
     return this.authService.twoFactorVerify(dto.challengeToken, dto.code, meta(req));
+  }
+
+  // ---- Business sign-in codes by text (optional) ----
+
+  @Public()
+  @Post('2fa/sms/verify')
+  smsVerify(@Body() dto: TwoFactorCodeDto, @Req() req: Request) {
+    return this.authService.smsTwoFactorVerify(dto.challengeToken, dto.code, meta(req));
+  }
+
+  @Public()
+  @Post('2fa/sms/resend')
+  smsResend(@Body() dto: TwoFactorChallengeDto) {
+    return this.authService.smsTwoFactorResend(dto.challengeToken);
+  }
+
+  @Post('sms-2fa/start')
+  smsSetupStart(@CurrentUser('userId') userId: string, @Body() dto: SmsTwoFactorStartDto) {
+    return this.authService.smsTwoFactorStart(userId, dto.phone);
+  }
+
+  @Post('sms-2fa/enable')
+  smsSetupEnable(@CurrentUser('userId') userId: string, @Body() dto: SmsTwoFactorEnableDto) {
+    return this.authService.smsTwoFactorEnable(userId, dto.code);
+  }
+
+  @Post('sms-2fa/disable')
+  smsSetupDisable(@CurrentUser('userId') userId: string, @Body() dto: SmsTwoFactorDisableDto) {
+    return this.authService.smsTwoFactorDisable(userId, dto.password);
   }
 
   // ---- Email verification and password reset ----

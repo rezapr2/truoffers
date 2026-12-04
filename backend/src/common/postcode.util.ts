@@ -56,3 +56,92 @@ export async function geocodePostcode(
   if (coords) return { lng: coords[0], lat: coords[1], area };
   return null;
 }
+
+export interface PlaceLookup {
+  postcode: string;
+  area: string;
+  // The council area postcodes.io gives, e.g. "Leeds"; absent offline
+  town?: string;
+  lat: number;
+  lng: number;
+}
+
+/** A postcode (full or outward code) to its place, for the location shown in the header. */
+export async function lookupPostcode(postcode: string): Promise<PlaceLookup | null> {
+  const clean = normalisePostcode(postcode);
+  const area = outwardCode(clean);
+  try {
+    const full = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(clean)}`, { signal: AbortSignal.timeout(4000) });
+    if (full.ok) {
+      const r: any = (await full.json())?.result;
+      if (r?.longitude != null) return { postcode: r.postcode ?? clean, area: r.outcode ?? area, town: r.admin_district ?? undefined, lat: r.latitude, lng: r.longitude };
+    }
+    const out = await fetch(`https://api.postcodes.io/outcodes/${encodeURIComponent(area)}`, { signal: AbortSignal.timeout(4000) });
+    if (out.ok) {
+      const r: any = (await out.json())?.result;
+      if (r?.longitude != null) return { postcode: area, area, town: Array.isArray(r.admin_district) ? r.admin_district[0] : undefined, lat: r.latitude, lng: r.longitude };
+    }
+  } catch {
+    // fall through to the static table
+  }
+  const coords = OUTWARD_COORDS[area];
+  return coords ? { postcode: clean, area, lat: coords[1], lng: coords[0] } : null;
+}
+
+/** A position (e.g. the phone's) to the nearest postcode and its place. */
+export async function reversePostcode(lat: number, lng: number): Promise<PlaceLookup | null> {
+  try {
+    const res = await fetch(`https://api.postcodes.io/postcodes?lon=${lng}&lat=${lat}&limit=1&radius=2000`, { signal: AbortSignal.timeout(4000) });
+    if (res.ok) {
+      const r: any = (await res.json())?.result?.[0];
+      if (r?.postcode) return { postcode: r.postcode, area: r.outcode, town: r.admin_district ?? undefined, lat, lng };
+    }
+  } catch {
+    // fall through to the static table
+  }
+  // Offline: the nearest known district, if it is close
+  let best: { area: string; km: number } | null = null;
+  for (const [area, [aLng, aLat]] of Object.entries(OUTWARD_COORDS)) {
+    const km = Math.hypot((aLat - lat) * 111, (aLng - lng) * 111 * Math.cos((lat * Math.PI) / 180));
+    if (!best || km < best.km) best = { area, km };
+  }
+  return best && best.km < 15 ? { postcode: best.area, area: best.area, lat, lng } : null;
+}
+
+// A whole UK postcode, or just its outward code (district): "LS6 1AA", "ls61aa", "LS6"
+export const FULL_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
+export const OUTWARD_CODE = /^[A-Z]{1,2}\d[A-Z\d]?$/i;
+// Typing that is on its way to being a postcode: one or two letters then a digit
+export const POSTCODE_START = /^[A-Z]{1,2}\d/i;
+
+/**
+ * Postcodes that start with what was typed, for the search box's suggestions: the district itself when the
+ * typing is a whole outward code, then full postcodes from postcodes.io. Offline, the districts we know.
+ */
+export async function autocompletePostcodes(typed: string, limit = 5): Promise<string[]> {
+  const clean = normalisePostcode(typed);
+  const out: string[] = [];
+  if (OUTWARD_CODE.test(clean)) out.push(clean);
+  try {
+    const res = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(clean)}/autocomplete?limit=${limit}`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (res.ok) {
+      const result: unknown = (await res.json())?.result;
+      if (Array.isArray(result)) out.push(...result.filter((p): p is string => typeof p === 'string'));
+      return [...new Set(out)].slice(0, limit);
+    }
+  } catch {
+    // fall through to the static table
+  }
+  const compact = clean.replace(/\s/g, '');
+  out.push(...Object.keys(OUTWARD_COORDS).filter((area) => area.startsWith(compact)));
+  return [...new Set(out)].slice(0, limit);
+}
+
+/** Straight-line miles between two [lng, lat] points, to one decimal place. */
+export function milesBetween([lng1, lat1]: number[], [lng2, lat2]: number[]): number {
+  const rad = Math.PI / 180;
+  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lng2 - lng1) * rad) / 2) ** 2;
+  return Math.round(3958.8 * 2 * Math.asin(Math.sqrt(a)) * 10) / 10;
+}

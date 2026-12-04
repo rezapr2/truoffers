@@ -15,7 +15,7 @@ export class LoginEvent {
   @Prop({ required: true })
   success: boolean;
 
-  // password | google | apple | 2fa | impersonation
+  // password | google | apple | email_code | email_link | 2fa | impersonation
   @Prop({ required: true })
   method: string;
 

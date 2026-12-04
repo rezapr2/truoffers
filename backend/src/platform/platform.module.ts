@@ -6,12 +6,15 @@ import { Business, BusinessSchema } from '../schemas/business.schema';
 import { EmailLog, EmailLogSchema, EmailTemplate, EmailTemplateSchema } from '../schemas/email.schema';
 import { LoginEvent, LoginEventSchema } from '../schemas/login-event.schema';
 import { Notification, NotificationSchema } from '../schemas/notification.schema';
+import { PushSubscription, PushSubscriptionSchema } from '../schemas/push-subscription.schema';
 import { SiteSettings, SiteSettingsSchema } from '../schemas/site-settings.schema';
 import { User, UserSchema } from '../schemas/user.schema';
 import { AuditService } from '../scraper/audit/audit.service';
 import { EmailService } from './email.service';
 import { NotificationsService } from './notifications.service';
 import { PhoneVerificationService } from './phone-verification.service';
+import { PushService } from './push.service';
+import { ImageVariantsService } from './image-variants.service';
 import { SmsService } from './sms.service';
 import {
   AdminAuditController,
@@ -19,6 +22,7 @@ import {
   AdminSettingsController,
   FilesController,
   NotificationsController,
+  PushController,
   SiteController,
   UploadsController,
 } from './platform.controllers';
@@ -35,6 +39,7 @@ export const PLATFORM_MODELS = MongooseModule.forFeature([
   { name: Business.name, schema: BusinessSchema },
   { name: AdminAuditLog.name, schema: AdminAuditLogSchema },
   { name: LoginEvent.name, schema: LoginEventSchema },
+  { name: PushSubscription.name, schema: PushSubscriptionSchema },
 ]);
 
 const SERVICES = [
@@ -43,13 +48,15 @@ const SERVICES = [
   NotificationsService,
   PhoneVerificationService,
   SmsService,
+  PushService,
   RecaptchaService,
   StorageService,
+  ImageVariantsService,
   AuditService,
   BusinessAccessService,
 ];
 
-/** Settings, email, notifications, phone checks, file storage, audit log and business access, for every module. */
+/** Settings, email, notifications, web push, phone checks, file storage, audit log and business access, for every module. */
 @Global()
 @Module({
   imports: [PLATFORM_MODELS],
@@ -58,6 +65,7 @@ const SERVICES = [
     UploadsController,
     SiteController,
     NotificationsController,
+    PushController,
     AdminSettingsController,
     AdminEmailTemplatesController,
     AdminAuditController,

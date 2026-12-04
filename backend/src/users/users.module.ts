@@ -11,12 +11,22 @@ import { CurrentUser, Public } from '../common/decorators';
 import { AdminModule } from '../admin/admin.module';
 import { AdminUsersService } from '../admin/admin-users.service';
 import { checkSignedValue } from '../platform/crypto';
+import { PhoneVerificationService } from '../platform/phone-verification.service';
+import { normaliseUkPhone } from '../common/business-identity';
 import { BusinessStatus, PUBLIC_OFFER_STATUSES } from '../common/enums';
 import { PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { AnalyticsModule, AnalyticsService } from '../analytics/analytics.module';
 
 class FollowDto {
   @IsMongoId() businessId: string;
+}
+
+class AlertPhoneDto {
+  @IsString() @MaxLength(30) phone: string;
+}
+
+class AlertCodeDto {
+  @IsString() @MinLength(4) @MaxLength(8) code: string;
 }
 
 class SaveOfferDto {
@@ -27,8 +37,9 @@ class UpdateMeDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(80) name?: string;
   @IsOptional() @IsString() @MaxLength(10) postcode?: string;
   @IsOptional() @IsString() @MaxLength(30) phone?: string;
-  // Email alerts when a followed takeaway posts an offer
+  // Alerts when a followed takeaway posts an offer: email, and text (once a mobile is confirmed)
   @IsOptional() @IsBoolean() offerAlerts?: boolean;
+  @IsOptional() @IsBoolean() offerAlertsSms?: boolean;
   // Marketing consent per channel (campaigns)
   @IsOptional() @IsBoolean() marketingEmails?: boolean;
   @IsOptional() @IsBoolean() marketingSms?: boolean;
@@ -53,7 +64,37 @@ export class UsersService {
     @InjectModel(Business.name) private businessModel: Model<BusinessDocument>,
     @InjectModel(Offer.name) private offerModel: Model<OfferDocument>,
     private readonly analytics: AnalyticsService,
+    private readonly phoneVerification: PhoneVerificationService,
   ) {}
+
+  /** Text alerts, step one: send a code to the mobile that should get them. */
+  async alertPhoneStart(userId: string, rawPhone: string) {
+    const phone = normaliseUkPhone(rawPhone);
+    if (!phone) throw new BadRequestException('Enter a UK mobile number, e.g. 07700 900123');
+    const started = await this.phoneVerification.start(phone, 'sms');
+    await this.userModel.updateOne({ _id: userId }, { $set: { pendingAlertPhone: phone, ...(started.codeHash ? { pendingAlertCodeHash: started.codeHash } : {}) }, ...(started.codeHash ? {} : { $unset: { pendingAlertCodeHash: 1 } }) });
+    return { sent: true, phoneHint: `•••• ${phone.slice(-3)}`, ...(started.devCode && process.env.NODE_ENV !== 'production' ? { devCode: started.devCode } : {}) };
+  }
+
+  /** Step two: the code proves the number, and text alerts switch on. */
+  async alertPhoneVerify(userId: string, code: string) {
+    const user = await this.userModel.findById(userId).select('+pendingAlertPhone +pendingAlertCodeHash');
+    if (!user?.pendingAlertPhone) throw new BadRequestException('Enter your mobile number first');
+    if (!(await this.phoneVerification.check(user.pendingAlertPhone, code.trim(), user.pendingAlertCodeHash))) {
+      throw new BadRequestException('That code is not right');
+    }
+    user.set({ offerAlertPhone: user.pendingAlertPhone, offerAlertsSms: true, pendingAlertPhone: undefined, pendingAlertCodeHash: undefined });
+    await user.save();
+    return this.alertSettings(user);
+  }
+
+  alertSettings(user: Pick<UserDocument, 'offerAlerts' | 'offerAlertsSms' | 'offerAlertPhone'>) {
+    return {
+      offerAlerts: user.offerAlerts !== false,
+      offerAlertsSms: !!(user.offerAlertsSms && user.offerAlertPhone),
+      offerAlertPhoneHint: user.offerAlertPhone ? `•••• ${user.offerAlertPhone.slice(-3)}` : null,
+    };
+  }
 
   async toggleFollow(userId: string, businessId: string) {
     const user = await this.userModel.findById(userId);
@@ -84,6 +125,10 @@ export class UsersService {
     if (dto.postcode !== undefined) user.postcode = dto.postcode.toUpperCase().trim() || undefined;
     if (dto.phone !== undefined) user.phone = dto.phone.trim() || undefined;
     if (dto.offerAlerts !== undefined) user.offerAlerts = dto.offerAlerts;
+    if (dto.offerAlertsSms !== undefined) {
+      if (dto.offerAlertsSms && !user.offerAlertPhone) throw new BadRequestException('Confirm your mobile number first');
+      user.offerAlertsSms = dto.offerAlertsSms;
+    }
     if (dto.marketingEmails !== undefined || dto.marketingSms !== undefined) {
       if (dto.marketingEmails !== undefined) user.marketingEmails = dto.marketingEmails;
       if (dto.marketingSms !== undefined) user.marketingSms = dto.marketingSms;
@@ -94,7 +139,7 @@ export class UsersService {
       name: user.name,
       postcode: user.postcode,
       phone: user.phone,
-      offerAlerts: user.offerAlerts,
+      ...this.alertSettings(user),
       marketingEmails: user.marketingEmails,
       marketingSms: user.marketingSms,
     };
@@ -132,13 +177,36 @@ export class UsersService {
       this.offerModel
         .find({ _id: { $in: offerIds }, status: { $in: PUBLIC_OFFER_STATUSES } })
         .select(PUBLIC_OFFER_PROJECTION)
-        .populate('businessId', 'name slug town verificationLevel isFoodbellClient reviews')
+        .populate({ path: 'businessId', select: 'name slug town verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
         .lean(),
       this.businessModel
         .find({ _id: { $in: businessIds }, status: BusinessStatus.ACTIVE })
         .select('name slug town postcodeArea verificationLevel isFoodbellClient reviews activeOfferCount followerCount')
         .lean(),
     ]);
+    return { offers, businesses };
+  }
+
+  /**
+   * The customer's Following feed, where they land after signing in: live offers from the takeaways they follow
+   * (newest first), and those takeaways.
+   */
+  async following(userId: string) {
+    const user = await this.userModel.findById(userId).select('followedBusinesses').lean();
+    if (!user) throw new NotFoundException('User not found');
+    const businessIds = user.followedBusinesses.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
+    const businesses = await this.businessModel
+      .find({ _id: { $in: businessIds }, status: BusinessStatus.ACTIVE })
+      .select('name slug town postcodeArea verificationLevel isFoodbellClient reviews activeOfferCount followerCount categories')
+      .populate('categories', 'name slug emoji')
+      .lean();
+    const offers = await this.offerModel
+      .find({ businessId: { $in: businesses.map((b) => b._id) }, status: { $in: PUBLIC_OFFER_STATUSES } })
+      .select(PUBLIC_OFFER_PROJECTION)
+      .sort({ createdAt: -1 })
+      .limit(60)
+      .populate({ path: 'businessId', select: 'name slug town verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
+      .lean();
     return { offers, businesses };
   }
 }
@@ -149,6 +217,16 @@ export class UsersController {
     private readonly service: UsersService,
     private readonly adminUsers: AdminUsersService,
   ) {}
+
+  @Post('me/alert-phone')
+  alertPhoneStart(@CurrentUser('userId') userId: string, @Body() dto: AlertPhoneDto) {
+    return this.service.alertPhoneStart(userId, dto.phone);
+  }
+
+  @Post('me/alert-phone/verify')
+  alertPhoneVerify(@CurrentUser('userId') userId: string, @Body() dto: AlertCodeDto) {
+    return this.service.alertPhoneVerify(userId, dto.code);
+  }
 
   @Post('me/follow')
   toggleFollow(@CurrentUser('userId') userId: string, @Body() dto: FollowDto) {
@@ -183,6 +261,11 @@ export class UsersController {
   @Get('me/saved')
   saved(@CurrentUser('userId') userId: string) {
     return this.service.saved(userId);
+  }
+
+  @Get('me/following')
+  following(@CurrentUser('userId') userId: string) {
+    return this.service.following(userId);
   }
 }
 

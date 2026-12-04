@@ -1,25 +1,11 @@
 import { Type } from 'class-transformer';
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsBoolean,
-  IsEmail,
-  IsEnum,
-  IsMongoId,
-  IsNumber,
-  IsObject,
-  IsOptional,
-  IsString,
-  Matches,
-  MaxLength,
-  Min,
-  MinLength,
-  ValidateNested,
-} from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsMongoId, IsNumber, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { BusinessMemberRole } from '../common/enums';
 
 // Our own uploads (/api/files/public/...) or an https image elsewhere.
 const IMAGE_URL = /^(\/api\/files\/public\/\S+|https:\/\/\S+)$/;
+// The logo and cover can also be removed (empty)
+const IMAGE_URL_OR_NONE = /^(\/api\/files\/public\/\S+|https:\/\/\S+|)$/;
 
 export class CreateBusinessDto {
   @IsString()
@@ -100,16 +86,20 @@ export class UpdateBusinessDto {
   @IsOptional() @IsString() @MaxLength(10) postcode?: string;
   @IsOptional() @IsString() @MaxLength(80) town?: string;
   @IsOptional() @IsString() @MaxLength(30) phone?: string;
-  @IsOptional() @IsEmail() email?: string;
+  // Empty clears it (the profile form always sends the field)
+  @IsOptional() @ValidateIf((_o, v) => v !== '') @IsEmail({}, { message: 'Enter a valid email address, or leave it empty' }) email?: string;
   @IsOptional() @IsString() @MaxLength(300) website?: string;
   @IsOptional() @IsString() @MaxLength(500) orderUrl?: string;
   @IsOptional() @IsMongoId({ each: true }) @ArrayMaxSize(5) categories?: string[];
   @IsOptional() @IsObject() openingHours?: Record<string, string>;
-  @IsOptional() @IsString() @Matches(IMAGE_URL, { message: 'Upload the logo again' }) logoUrl?: string;
-  @IsOptional() @IsString() @Matches(IMAGE_URL, { message: 'Upload the cover photo again' }) coverUrl?: string;
+  @IsOptional() @IsString() @Matches(IMAGE_URL_OR_NONE, { message: 'Upload the logo again' }) logoUrl?: string;
+  @IsOptional() @IsString() @Matches(IMAGE_URL_OR_NONE, { message: 'Upload the cover photo again' }) coverUrl?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @Matches(IMAGE_URL, { each: true, message: 'Upload the photos again' }) photos?: string[];
   @IsOptional() @IsBoolean() delivery?: boolean;
   @IsOptional() @IsBoolean() collection?: boolean;
+  @IsOptional() @IsNumber() @Min(0) @Max(50) deliveryRadiusMiles?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @MaxLength(8, { each: true }) deliveryAreas?: string[];
+  @IsOptional() @IsNumber() @Min(0) @Max(200) minOrder?: number;
   @IsOptional() @ValidateNested() @Type(() => SocialLinksDto) socialLinks?: SocialLinksDto;
   @IsOptional() @IsString() @Matches(/^(\/api\/files\/public\/\S+\.pdf|)$/, { message: 'Upload the menu PDF again' }) menuPdfUrl?: string;
 }

@@ -76,3 +76,50 @@ export class ResetPasswordDto {
   @MaxLength(72)
   password: string;
 }
+
+/** Customer sign-in, step one: email a code and a one-tap link. */
+export class EmailLoginStartDto {
+  @IsEmail()
+  email: string;
+
+  // Where to land after signing in from the emailed link (a path on this site)
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  next?: string;
+
+  // "Email me offers and news": consent, off unless ticked
+  @IsOptional()
+  @IsBoolean()
+  marketingEmails?: boolean;
+}
+
+/** Customer sign-in, step two: the 6-digit code from that email. */
+export class EmailLoginCodeDto {
+  @IsEmail()
+  email: string;
+
+  @IsString()
+  @Length(6, 6)
+  code: string;
+}
+
+/** Business sign-in security: the mobile number that receives sign-in codes. */
+export class SmsTwoFactorStartDto {
+  @IsString()
+  @MaxLength(30)
+  phone: string;
+}
+
+export class SmsTwoFactorEnableDto {
+  @IsString()
+  @Length(4, 8)
+  code: string;
+}
+
+export class SmsTwoFactorDisableDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(72)
+  password?: string;
+}

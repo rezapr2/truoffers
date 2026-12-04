@@ -23,6 +23,14 @@ export const EMAIL_TEMPLATES: TemplateDefinition[] = [
     body: 'Hi {{name}},\n\nPlease confirm your email address to finish setting up your account:\n\n{{link}}\n\nThe link works for 48 hours. If you did not create an account, ignore this email.',
   },
   {
+    key: 'login_code',
+    name: 'Customer sign-in code',
+    audience: 'customer',
+    variables: ['code', 'link', 'minutes'],
+    subject: '{{code}} is your {{siteName}} sign-in code',
+    body: 'Your sign-in code is:\n\n{{code}}\n\nOr sign in straight away with this link:\n\n{{link}}\n\nThe code and the link work once, for {{minutes}} minutes. If you did not ask to sign in, you can ignore this email.',
+  },
+  {
     key: 'password_reset',
     name: 'Reset your password',
     audience: 'customer',

@@ -24,6 +24,7 @@ import { ImpersonationGuard, JwtAuthGuard, PermissionsGuard, RolesGuard } from '
 import { PlatformModule } from './platform/platform.module';
 import { PlansModule } from './plans/plans.service';
 import { ClaimsModule } from './claims/claims.module';
+import { OnboardingModule } from './onboarding/onboarding.module';
 import { BlogModule } from './blog/blog.module';
 import { SupportModule } from './support/support.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
@@ -51,6 +52,7 @@ import { ScraperModule } from './scraper/scraper.module';
     BusinessesModule,
     OffersModule,
     ClaimsModule,
+    OnboardingModule,
     SearchModule,
     ContentModule,
     BlogModule,

@@ -5,18 +5,22 @@ import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { User, UserSchema } from '../schemas/user.schema';
 import { LoginEvent, LoginEventSchema } from '../schemas/login-event.schema';
+import { LoginCode, LoginCodeSchema } from '../schemas/login-code.schema';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { OAuthService } from './oauth.service';
 import { JwtStrategy } from './jwt.strategy';
+import { AnalyticsModule } from '../analytics/analytics.module';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: LoginEvent.name, schema: LoginEventSchema },
+      { name: LoginCode.name, schema: LoginCodeSchema },
     ]),
     PassportModule,
+    AnalyticsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

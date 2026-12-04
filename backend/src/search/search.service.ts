@@ -1,11 +1,12 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Category, CategoryDocument } from '../schemas/category.schema';
 import { BusinessStatus, isVerifiedLevel, PromotionPlacement, PUBLIC_OFFER_STATUSES, VerificationLevel } from '../common/enums';
-import { geocodePostcode, outwardCode } from '../common/postcode.util';
+import { autocompletePostcodes, geocodePostcode, lookupPostcode, outwardCode, PlaceLookup, POSTCODE_START, reversePostcode } from '../common/postcode.util';
+import { Area, AreaDocument } from '../schemas/taxonomy.schema';
 import { offerSlug, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { PlansService } from '../plans/plans.service';
 import { PromotionsService } from '../promotions/promotions.service';
@@ -21,6 +22,36 @@ export interface SearchParams {
   collection?: boolean;
   verifiedOnly?: boolean;
   limit?: number;
+  sort?: SearchSort;
+}
+
+/** The Offers page's sort menu. Without one: promoted, verified, plan boost, nearest, best rated. */
+export type SearchSort = 'nearest' | 'discount' | 'newest' | 'ending';
+
+/**
+ * Roughly how generous an offer is, so different kinds can be compared for "Biggest discount": a percentage as
+ * itself, £ off against the minimum order (or a £20 order), a second item free as half off, freebies less.
+ */
+export function discountScore(offer: { discountType?: string; value?: number; minOrder?: number }): number {
+  const value = offer.value ?? 0;
+  switch (offer.discountType) {
+    case 'percent':
+    case 'collection_discount':
+    case 'delivery_discount':
+      return value <= 100 ? value : 0;
+    case 'fixed':
+      return Math.min(60, (value / Math.max(offer.minOrder || 20, 1)) * 100);
+    case 'bogof':
+    case 'multi_buy':
+      return 50;
+    case 'meal_deal':
+    case 'free_item':
+      return 20;
+    case 'free_delivery':
+      return 10;
+    default:
+      return 0;
+  }
 }
 
 type NearbyBusiness = Business & { _id: Types.ObjectId; distanceMeters?: number };
@@ -31,9 +62,63 @@ export class SearchService {
     @InjectModel(Business.name) private businessModel: Model<BusinessDocument>,
     @InjectModel(Offer.name) private offerModel: Model<OfferDocument>,
     @InjectModel(Category.name) private categoryModel: Model<CategoryDocument>,
+    @InjectModel(Area.name) private areaModel: Model<AreaDocument>,
     private readonly plans: PlansService,
     private readonly promotions: PromotionsService,
   ) {}
+
+  /**
+   * What the search box suggests as someone types: postcodes (postcodes.io autocomplete), towns (our cities, and the
+   * towns listed takeaways are in) and takeaways by name. A town carries a district to search offers from.
+   */
+  async suggest(raw: string) {
+    const q = raw.trim().slice(0, 60);
+    if (q.length < 2) return { postcodes: [], towns: [], takeaways: [] };
+    const startsWith = new RegExp(`^${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+    const contains = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const [postcodes, areas, businessTowns, takeaways] = await Promise.all([
+      POSTCODE_START.test(q) ? autocompletePostcodes(q) : Promise.resolve([] as string[]),
+      this.areaModel.find({ name: startsWith, active: true }).select('name postcodeDistricts').sort({ sortOrder: 1 }).limit(5).lean(),
+      this.businessModel.aggregate<{ _id: string; area?: string }>([
+        { $match: { status: BusinessStatus.ACTIVE, town: startsWith } },
+        { $group: { _id: '$town', area: { $first: '$postcodeArea' } } },
+        { $limit: 5 },
+      ]),
+      this.businessModel
+        .find({ status: BusinessStatus.ACTIVE, name: contains })
+        .select('name slug town postcodeArea verificationLevel')
+        .sort({ verificationLevel: -1, name: 1 })
+        .limit(5)
+        .lean(),
+    ]);
+    const towns = new Map<string, { name: string; area?: string }>();
+    for (const a of areas) towns.set(a.name.toLowerCase(), { name: a.name, area: a.postcodeDistricts[0] });
+    for (const t of businessTowns) if (t._id && !towns.has(t._id.toLowerCase())) towns.set(t._id.toLowerCase(), { name: t._id, area: t.area });
+    return {
+      postcodes,
+      towns: [...towns.values()].filter((t) => t.area).slice(0, 5),
+      takeaways: takeaways.map((b) => ({ name: b.name, slug: b.slug, town: b.town, area: b.postcodeArea })),
+    };
+  }
+
+  /**
+   * The place for a postcode or a position: "Leeds LS6" for the header's location pill. The town comes from
+   * postcodes.io, or offline from the city whose districts include the postcode's.
+   */
+  async locate(input: { postcode?: string; lat?: number; lng?: number }) {
+    let place: PlaceLookup | null = null;
+    if (input.postcode?.trim()) {
+      if (!/^[A-Z]{1,2}\d[A-Z\d]?(\s*\d[A-Z]{2})?$/i.test(input.postcode.trim())) throw new BadRequestException('Enter a UK postcode, e.g. LS6 1AA or LS6');
+      place = await lookupPostcode(input.postcode);
+    } else if (Number.isFinite(input.lat) && Number.isFinite(input.lng)) {
+      place = await reversePostcode(input.lat!, input.lng!);
+    } else {
+      throw new BadRequestException('Enter a postcode');
+    }
+    if (!place) throw new NotFoundException('We couldn’t find that place. Check the postcode and try again.');
+    const town = place.town ?? (await this.areaModel.findOne({ postcodeDistricts: place.area, active: true }).select('name').lean())?.name;
+    return { ...place, town, label: [town, place.area].filter(Boolean).join(' ') };
+  }
 
   /**
    * Spec: "Results rank promoted slots first, then verified businesses, then distance", with the plan's
@@ -90,6 +175,12 @@ export class SearchService {
 
     // 2. Their live offers
     const byId = new Map(businesses.map((b) => [String(b._id), b]));
+    // Cuisines, for the card's illustration when there's no food photo
+    const categoryIds = [...new Set(businesses.flatMap((b) => (b.categories ?? []).map(String)))];
+    const categories = new Map(
+      (await this.categoryModel.find({ _id: { $in: categoryIds } }).select('name slug emoji').lean()).map((c) => [String(c._id), c]),
+    );
+    const cuisinesOf = (b: NearbyBusiness) => (b.categories ?? []).map((id) => categories.get(String(id))).filter(Boolean);
     const now = new Date();
     const offerFilter: Record<string, unknown> = {
       businessId: { $in: businesses.map((b) => b._id) },
@@ -137,12 +228,19 @@ export class SearchService {
               isFoodbellClient: b.isFoodbellClient,
               reviews: b.reviews,
               logoUrl: b.logoUrl,
+              coverUrl: b.coverUrl,
+              photos: (b.photos ?? []).slice(0, 1),
+              openingHours: b.openingHours,
+              categories: cuisinesOf(b),
               orderUrl: b.orderUrl,
               phone: b.phone,
               distanceMiles: distanceMeters != null ? Math.round((distanceMeters / 1609.34) * 10) / 10 : null,
             }
           : null,
         rank: {
+          discount: discountScore(o),
+          created: (o as { createdAt?: Date }).createdAt?.getTime() ?? 0,
+          ends: o.endsAt ? new Date(o.endsAt).getTime() : Number.POSITIVE_INFINITY,
           promoted: promoted ? promotedRank.get(String(o._id))! : Number.POSITIVE_INFINITY,
           verified: verified ? 1 : 0,
           boost,
@@ -151,9 +249,18 @@ export class SearchService {
         },
       };
     });
+    // Paid "Top of search" slots stay first (labelled Promoted) whatever the sort
+    const sorts: Record<SearchSort, (a: (typeof enriched)[number], b: (typeof enriched)[number]) => number> = {
+      nearest: (a, b) => a.rank.distance - b.rank.distance,
+      discount: (a, b) => b.rank.discount - a.rank.discount || a.rank.distance - b.rank.distance,
+      newest: (a, b) => b.rank.created - a.rank.created,
+      ending: (a, b) => a.rank.ends - b.rank.ends || a.rank.distance - b.rank.distance,
+    };
+    const chosen = params.sort && sorts[params.sort];
     enriched.sort(
       (a, b) =>
         a.rank.promoted - b.rank.promoted ||
+        (chosen ? chosen(a, b) : 0) ||
         b.rank.verified - a.rank.verified ||
         b.rank.boost - a.rank.boost ||
         a.rank.distance - b.rank.distance ||

@@ -15,6 +15,7 @@ import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Claim, ClaimDocument } from '../schemas/claim.schema';
 import { Report, ReportDocument } from '../schemas/report.schema';
 import { User, UserDocument, UserStatus } from '../schemas/user.schema';
+import { PushService } from '../platform/push.service';
 
 const PAGE_SIZE = 30;
 const CUSTOMER_ROLES = [Role.CUSTOMER, Role.BUSINESS_OWNER, Role.BUSINESS_STAFF, Role.SUPPLIER];
@@ -31,6 +32,7 @@ export class AdminUsersService {
     private readonly strategy: JwtStrategy,
     private readonly email: EmailService,
     private readonly audit: AuditService,
+    private readonly push: PushService,
   ) {}
 
   async list(query: { q?: string; role?: string; status?: string; page?: string }, limit = PAGE_SIZE) {
@@ -207,6 +209,7 @@ export class AdminUsersService {
       marketingSms: false,
     });
     await user.save();
+    await this.push.forgetUser(user._id);
     this.strategy.forget(user.id);
     await this.audit.record({ action, targetType: 'User', targetId: user._id, after: { businessesLeft: businesses.length } });
     return { erased: true };

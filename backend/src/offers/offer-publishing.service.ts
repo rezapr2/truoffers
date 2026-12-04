@@ -16,6 +16,8 @@ import { OfferOrigin } from '../common/scraper.enums';
 import { siteUrl } from '../platform/email.service';
 import { EmailService } from '../platform/email.service';
 import { SettingsService } from '../platform/settings.service';
+import { PushService } from '../platform/push.service';
+import { SmsService } from '../platform/sms.service';
 import { PlanLean, PlansService } from '../plans/plans.service';
 import { AuditService } from '../scraper/audit/audit.service';
 import { Business, BusinessDocument } from '../schemas/business.schema';
@@ -76,6 +78,8 @@ export class OfferPublishingService {
     private readonly settings: SettingsService,
     private readonly email: EmailService,
     private readonly audit: AuditService,
+    private readonly sms: SmsService,
+    private readonly push: PushService,
   ) {}
 
   /**
@@ -129,21 +133,37 @@ export class OfferPublishingService {
   }
 
   /**
-   * Spec: followers get an email when a takeaway they follow posts an offer (email alerts only, no push). Sent
-   * once per offer, the first time it goes live.
+   * Followers hear when a takeaway they follow posts an offer: by email (offerAlerts, on unless turned off), by
+   * text to a confirmed mobile when they chose it (offerAlertsSms), and by push on every device where they allowed
+   * notifications. Sent once per offer, the first time it goes live.
    */
   async alertFollowers(offer: Pick<Offer, 'title' | 'businessId'> & { _id: Types.ObjectId }) {
     try {
       const business = await this.businesses.findById(offer.businessId).select('name slug').lean();
       if (!business) return;
       const followers = await this.users
-        .find({ followedBusinesses: String(offer.businessId), offerAlerts: { $ne: false }, status: UserStatus.ACTIVE })
-        .select('email')
+        .find({ followedBusinesses: String(offer.businessId), status: UserStatus.ACTIVE })
+        .select('email offerAlerts offerAlertsSms offerAlertPhone')
         .limit(2000)
         .lean();
-      const link = siteUrl(`/offer/${offer._id}-${offerSlug(offer.title, business.name)}`);
+      const path = `/offer/${offer._id}-${offerSlug(offer.title, business.name)}`;
+      const link = siteUrl(path);
+      const withDevices = await this.push.usersWithDevices(followers.map((f) => f._id));
       for (const follower of followers) {
-        await this.email.send({ to: follower.email, template: 'follower_offer_alert', vars: { businessName: business.name, offerTitle: offer.title, link } });
+        if (follower.offerAlerts !== false) {
+          await this.email.send({ to: follower.email, template: 'follower_offer_alert', vars: { businessName: business.name, offerTitle: offer.title, link } });
+        }
+        if (follower.offerAlertsSms && follower.offerAlertPhone) {
+          await this.sms.send(follower.offerAlertPhone, `TruOffers: ${business.name} posted a new offer: ${offer.title}. ${link}`, 'follower_offer_alert');
+        }
+        if (withDevices.has(String(follower._id))) {
+          await this.push.sendToUser(follower._id, {
+            title: `New offer from ${business.name}`,
+            body: offer.title,
+            url: path,
+            tag: `offer-${String(offer._id)}`,
+          });
+        }
       }
     } catch (err) {
       this.logger.warn(`Follower alerts for ${String(offer._id)} failed: ${(err as Error).message}`);

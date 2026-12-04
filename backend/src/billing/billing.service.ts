@@ -117,7 +117,13 @@ export class BillingService {
       this.stripe.enabled(),
     ]);
     return {
-      business: { _id: business._id, name: business.name, verificationLevel: business.verificationLevel, hasStripeCustomer: !!business.stripeCustomerId },
+      business: {
+        _id: business._id,
+        name: business.name,
+        verificationLevel: business.verificationLevel,
+        hasStripeCustomer: !!business.stripeCustomerId,
+        plannedPlanKey: business.plannedPlanKey,
+      },
       canBuy: isVerifiedLevel(business.verificationLevel),
       plan: { key: current.key, name: current.name, limits: current.limits, flags: current.flags, monthlyPrice: current.monthlyPrice, annualPrice: current.annualPrice },
       subscription: sub,
