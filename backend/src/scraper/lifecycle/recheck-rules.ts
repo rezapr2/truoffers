@@ -74,7 +74,8 @@ export function recheckTransition(state: RecheckState, outcome: CheckOutcome): R
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
- * Spec §10: active offers every 24h, offers ending within 48h every 6h, websites with nothing published weekly.
+ * Spec §10: offers ending within 48h every 6h, every other website daily. The spec had websites with nothing
+ * published checked weekly; that found their new offers too late.
  * A domain or adapter interval replaces the base interval; the ending-soon rule still applies.
  */
 export function nextCheckAfterSuccess(now: Date, publishedOffers: { endsAt?: Date | null }[], intervalHours?: number): Date {

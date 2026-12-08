@@ -79,8 +79,8 @@ describe('recheck schedule (spec §10)', () => {
     expect(hoursUntil(nextCheckAfterSuccess(now, [{ endsAt: new Date(now.getTime() - HOUR) }]))).toBe(24);
   });
 
-  it('checks websites with nothing published weekly, and honours a configured interval', () => {
-    expect(hoursUntil(nextCheckAfterSuccess(now, []))).toBe(168);
+  it('checks websites with nothing published daily, and honours a configured interval', () => {
+    expect(hoursUntil(nextCheckAfterSuccess(now, []))).toBe(24);
     expect(hoursUntil(nextCheckAfterSuccess(now, [], 72))).toBe(72);
     expect(hoursUntil(nextCheckAfterSuccess(now, [{ endsAt: new Date(now.getTime() + 20 * HOUR) }], 72))).toBe(6);
     expect(hoursUntil(nextCheckAfterSuccess(now, [{ endsAt: new Date(now.getTime() + 20 * HOUR) }], 2))).toBe(2);

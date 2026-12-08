@@ -16,7 +16,8 @@
  *    get defaults.
  * 7. Wallet-funded daily promotions end (their wallet balances are reported, not touched).
  * 8. Cuisines get the taxonomy fields.
- * 9. Indexes for every new collection.
+ * 9. Websites waiting for a weekly import check move to the daily schedule (once).
+ * 10. Indexes for every new collection.
  */
 import 'reflect-metadata';
 import mongoose, { Model, Schema } from 'mongoose';
@@ -220,7 +221,28 @@ async function main() {
   }
   console.log(`  cuisines: ${sort} given sort order`);
 
-  // 9. Indexes (create only; nothing is dropped)
+  // 9. Websites with nothing published used to be checked weekly. Those already waiting up to a week come due a
+  // day after their last check. Left alone: failing or blocked websites (backing off), and configured intervals.
+  await once(db, 'daily-website-checks-v1', async () => {
+    const hasInterval = { recheckIntervalHours: { $exists: true, $ne: null } };
+    const domains = await db.collection('domaincrawlconfigs').distinct('domain', hasInterval);
+    const adapters = await db.collection('scraperadapters').distinct('key', hasInterval);
+    const result = await db.collection('scrapedwebsites').updateMany(
+      {
+        nextCheckAt: { $gt: new Date(Date.now() + 24 * 3600_000) },
+        lastSuccessfulCheckAt: { $type: 'date' },
+        failureCount: { $not: { $gt: 0 } },
+        renderBlockedAt: { $exists: false },
+        domain: { $nin: domains },
+        registrableDomain: { $nin: domains },
+        adapterId: { $nin: adapters },
+      },
+      [{ $set: { nextCheckAt: { $add: ['$lastSuccessfulCheckAt', 24 * 3600_000] } } }],
+    );
+    return `${result.modifiedCount} website(s) moved from weekly to daily checks`;
+  });
+
+  // 10. Indexes (create only; nothing is dropped)
   const models: [string, Schema<any>][] = [
     [User.name, UserSchema],
     [LoginEvent.name, LoginEventSchema],

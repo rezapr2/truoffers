@@ -74,7 +74,7 @@ export const RECHECK = {
   activeOfferHours: 24,
   endingSoonHours: 6,
   endingSoonWindowHours: 48,
-  inactiveHours: 7 * 24,
+  inactiveHours: 24,
   errorBackoffHours: [1, 4, 16, 64],
   maxBackoffHours: 7 * 24,
   // Consecutive successful checks without the offer before it goes to admin expiry review.

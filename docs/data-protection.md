@@ -51,8 +51,8 @@ ordering provider, together with the basis for using it (a written agreement ref
 from a terms review). Websites listed in that sitemap become authorised. Websites the robot only
 finds as links still wait for an administrator, and opted-out websites are never re-authorised.
 
-**Keeping listings accurate.** Published imported offers are checked again on a schedule: daily,
-every 6 hours near their end date, and weekly for websites with nothing published. Offers the
+**Keeping listings accurate.** Authorised websites are checked again on a schedule: daily, or
+every 6 hours when a published offer is near its end date. Offers the
 robot can no longer find are hidden straight away. Changed terms wait for an administrator. Offers a
 business manages are never changed by a recheck; the business is only told that its website
 changed.

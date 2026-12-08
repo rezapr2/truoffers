@@ -321,7 +321,7 @@ Websites are checked on a schedule (`recheck_offer` runs through the worker):
 |---|---|
 | Has published offers | Every 24 hours |
 | An offer ends within 48 hours | Every 6 hours |
-| Nothing published | Weekly |
+| Nothing published | Every 24 hours |
 | Last check failed | After 1h, 4h, 16h, 64h, then weekly |
 | Opted out, or held for provider review | Never |
 
