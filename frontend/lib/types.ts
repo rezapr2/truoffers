@@ -94,6 +94,8 @@ export interface Business {
   fhrsScheme?: 'fhrs' | 'fhrs_wales' | 'fhis';
   distanceMiles?: number | null;
   location?: { type: string; coordinates: [number, number] }; // [lng, lat]
+  // `district`: only roughly right, so no pin is shown
+  locationAccuracy?: 'postcode' | 'district';
   myRole?: MemberRole;
   members?: BusinessMember[];
 }

@@ -50,7 +50,7 @@ export default function BusinessJsonLd({ business, offers }: { business: Busines
       postalCode: business.postcode,
       addressCountry: 'GB',
     },
-    geo: business.location?.coordinates
+    geo: business.location?.coordinates && business.locationAccuracy === 'postcode'
       ? { '@type': 'GeoCoordinates', latitude: business.location.coordinates[1], longitude: business.location.coordinates[0] }
       : undefined,
     openingHours: openingHours(business.openingHours),

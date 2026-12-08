@@ -321,6 +321,7 @@ export class BusinessesService {
         postcode,
         postcodeArea: outwardCode(postcode),
         location: geo ? { type: 'Point', coordinates: [geo.lng, geo.lat] } : undefined,
+        locationAccuracy: geo?.accuracy,
         verificationLevel: VerificationLevel.UNCLAIMED,
         status: options.status ?? BusinessStatus.ACTIVE,
         source: options.source,
@@ -514,10 +515,14 @@ export class BusinessesService {
       business.openingHoursSource = fields.openingHours ? 'manual' : undefined;
       business.openingHoursCheckedAt = undefined;
     }
-    if (fields.postcode) {
+    // Only when it changed: saving the same postcode while postcodes.io is down must not lose a good location
+    if (business.isModified('postcode')) {
       business.postcodeArea = outwardCode(business.postcode);
       const geo = await geocodePostcode(business.postcode);
-      if (geo) business.location = { type: 'Point', coordinates: [geo.lng, geo.lat] } as never;
+      // Not found: no location until src/locations finds one, rather than the old address's
+      business.location = geo ? ({ type: 'Point', coordinates: [geo.lng, geo.lat] } as never) : undefined;
+      business.locationAccuracy = geo?.accuracy;
+      business.locationCheckedAt = undefined;
     }
     Object.assign(
       business,

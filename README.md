@@ -207,6 +207,10 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
   are matched within minutes and every listing is refreshed nightly (`src/hygiene`). "Not yet rated"
   shows while an inspection is awaited; nothing shows when there is no sure match. The badge files in
   `frontend/public/hygiene` are the agency's own and must not be altered.
+- **Takeaway location** — the profile shows a map with a pin, the address and a "Get directions" link to
+  Google Maps. The map is OpenStreetMap (Leaflet), so it needs no key and sets no cookies. Postcodes are looked
+  up on postcodes.io when a listing is saved; listings that only got their district's centre (or nothing) are
+  retried in the background and show no pin until the postcode itself is found (`src/locations`).
 - **Map view** — List/Map toggle on `/offers` renders nearby takeaways on an OpenStreetMap
   (Leaflet) map — sponsored businesses get highlighted markers. No map API key needed.
 - **Franchise dashboards** — owners with multiple locations get an **All locations** tab:

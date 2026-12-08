@@ -23,9 +23,13 @@ export function normalisePostcode(postcode: string): string {
   return postcode.trim().toUpperCase().replace(/\s+/g, ' ');
 }
 
+// The postcode itself (a few doors), or only the middle of its district (can be miles out)
+export const LOCATION_ACCURACIES = ['postcode', 'district'] as const;
+export type LocationAccuracy = (typeof LOCATION_ACCURACIES)[number];
+
 export async function geocodePostcode(
   postcode: string,
-): Promise<{ lng: number; lat: number; area: string } | null> {
+): Promise<{ lng: number; lat: number; area: string; accuracy: LocationAccuracy } | null> {
   const area = outwardCode(postcode);
   try {
     const res = await fetch(
@@ -35,7 +39,7 @@ export async function geocodePostcode(
     if (res.ok) {
       const data: any = await res.json();
       if (data?.result?.longitude != null) {
-        return { lng: data.result.longitude, lat: data.result.latitude, area };
+        return { lng: data.result.longitude, lat: data.result.latitude, area, accuracy: 'postcode' };
       }
     }
     // Outward-code-only searches (e.g. "M14") resolve via the outcode endpoint
@@ -46,15 +50,35 @@ export async function geocodePostcode(
     if (res2.ok) {
       const data: any = await res2.json();
       if (data?.result?.longitude != null) {
-        return { lng: data.result.longitude, lat: data.result.latitude, area };
+        return { lng: data.result.longitude, lat: data.result.latitude, area, accuracy: 'district' };
       }
     }
   } catch {
     // fall through to static table
   }
   const coords = OUTWARD_COORDS[area];
-  if (coords) return { lng: coords[0], lat: coords[1], area };
+  if (coords) return { lng: coords[0], lat: coords[1], area, accuracy: 'district' };
   return null;
+}
+
+// The most postcodes.io looks up in one request
+export const BULK_POSTCODES = 100;
+
+/** [lng, lat] of each full postcode that exists, keyed as it was given. Throws when postcodes.io can't be reached. */
+export async function locatePostcodes(postcodes: string[]): Promise<Map<string, [number, number]>> {
+  const res = await fetch('https://api.postcodes.io/postcodes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ postcodes }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`postcodes.io answered ${res.status}`);
+  const data: any = await res.json();
+  const found = new Map<string, [number, number]>();
+  for (const { query, result } of data?.result ?? []) {
+    if (result?.longitude != null) found.set(query, [result.longitude, result.latitude]);
+  }
+  return found;
 }
 
 export interface PlaceLookup {

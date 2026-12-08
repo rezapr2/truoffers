@@ -14,8 +14,10 @@ import FollowButton from '@/components/FollowButton';
 import OfferCard from '@/components/OfferCard';
 import BusinessLogo from '@/components/BusinessLogo';
 import CoverArt from '@/components/CoverArt';
+import TakeawayLocation from '@/components/TakeawayLocation';
 import FollowAlerts from '@/components/FollowAlerts';
 import { useAuth } from '@/lib/auth-context';
+import { directionsUrl } from '@/lib/directions';
 import { deliveryLabel, mainCuisine, openStatus, ukWeekday } from '@/lib/offer-display';
 import OwnerLink from './OwnerLink';
 import { PhoneIcon, PinIcon } from '@/components/icons';
@@ -163,7 +165,7 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
               </a>
             )}
             <a
-              href={mapsUrl}
+              href={directionsUrl(business)}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => track('directions_click', { businessId: business._id })}
@@ -356,6 +358,8 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
           )}
         </div>
       )}
+
+      <TakeawayLocation business={business} />
 
       <OwnerLink business={business} />
     </div>

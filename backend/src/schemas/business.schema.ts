@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
+import { LOCATION_ACCURACIES, LocationAccuracy } from '../common/postcode.util';
 import { BusinessMemberRole, BusinessSource, BusinessStatus, VerificationLevel } from '../common/enums';
 
 export type BusinessDocument = HydratedDocument<Business>;
@@ -186,6 +187,14 @@ export class Business {
 
   @Prop({ type: GeoPoint })
   location?: GeoPoint;
+
+  // The profile's map needs `postcode`: a district's centre would put the pin in the wrong street (src/locations)
+  @Prop({ type: String, enum: LOCATION_ACCURACIES })
+  locationAccuracy?: LocationAccuracy;
+
+  // When src/locations last looked the postcode up
+  @Prop({ type: Date })
+  locationCheckedAt?: Date;
 
   @Prop()
   phone?: string;
