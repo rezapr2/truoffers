@@ -15,12 +15,16 @@ import { Business, BusinessDocument, BusinessSchema } from '../schemas/business.
 import { CurrentUser } from '../common/decorators';
 import { Role } from '../common/enums';
 import { hasBusinessAccess } from '../common/business-access';
+import { dropCollectedHours, HOURS_STALE_AFTER_MS, storeCollectedHours } from '../opening-hours/collected-hours';
+import { GooglePlace, hoursFromGoogle, isSameTakeaway } from '../opening-hours/google-hours';
 
 const PLACES_BASE = 'https://places.googleapis.com/v1';
+// Opening hours are billed at the same rate as the rating, so one request fetches both
+const PLACE_FIELDS = 'rating,userRatingCount,displayName,formattedAddress,businessStatus,regularOpeningHours';
 
-// Google review sync: pulls rating + review count from the Places API into the
-// business's reviews cache. Key-gated — without GOOGLE_PLACES_API_KEY the sync
-// is disabled (dev mode keeps the seeded ratings).
+// Google sync: pulls rating + review count from the Places API into the business's
+// reviews cache, and its opening hours when its website doesn't give them. Key-gated —
+// without GOOGLE_PLACES_API_KEY the sync is disabled (dev mode keeps the seeded ratings).
 @Injectable()
 export class ReviewsService {
   private readonly logger = new Logger(ReviewsService.name);
@@ -68,14 +72,14 @@ export class ReviewsService {
     }
 
     const res = await fetch(
-      `${PLACES_BASE}/places/${business.googlePlaceId}?fields=rating,userRatingCount`,
+      `${PLACES_BASE}/places/${business.googlePlaceId}?fields=${PLACE_FIELDS}`,
       { headers: { 'X-Goog-Api-Key': this.apiKey } },
     );
     if (!res.ok) {
       this.logger.warn(`Places details failed for ${business.slug}: ${res.status}`);
       return business;
     }
-    const data = (await res.json()) as { rating?: number; userRatingCount?: number };
+    const data = (await res.json()) as GooglePlace & { rating?: number; userRatingCount?: number };
     business.reviews = {
       provider: 'google',
       rating: data.rating ?? business.reviews.rating,
@@ -83,6 +87,9 @@ export class ReviewsService {
       lastSync: new Date(),
     };
     await business.save();
+    const hours = isSameTakeaway(data, business) ? hoursFromGoogle(data) : null;
+    if (hours) await storeCollectedHours(this.businessModel, business._id, 'google', hours);
+    else await dropCollectedHours(this.businessModel, 'google', { _id: business._id });
     return business;
   }
 
@@ -111,6 +118,8 @@ export class ReviewsService {
   // Places API quotas.
   @Cron(CronExpression.EVERY_DAY_AT_4AM)
   async nightlySync() {
+    // Google's details may be kept for 30 days without asking again
+    await dropCollectedHours(this.businessModel, 'google', { openingHoursCheckedAt: { $lt: new Date(Date.now() - HOURS_STALE_AFTER_MS) } });
     if (!this.enabled) return;
     const cutoff = new Date(Date.now() - 24 * 3600 * 1000);
     const stale = await this.businessModel

@@ -325,10 +325,12 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
                         {day}
                         {day === today && <span className="ml-2 text-[11px] uppercase tracking-wide text-primary">Today</span>}
                       </dt>
-                      <dd>{business.openingHours?.[day] || 'Not listed'}</dd>
+                      <dd className="text-right">{business.openingHours?.[day] || 'Not listed'}</dd>
                     </div>
                   ))}
                 </dl>
+                {business.openingHoursSource === 'website' && <p className="text-[12.5px] text-muted mt-3">From the takeaway’s website.</p>}
+                {business.openingHoursSource === 'google' && <p className="text-[12.5px] text-muted mt-3">Hours from Google Maps.</p>}
               </>
             ) : (
               <p className="text-muted font-semibold">Not provided yet.</p>

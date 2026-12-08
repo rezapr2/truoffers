@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, assetUrl, errorMessage, upload } from '@/lib/api';
 import BusinessLogo from '@/components/BusinessLogo';
 import CoverArt from '@/components/CoverArt';
+import OpeningHoursFields, { editedHours, WEEK } from '@/components/OpeningHoursFields';
 import { useBusiness } from '@/lib/business-context';
 import { useApi } from '@/lib/hooks';
 import type { Business, Category } from '@/lib/types';
@@ -12,7 +13,6 @@ import { Alert, btn, Card, Field, inputClass, SectionTitle, Spinner, Toggle } fr
 import { TrashIcon, UploadIcon } from '@/components/icons';
 import { DashboardPage } from '../_components/shared';
 
-const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const LINK_CHECK: Record<string, [string, 'success' | 'warning' | 'danger' | 'info']> = {
   own_domain: ['Your order link is on your own website.', 'success'],
   ordering_provider: ['Your order link is on a known ordering provider.', 'success'],
@@ -68,7 +68,7 @@ function formOf(b: Business): Form {
     website: b.website ?? '',
     orderUrl: b.orderUrl ?? '',
     categories: (b.categories as (Category | string)[]).map((c) => (typeof c === 'string' ? c : c._id)),
-    openingHours: Object.fromEntries(DAYS.map((d) => [d, b.openingHours?.[d] ?? ''])),
+    openingHours: Object.fromEntries(WEEK.map((d) => [d, b.openingHours?.[d] ?? ''])),
     logoUrl: b.logoUrl ?? '',
     coverUrl: b.coverUrl ?? '',
     photos: b.photos ?? [],
@@ -244,7 +244,7 @@ export default function ProfilePage() {
         method: 'PATCH',
         body: JSON.stringify({
           ...form,
-          openingHours: Object.fromEntries(Object.entries(form.openingHours).filter(([, v]) => v.trim())),
+          openingHours: editedHours(form.openingHours, manage!.business.openingHours),
           deliveryRadiusMiles: Number(form.deliveryRadiusMiles) || 0,
           deliveryAreas: form.deliveryAreas
             .split(/[,\s]+/)
@@ -351,13 +351,7 @@ export default function ProfilePage() {
 
         <Card className="flex flex-col gap-4">
           <SectionTitle>Opening hours</SectionTitle>
-          <div className="grid sm:grid-cols-2 gap-3">
-            {DAYS.map((d) => (
-              <Field key={d} label={<span className="capitalize">{d}</span>}>
-                <input value={form.openingHours[d]} onChange={(e) => set('openingHours', { ...form.openingHours, [d]: e.target.value })} placeholder="17:00–23:00 or Closed" className={inputClass} />
-              </Field>
-            ))}
-          </div>
+          <OpeningHoursFields hours={form.openingHours} source={manage.business.openingHoursSource} onChange={(hours) => set('openingHours', hours)} />
         </Card>
 
         <Card className="flex flex-col gap-5">

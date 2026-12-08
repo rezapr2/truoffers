@@ -75,6 +75,8 @@ export interface Business {
   deliveryAreas?: string[];
   minOrder?: number;
   openingHours?: Record<string, string>;
+  // Where the hours came from; absent on ones typed in before this was kept
+  openingHoursSource?: HoursSource;
   socialLinks?: { facebook?: string; instagram?: string; tiktok?: string; x?: string };
   menuPdfUrl?: string;
   logoUrl?: string;
@@ -95,6 +97,8 @@ export interface Business {
   myRole?: MemberRole;
   members?: BusinessMember[];
 }
+
+export type HoursSource = 'manual' | 'foodbell' | 'website' | 'google';
 
 export type OfferStatus =
   | 'draft'

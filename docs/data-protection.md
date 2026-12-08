@@ -13,8 +13,9 @@ from that site and extracts two things:
 - the business's listing details;
 - the promotions it advertises.
 
-Nothing is published automatically. Every imported offer waits in a review queue until an
-administrator approves it or the business confirms it.
+No offer is published automatically. Every imported offer waits in a review queue until an
+administrator approves it or the business confirms it. Opening hours are the one exception: they
+reach a listing already matched to the website, unless the business or an administrator has set them.
 
 The robot only visits websites an administrator has authorised. It never visits:
 
@@ -84,6 +85,7 @@ sole trader or partnership, or where contact details identify a person.
 | Data | Source | Where it is stored |
 | --- | --- | --- |
 | Business name, phone number, address and postcode | Contact and footer blocks, structured data (JSON-LD) | `ScrapedWebsite.businesses[].extracted`; `Business` once an admin creates or links a listing |
+| Opening hours | The same blocks, and structured data | `ScrapedWebsite.businesses[].extracted`; `Business.openingHours` as soon as the website is matched to a listing, without a review. Removed on an opt-out |
 | Offer terms (title, discount, dates, promo code, conditions) | Offer and menu pages | `ExtractedOfferCandidate`; `Offer` once approved |
 | Short page excerpts supporting each extracted value | The same pages | `sources[].excerpt` and `evidence` on candidates and imported offers |
 | Adapter builder output: offer excerpts (up to 300 characters) and, in test results, the branch name, phone, address and postcode each example website showed | Example websites an administrator picked | `WebsiteFingerprint.examples`; `ScraperAdapter.testResults` |

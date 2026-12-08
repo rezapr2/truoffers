@@ -5,6 +5,7 @@ import { INTAKE_LIMITS } from '../scraper.constants';
 import { normaliseUrl, siteDomainOf } from '../safety/url';
 import type { ExtractedBusiness, FieldEvidence, LoadedPage } from './adapter.types';
 import { evidenceFor } from './evidence';
+import { hoursFromHtml } from './opening-hours';
 import { collapse, excerptAround } from './text';
 
 const PHONE_IN_TEXT = /(?:\+44\s?\(0\)\s?|\+44\s?|\b0)(?:\d[\s-]?){8,10}\d/g;
@@ -107,6 +108,11 @@ export function extractBusinessesFromHtml(page: LoadedPage, options: { branchPat
         business.telephone = phone.e164;
         cite(evidence, 'telephone', url, phone.text, phone.method);
       }
+      const hours = hoursFromHtml($, branch.element);
+      if (hours) {
+        business.openingHours = hours.hours;
+        cite(evidence, 'openingHours', url, hours.text, hours.method);
+      }
       return business;
     });
   }
@@ -145,6 +151,11 @@ export function extractBusinessesFromHtml(page: LoadedPage, options: { branchPat
   if (order) {
     business.orderUrl = order.url;
     cite(evidence, 'orderUrl', url, `${order.text} → ${order.url}`, 'html:order_link');
+  }
+  const hours = hoursFromHtml($);
+  if (hours) {
+    business.openingHours = hours.hours;
+    cite(evidence, 'openingHours', url, hours.text, hours.method);
   }
   return business.name || business.telephone || business.postcode ? [business] : [];
 }

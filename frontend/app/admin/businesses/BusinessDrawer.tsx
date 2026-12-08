@@ -8,7 +8,8 @@ import { api } from '@/lib/api';
 import { can, useAuth } from '@/lib/auth-context';
 import { useAction, useApi, useDebounced } from '@/lib/hooks';
 import { date, dateTime, humanise, money } from '@/lib/format';
-import type { Category, Plan } from '@/lib/types';
+import OpeningHoursFields, { editedHours } from '@/components/OpeningHoursFields';
+import type { Category, HoursSource, Plan } from '@/lib/types';
 import { AuditTrail, type AuditEntry } from '../_components/admin-ui';
 
 interface BusinessDetail {
@@ -26,6 +27,9 @@ interface BusinessDetail {
     orderUrl?: string;
     delivery?: boolean;
     collection?: boolean;
+    openingHours?: Record<string, string>;
+    openingHoursSource?: HoursSource;
+    openingHoursCheckedAt?: string;
     categories: { _id: string; name: string }[];
     verificationLevel: number;
     verifiedAt?: string;
@@ -67,6 +71,8 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]['value'];
 
+const HOURS_FROM: Record<HoursSource, string> = { manual: 'Typed in', foodbell: 'From Foodbell', website: 'From their website', google: 'From Google' };
+
 const LEVELS = [
   { value: 0, label: '0 · Listed, unclaimed' },
   { value: 1, label: '1 · Claim pending (drafts only)' },
@@ -74,9 +80,9 @@ const LEVELS = [
   { value: 3, label: '3 · Verified + trusted' },
 ];
 
-type EditFields = Partial<Pick<BusinessDetail['business'], 'name' | 'description' | 'address' | 'postcode' | 'town' | 'phone' | 'email' | 'website' | 'orderUrl' | 'delivery' | 'collection'>> & { categories?: string[] };
+type EditFields = Partial<Pick<BusinessDetail['business'], 'name' | 'description' | 'address' | 'postcode' | 'town' | 'phone' | 'email' | 'website' | 'orderUrl' | 'delivery' | 'collection' | 'openingHours'>> & { categories?: string[] };
 
-function ProfileForm({ initial, onSubmit, busy, submitLabel }: { initial: EditFields; onSubmit: (fields: EditFields) => void; busy: boolean; submitLabel: string }) {
+function ProfileForm({ initial, hoursSource, onSubmit, busy, submitLabel }: { initial: EditFields; hoursSource?: HoursSource; onSubmit: (fields: EditFields) => void; busy: boolean; submitLabel: string }) {
   const [form, setForm] = useState<EditFields>(initial);
   const { data: categories } = useApi<Category[]>('/categories');
   const set = (key: keyof EditFields, value: unknown) => setForm({ ...form, [key]: value });
@@ -90,7 +96,7 @@ function ProfileForm({ initial, onSubmit, busy, submitLabel }: { initial: EditFi
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit(form);
+        onSubmit({ ...form, openingHours: editedHours(form.openingHours ?? {}, initial.openingHours) });
       }}
     >
       {text('name', 'Name', true)}
@@ -129,6 +135,10 @@ function ProfileForm({ initial, onSubmit, busy, submitLabel }: { initial: EditFi
         <Toggle checked={form.delivery !== false} onChange={(v) => set('delivery', v)} label="Delivery" />
         <Toggle checked={form.collection !== false} onChange={(v) => set('collection', v)} label="Collection" />
       </div>
+      <fieldset>
+        <legend className="text-sm font-extrabold mb-2">Opening hours</legend>
+        <OpeningHoursFields hours={form.openingHours ?? {}} source={hoursSource} onChange={(hours) => set('openingHours', hours)} />
+      </fieldset>
       <div>
         <button className={btn.primary} disabled={busy || !form.name || !form.postcode}>
           {submitLabel}
@@ -393,6 +403,9 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                 </Detail>
                 <Detail label="Source">{humanise(b.source)}</Detail>
                 <Detail label="Trust score">{b.trustScore}</Detail>
+                <Detail label="Opening hours">
+                  {b.openingHours && Object.values(b.openingHours).some(Boolean) ? `${HOURS_FROM[b.openingHoursSource ?? 'manual']}${b.openingHoursCheckedAt ? ` · checked ${date(b.openingHoursCheckedAt)}` : ''}` : 'Not known'}
+                </Detail>
                 <Detail label="FHRS rating">{b.fhrsRating ?? '—'}</Detail>
                 <Detail label="Live offers">{b.activeOfferCount}</Detail>
                 <Detail label="Followers">{b.followerCount}</Detail>
@@ -505,8 +518,10 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                   orderUrl: b.orderUrl,
                   delivery: b.delivery,
                   collection: b.collection,
+                  openingHours: b.openingHours,
                   categories: b.categories.map((c) => c._id),
                 }}
+                hoursSource={b.openingHoursSource}
                 busy={!!action.busy}
                 submitLabel="Save changes"
                 onSubmit={(fields) =>

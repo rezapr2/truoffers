@@ -1,4 +1,5 @@
 import type { Business, Offer } from '@/lib/types';
+import { hhmm, hourRanges } from '@/lib/offer-display';
 import { offerHref } from '@/lib/offer-url';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
@@ -14,12 +15,12 @@ const DAY_CODES: Record<string, string> = {
 function openingHours(hours?: Record<string, string>): string[] | undefined {
   if (!hours) return undefined;
   const out = Object.entries(hours)
-    .map(([day, value]) => {
+    .flatMap(([day, value]) => {
       const code = DAY_CODES[day.toLowerCase()];
-      const m = /(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})/.exec(value ?? '');
-      return code && m ? `${code} ${m[1].padStart(5, '0')}-${m[2].padStart(5, '0')}` : null;
-    })
-    .filter((v): v is string => !!v);
+      if (!code) return [];
+      // One entry per sitting; 00:00-23:59 is how schema.org says all day
+      return (hourRanges(value) ?? []).map(([open, close]) => `${code} ${hhmm(open)}-${close - open === 24 * 60 ? '23:59' : hhmm(close)}`);
+    });
   return out.length ? out : undefined;
 }
 

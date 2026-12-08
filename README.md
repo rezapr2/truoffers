@@ -195,6 +195,12 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
 - **Google review sync** — with `GOOGLE_PLACES_API_KEY` set, a nightly cron (and a manual
   `POST /api/businesses/{id}/sync-reviews`) resolves each business's Google Place ID and refreshes
   its rating/review count. Disabled cleanly without the key.
+- **Opening hours** — collected from the takeaway's own website (each time the import robot reads it),
+  otherwise from its Google listing (with the review sync, so it needs `GOOGLE_PLACES_API_KEY`). Stored per
+  day, closed days included, and shown on the profile with "Open now" or "Closed". Hours the takeaway or an
+  admin types in are never overwritten; clearing every day hands them back to the robot. A connected Foodbell
+  site's hours beat both. Hours that can't be read for certain ("5 - 11", "till late") are left out, and
+  Google's are dropped if it hasn't confirmed them for 30 days, as its terms require (`src/opening-hours`).
 - **Food hygiene ratings** — each takeaway is matched to the Food Standards Agency's register by name
   and postcode (no key needed) and its profile shows the official badge and the inspection date,
   including Wales's bilingual badge and Scotland's Pass / Improvement Required. New and edited listings
@@ -210,8 +216,9 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
 ## Website import robot (TruOffersBot)
 
 Admins submit takeaway websites; the robot crawls **only authorised, permitted pages** and turns
-what it finds into offer candidates with field-by-field evidence. **Nothing is published or
-verified until an admin approves it or the business confirms it.** Data handling is documented in
+what it finds into offer candidates with field-by-field evidence. **No offer is published or
+verified until an admin approves it or the business confirms it** (a matched listing's opening hours are
+filled in without a review). Data handling is documented in
 [docs/data-protection.md](docs/data-protection.md).
 
 ```

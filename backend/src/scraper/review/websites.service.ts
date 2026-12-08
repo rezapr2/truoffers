@@ -14,6 +14,8 @@ import {
   ProviderPolicyBasis,
   ProviderPolicyStatus,
 } from '../../common/scraper.enums';
+import { storeCollectedHours } from '../../opening-hours/collected-hours';
+import { Business, BusinessDocument } from '../../schemas/business.schema';
 import { DomainCrawlConfig, DomainCrawlConfigDocument } from '../../schemas/domain-crawl-config.schema';
 import {
   ExtractedOfferCandidate,
@@ -60,6 +62,7 @@ export class WebsitesService {
     private readonly runs: RunsService,
     private readonly settings: ScraperSettingsService,
     private readonly businessesService: BusinessesService,
+    @InjectModel(Business.name) private readonly businesses: Model<BusinessDocument>,
     private readonly audit: AuditService,
   ) {}
 
@@ -410,6 +413,7 @@ export class WebsitesService {
         },
       },
     );
+    if (businessRef && branch.extracted?.openingHours) await storeCollectedHours(this.businesses, businessRef, 'website', branch.extracted.openingHours);
     if (status === BranchMatchStatus.REJECTED) {
       await this.candidates.updateMany(
         { scrapedWebsiteRef: site._id, branchPaths: [branchPath], status: CandidateStatus.PENDING_REVIEW },

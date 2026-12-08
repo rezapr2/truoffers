@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { ADD_FORM_KEY, readLocal, writeLocal } from '@/lib/onboarding';
 import type { Business, Category } from '@/lib/types';
+import OpeningHoursFields from '../OpeningHoursFields';
 import VerifiedBadge from '../VerifiedBadge';
 import { Alert, btn, Card, Field, inputClass, Toggle } from '../ui';
 import { PlusIcon, SearchIcon } from '../icons';
@@ -19,7 +20,6 @@ interface Duplicate {
   status: string;
 }
 
-const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 const EMPTY_FORM = { name: '', postcode: '', town: '', address: '', phone: '', website: '', orderUrl: '', description: '', categories: [] as string[], delivery: true, collection: true };
 type AddForm = typeof EMPTY_FORM & { hours?: Record<string, string> };
 
@@ -300,12 +300,8 @@ function AddBusinessForm({
       </div>
       <details className="bg-surface rounded-2xl px-4 py-3">
         <summary className="font-bold text-sm cursor-pointer">Opening hours (optional)</summary>
-        <div className="grid sm:grid-cols-2 gap-3 mt-3">
-          {DAYS.map((d) => (
-            <Field key={d} label={<span className="capitalize">{d}</span>}>
-              <input value={hours[d] ?? ''} onChange={(e) => set('hours', { ...hours, [d]: e.target.value })} placeholder="17:00–23:00 or Closed" className={inputClass} />
-            </Field>
-          ))}
+        <div className="mt-3">
+          <OpeningHoursFields hours={hours} onChange={(next) => set('hours', next)} />
         </div>
       </details>
       <Field label="Short description">

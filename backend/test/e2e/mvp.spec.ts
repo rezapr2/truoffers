@@ -217,6 +217,38 @@ describe('MVP: verification, moderation and permissions', () => {
     expect(approved.body.business.phone).toBe('0113 496 0999');
   });
 
+  it('lets the takeaway and an admin correct the opening hours, and keeps what they set', async () => {
+    const businesses = app.get<Model<Business>>(getModelToken(Business.name));
+    const collected = { monday: 'Closed', tuesday: '17:00–23:00' };
+    await businesses.updateOne({ _id: pro._id }, { $set: { openingHours: collected, openingHoursSource: 'website', openingHoursCheckedAt: new Date() } });
+    const now = async () => (await request(http).get(`/api/businesses/${pro._id}/manage`).set(as('owner')).expect(200)).body.business;
+    const patch = (openingHours: unknown) => request(http).patch(`/api/businesses/${pro._id}`).set(as('owner')).send({ openingHours });
+
+    // Saving the profile without touching the hours leaves them collected
+    await patch({ tuesday: '17:00–23:00', monday: 'Closed', sunday: '' }).expect(200);
+    expect(await now()).toMatchObject({ openingHours: collected, openingHoursSource: 'website' });
+
+    const bad = await patch({ monday: 'evenings' }).expect(400);
+    expect(bad.body.message).toContain('Monday');
+    await patch({ monday: '5pm-11pm', tuesday: 'closed' }).expect(200);
+    expect(await now()).toMatchObject({ openingHours: { monday: '17:00–23:00', tuesday: 'Closed' }, openingHoursSource: 'manual' });
+
+    await request(http).patch(`/api/admin/businesses/${pro._id}`).set(as('admin')).send({ openingHours: { monday: '12:00-14:00, 17:00-23:00' } }).expect(200);
+    const corrected = await now();
+    expect(corrected.openingHours).toEqual({ monday: '12:00–14:00, 17:00–23:00' });
+    expect(corrected.openingHoursSource).toBe('manual');
+
+    const shown = await request(http).get('/api/businesses/pro-pizza').expect(200);
+    expect(shown.body.business.openingHours).toEqual(corrected.openingHours);
+    expect(shown.body.business).not.toHaveProperty('openingHoursCheckedAt');
+
+    // Cleared: collected again next time
+    await patch({}).expect(200);
+    const cleared = await now();
+    expect(cleared.openingHours).toBeUndefined();
+    expect(cleared.openingHoursSource).toBeUndefined();
+  });
+
   it('runs a claim from phone check to verified, releasing offers saved while unverified', async () => {
     const started = await request(http).post('/api/claims').set(as('claimant')).send({ businessId: String(unclaimed._id) }).expect(201);
     const claimId = started.body._id;

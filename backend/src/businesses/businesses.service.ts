@@ -33,6 +33,7 @@ import { BUSINESS_INTERNAL_FIELDS, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJ
 import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '../common/postcode.util';
 import { deriveBusinessIdentity } from '../common/business-identity';
 import { checkLink, LinkCheck, normaliseUrl } from '../common/order-link';
+import { sameWeek, tidyWeek, WeekHours } from '../opening-hours/opening-hours';
 import { AuditService } from '../scraper/audit/audit.service';
 import { randomToken, sha256 } from '../platform/crypto';
 import { EmailService, siteUrl } from '../platform/email.service';
@@ -75,6 +76,16 @@ const PROFILE_FIELDS = [
   'name', 'description', 'address', 'postcode', 'town', 'phone', 'email', 'website', 'orderUrl', 'categories',
   'openingHours', 'logoUrl', 'coverUrl', 'photos', 'delivery', 'collection', 'deliveryRadiusMiles', 'deliveryAreas', 'minOrder', 'socialLinks', 'menuPdfUrl',
 ] as const;
+
+/** Hours typed into a form, in the form the "Open now" status can read; refused when they can't be read. */
+function typedHours(typed: unknown, stored?: unknown): WeekHours | undefined {
+  const { hours, invalid } = tidyWeek(typed, stored);
+  if (invalid.length) {
+    const days = invalid.map((day) => day[0].toUpperCase() + day.slice(1)).join(', ');
+    throw new BadRequestException(`Opening hours for ${days}: write them like 17:00–23:00, or Closed`);
+  }
+  return Object.keys(hours).length ? hours : undefined;
+}
 
 /** "Not verified" with Claim this business, "Claim in review", or "✓ TruOffers verified". */
 export function claimState(level: VerificationLevel | undefined) {
@@ -297,11 +308,14 @@ export class BusinessesService {
     const website = normaliseUrl(dto.website) ?? undefined;
     const orderUrl = normaliseUrl(dto.orderUrl) ?? undefined;
     if (dto.orderUrl && !orderUrl) throw new BadRequestException('The order link is not a valid web address');
+    const openingHours = typedHours(dto.openingHours);
     const business = await this.businessModel
       .create({
         ...dto,
         website,
         orderUrl,
+        openingHours,
+        openingHoursSource: openingHours ? 'manual' : undefined,
         ...deriveBusinessIdentity({ name: dto.name, phone: dto.phone, postcode, website }),
         slug,
         postcode,
@@ -425,6 +439,12 @@ export class BusinessesService {
     for (const field of ['logoUrl', 'coverUrl', 'email'] as const) if (incoming[field] === '') incoming[field] = undefined;
     for (const field of ['deliveryRadiusMiles', 'minOrder'] as const) if (incoming[field] === 0) incoming[field] = undefined;
     if (Array.isArray(incoming.deliveryAreas) && incoming.deliveryAreas.length === 0) incoming.deliveryAreas = undefined;
+    if ('openingHours' in incoming) {
+      const hours = typedHours(incoming.openingHours, business.openingHours);
+      // The profile form always sends the week: only a real change makes the hours the takeaway's own
+      if (sameWeek(hours, business.openingHours)) delete incoming.openingHours;
+      else incoming.openingHours = hours;
+    }
     if (incoming.photos && !staffEdit) {
       const plan = await this.plans.planFor(business._id);
       const max = plan.limits.maxPhotos;
@@ -488,6 +508,11 @@ export class BusinessesService {
     for (const [field, value] of Object.entries(fields)) {
       if (field === 'categories') business.categories = (value as string[]).map((c) => new Types.ObjectId(c));
       else business.set(field, value);
+    }
+    if ('openingHours' in fields) {
+      // Cleared hours may be collected from the website or Google again
+      business.openingHoursSource = fields.openingHours ? 'manual' : undefined;
+      business.openingHoursCheckedAt = undefined;
     }
     if (fields.postcode) {
       business.postcodeArea = outwardCode(business.postcode);

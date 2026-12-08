@@ -228,6 +228,7 @@ describe('Foodbell integration', () => {
       logoUrl: 'https://cdn.foodbell.test/logo.png',
     });
     expect(business?.openingHours).toMatchObject({ monday: '11:00–22:00', tuesday: 'Closed' });
+    expect(business?.openingHoursSource).toBe('foodbell');
     expect(business?.socialLinks).toMatchObject({ instagram: 'https://instagram.com/bellanapoli' });
 
     const menu = await menuItems.find({ businessId, source: 'foodbell' }).sort({ sortOrder: 1 }).lean();

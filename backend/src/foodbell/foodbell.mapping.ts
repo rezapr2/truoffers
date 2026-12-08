@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { DiscountType, RedemptionType } from '../common/enums';
 import { CreateOfferDto } from '../offers/offers.dto';
+import { parseDay } from '../opening-hours/opening-hours';
 
 /** The snapshot Foodbell sends (services/truoffersSnapshot.js in its backend). */
 export interface FoodbellDeal {
@@ -61,7 +62,9 @@ export function openingHoursFrom(hours: Record<string, string> | null | undefine
   const out: Record<string, string> = {};
   for (const [code, value] of Object.entries(hours)) {
     const day = DAY_NAMES[code];
-    if (day) out[day] = value === 'closed' ? 'Closed' : value.replace('-', '–');
+    // A day that can't be read is left out, so it doesn't stop the rest of the profile syncing
+    const parsed = typeof value === 'string' ? parseDay(value, 'clock') : null;
+    if (day && parsed) out[day] = parsed;
   }
   return Object.keys(out).length ? out : undefined;
 }

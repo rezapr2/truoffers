@@ -107,6 +107,10 @@ export class FoodbellConnection {
   @Prop({ type: Object }) lastSyncSummary?: Record<string, unknown>;
 }
 
+// Typed in by the takeaway or an admin, mirrored from Foodbell, or collected from the takeaway's website or Google
+export const HOURS_SOURCES = ['manual', 'foodbell', 'website', 'google'] as const;
+export type HoursSource = (typeof HOURS_SOURCES)[number];
+
 // England and Northern Ireland, Wales (bilingual badge), Scotland (Pass or Improvement Required)
 export const HYGIENE_SCHEMES = ['fhrs', 'fhrs_wales', 'fhis'] as const;
 export type HygieneScheme = (typeof HYGIENE_SCHEMES)[number];
@@ -225,6 +229,14 @@ export class Business {
 
   @Prop({ type: OpeningHours })
   openingHours?: OpeningHours;
+
+  // Where the hours came from (src/opening-hours). Absent on hours typed in before this was kept: treated as `manual`.
+  @Prop({ type: String, enum: HOURS_SOURCES })
+  openingHoursSource?: HoursSource;
+
+  // When the website or Google last confirmed them
+  @Prop({ type: Date })
+  openingHoursCheckedAt?: Date;
 
   @Prop()
   logoUrl?: string;

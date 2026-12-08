@@ -191,6 +191,19 @@ describe('scraping pipeline, end to end', () => {
     expect(new Set(pageFetches).size).toBe(pageFetches.length);
   });
 
+  it('puts the opening hours on a matched listing, unless someone has set them', async () => {
+    const details = { name: 'Curry House', postcode: 'S1 4GF', phone: '0114 496 0456' };
+    const listing = await businesses.create({ ...details, slug: 'curry-house', ...deriveBusinessIdentity(details) });
+    const site = await authorise('curry-house.test');
+    await waitForRun((await runs.startRun(site)).job.runId, finished);
+    const after = await businesses.findById(listing._id).lean();
+    expect(after).toMatchObject({ openingHoursSource: 'website', openingHours: { monday: '17:00–23:00', sunday: '17:00–23:00' } });
+
+    await businesses.updateOne({ _id: listing._id }, { $set: { openingHours: { monday: 'Closed' }, openingHoursSource: 'manual' } });
+    await waitForRun((await runs.startRun((await sites.findById(site._id))!)).job.runId, finished);
+    expect((await businesses.findById(listing._id).lean())?.openingHours).toEqual({ monday: 'Closed' });
+  });
+
   it('merges a second run into the same candidates instead of duplicating them', async () => {
     const site = await authorise('curry-house.test');
     const first = await runs.startRun(site);

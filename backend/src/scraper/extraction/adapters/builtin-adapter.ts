@@ -49,6 +49,11 @@ function mergeInto(target: ExtractedBusiness, incoming: ExtractedBusiness) {
       if (incoming.evidence[field]) target.evidence[field] = incoming.evidence[field];
     }
   }
+  const hoursRank = (b: ExtractedBusiness) => METHOD_RANK(b.evidence.openingHours?.method);
+  if (incoming.openingHours && (!target.openingHours || hoursRank(incoming) > hoursRank(target))) {
+    target.openingHours = incoming.openingHours;
+    target.evidence.openingHours = incoming.evidence.openingHours;
+  }
 }
 
 export function mergeBusinesses(found: ExtractedBusiness[]): ExtractedBusiness[] {

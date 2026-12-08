@@ -1,5 +1,6 @@
 import type { CheerioAPI } from 'cheerio';
 import type { OfferType, Weekday } from '../../common/scraper.enums';
+import type { WeekHours } from '../../opening-hours/opening-hours';
 
 export interface FieldEvidence {
   sourceUrl: string;
@@ -153,6 +154,7 @@ export interface ExtractedBusiness {
   town?: string;
   website?: string;
   orderUrl?: string;
+  openingHours?: WeekHours;
   sourceUrl: string;
   evidence: Record<string, FieldEvidence>;
 }

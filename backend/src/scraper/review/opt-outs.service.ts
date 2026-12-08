@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { BusinessStatus } from '../../common/enums';
 import { ACTIVE_IMPORT_JOB_STATUSES, AuditAction, DomainAuthorisationStatus, OptOutSource } from '../../common/scraper.enums';
+import { dropCollectedHours } from '../../opening-hours/collected-hours';
 import { Business, BusinessDocument } from '../../schemas/business.schema';
 import { DomainOptOut, DomainOptOutDocument } from '../../schemas/domain-opt-out.schema';
 import { ImportJob, ImportJobDocument } from '../../schemas/import-job.schema';
@@ -69,7 +70,7 @@ export class OptOutsService {
     }
 
     // The domain and every subdomain.
-    const sites = await this.sites.find({ domain: new RegExp(`(^|\\.)${escapeRegex(domain)}$`) }).select('_id domain').lean();
+    const sites = await this.sites.find({ domain: new RegExp(`(^|\\.)${escapeRegex(domain)}$`) }).select('_id domain businesses.businessRef').lean();
     const siteIds = sites.map((s) => s._id);
     if (siteIds.length) {
       await this.sites.updateMany(
@@ -80,6 +81,8 @@ export class OptOutsService {
       for (const runId of active) await this.runs.cancelRun(String(runId));
     }
     const removal = await this.lifecycle.removeImportedOffersForSites(siteIds, input.source === OptOutSource.PUBLIC_FORM ? 'Removal requested' : 'Opted out');
+    const linked = sites.flatMap((s) => (s.businesses ?? []).flatMap((b) => (b.businessRef ? [b.businessRef] : [])));
+    await dropCollectedHours(this.businesses, 'website', { _id: { $in: linked } });
     const builderOutput = await this.retention.redactTemplateExamplesFor(sites.map((s) => s.domain));
 
     // Listings that exist only because of the import are hidden until an admin reviews them.

@@ -19,12 +19,13 @@ const toMinutes = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + (m || 0);
 };
-const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+export const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
-/** "17:00–23:00", "12:00-14:00, 17:00-23:30" or "Closed" → minute ranges (a close after midnight runs on). */
-function ranges(text: string | undefined): [number, number][] | null {
+/** "17:00–23:00", "12:00-14:00, 17:00-23:30", "Open 24 hours" or "Closed" → minute ranges (a close after midnight runs on). */
+export function hourRanges(text: string | undefined): [number, number][] | null {
   if (!text?.trim()) return null;
   if (/closed/i.test(text)) return [];
+  if (/24 ?hours/i.test(text)) return [[0, 24 * 60]];
   const found = [...text.matchAll(/(\d{1,2}[:.]\d{2})\s*[–—-]\s*(\d{1,2}[:.]\d{2})/g)].map(([, a, b]) => {
     const open = toMinutes(a.replace('.', ':'));
     let close = toMinutes(b.replace('.', ':'));
@@ -41,8 +42,8 @@ function ranges(text: string | undefined): [number, number][] | null {
 export function openStatus(hours: Business['openingHours'] | undefined, now = new Date()): { open: boolean; label: string } | null {
   if (!hours) return null;
   const { day, minutes } = ukNow(now);
-  const today = ranges(hours[DAYS[day]]);
-  const yesterday = ranges(hours[DAYS[(day + 6) % 7]]);
+  const today = hourRanges(hours[DAYS[day]]);
+  const yesterday = hourRanges(hours[DAYS[(day + 6) % 7]]);
   if (today === null && yesterday === null) return null;
   // Still open from last night (e.g. until 01:00)
   const lateNight = (yesterday ?? []).find(([, close]) => close > 24 * 60 && minutes < close - 24 * 60);
@@ -50,7 +51,7 @@ export function openStatus(hours: Business['openingHours'] | undefined, now = ne
   // Today's hours not listed: unknown, not closed
   if (today === null) return null;
   const current = today.find(([open, close]) => minutes >= open && minutes < close);
-  if (current) return { open: true, label: `Open now · closes ${hhmm(current[1])}` };
+  if (current) return { open: true, label: current[1] - current[0] === 24 * 60 ? 'Open now · 24 hours' : `Open now · closes ${hhmm(current[1])}` };
   const later = today.find(([open]) => open > minutes);
   return { open: false, label: later ? `Closed · opens ${hhmm(later[0])}` : 'Closed' };
 }

@@ -302,6 +302,7 @@ export class FoodbellService {
     }
     try {
       await this.businessesService.update(String(business._id), fields as never, owner);
+      if (hours) await this.businesses.updateOne({ _id: business._id }, { $set: { openingHoursSource: 'foodbell' }, $unset: { openingHoursCheckedAt: 1 } });
     } catch (err) {
       // One bad value (an email Foodbell accepts and we don't, say) must not stop the menu and deals syncing.
       summary.skipped.push({ id: 'profile', title: 'Profile', reason: (err as Error).message });

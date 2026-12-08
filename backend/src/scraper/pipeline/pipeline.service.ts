@@ -14,6 +14,7 @@ import {
   OfferOrigin,
   RESOLVED_BRANCH_STATUSES,
 } from '../../common/scraper.enums';
+import { storeCollectedHours } from '../../opening-hours/collected-hours';
 import { Business, BusinessDocument } from '../../schemas/business.schema';
 import {
   candidateOpenKey,
@@ -598,7 +599,7 @@ export class PipelineService {
       ),
     ).slice(0, INTAKE_LIMITS.maxBranchesPerSite);
 
-    const counts = { branches: found.length, autoMatched: 0, needsReview: 0, newProposed: 0, keptDecisions: 0 };
+    const counts = { branches: found.length, autoMatched: 0, needsReview: 0, newProposed: 0, keptDecisions: 0, hoursUpdated: 0 };
     const now = new Date();
     for (const [index, business] of found.entries()) {
       await ctx.progress(index, found.length, `Matching ${business.branchPath}`);
@@ -611,6 +612,7 @@ export class PipelineService {
         town: business.town,
         website: business.website,
         orderUrl: business.orderUrl,
+        openingHours: business.openingHours,
         sourceUrl: business.sourceUrl,
         evidence: business.evidence,
       };
@@ -621,6 +623,7 @@ export class PipelineService {
           { _id: site._id, 'businesses.branchPath': business.branchPath },
           { $set: { 'businesses.$.extracted': snapshot, 'businesses.$.lastSeenAt': now } },
         );
+        if (existing.matchStatus === BranchMatchStatus.CONFIRMED && (await this.updateHours(existing.businessRef, business))) counts.hoursUpdated++;
         counts.keptDecisions++;
         continue;
       }
@@ -656,8 +659,14 @@ export class PipelineService {
           { $set: { 'importSource.lastCheckedAt': now } },
         );
       }
+      if (decision.status === BranchMatchStatus.AUTO_MATCHED && (await this.updateHours(decision.businessId, business))) counts.hoursUpdated++;
     }
     return { output: { branches: found.map((b) => b.branchPath) }, resultCounts: counts, next: ImportJobType.DEDUPLICATE_OFFERS };
+  }
+
+  // Facts, not promotions: opening hours reach a matched listing without a review, but never replace ones a person set.
+  private async updateHours(businessId: Types.ObjectId | undefined, found: ExtractedBusiness): Promise<boolean> {
+    return !!businessId && !!found.openingHours && storeCollectedHours(this.businesses, businessId, 'website', found.openingHours);
   }
 
   // ---------- deduplicate_offers ----------

@@ -8,6 +8,7 @@ import {
   MarkerCategory,
   RobotsStatus,
 } from '../common/scraper.enums';
+import type { WeekHours } from '../opening-hours/opening-hours';
 import type { FieldEvidence } from '../scraper/extraction/adapter.types';
 import { RobotsOverride, RobotsOverrideSchema } from './robots-override.schema';
 
@@ -24,6 +25,7 @@ export class ExtractedBusinessSnapshot {
   @Prop() town?: string;
   @Prop() website?: string;
   @Prop() orderUrl?: string;
+  @Prop({ type: Object }) openingHours?: WeekHours;
   @Prop() sourceUrl?: string;
 
   @Prop({ type: Object, default: {} })

@@ -5,6 +5,7 @@ import type { ExtractedBusiness, FieldEvidence, LoadedPage, OfferExtraction } fr
 import { contentFingerprint } from './content-fingerprint';
 import { evidenceFor } from './evidence';
 import { isIsoDate, londonDate } from './london-time';
+import { hoursFromSchema } from './opening-hours';
 import { BlockContext, parseOfferBlock } from './offer-text-parser';
 import { collapse, parseMoney } from './text';
 
@@ -112,6 +113,11 @@ function businessFromNode(node: JsonLdNode, page: LoadedPage, branchPath: string
       business.town = address.town;
       cite('town', ['address']);
     }
+  }
+  const hours = hoursFromSchema(data);
+  if (hours) {
+    business.openingHours = hours;
+    cite('openingHours', data.openingHoursSpecification ? ['openingHoursSpecification'] : ['openingHours']);
   }
   if (typeof data.url === 'string') {
     business.website = data.url;
