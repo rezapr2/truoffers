@@ -18,6 +18,7 @@ import { QrModule } from './qr/qr.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { AdminModule } from './admin/admin.module';
+import { HygieneModule } from './hygiene/hygiene.module';
 import { HealthModule } from './health/health.module';
 import { JobsModule } from './jobs/jobs.module';
 import { ImpersonationGuard, JwtAuthGuard, PermissionsGuard, RolesGuard } from './common/guards';
@@ -68,6 +69,7 @@ import { ScraperModule } from './scraper/scraper.module';
     ReviewsModule,
     AnalyticsModule,
     AdminModule,
+    HygieneModule,
     HealthModule,
     JobsModule,
     ScraperModule,

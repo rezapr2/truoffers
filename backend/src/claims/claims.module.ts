@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { BusinessesModule } from '../businesses/businesses.module';
+import { HygieneModule } from '../hygiene/hygiene.module';
 import { OffersModule } from '../offers/offers.module';
 import { systemResolver } from '../scraper/safety/pinned-lookup';
 import { networkPolicyFromEnv } from '../scraper/safety/fixture-hosts';
@@ -12,11 +13,11 @@ import { AdminClaimsController, ClaimsController } from './claims.controller';
 import { ClaimsAdminService } from './claims-admin.service';
 import { ClaimsJobs } from './claims.jobs';
 import { ClaimsService } from './claims.service';
-import { FhrsService } from './fhrs.service';
 
 @Module({
   imports: [
     BusinessesModule,
+    HygieneModule,
     OffersModule,
     MongooseModule.forFeature([
       { name: Claim.name, schema: ClaimSchema },
@@ -29,7 +30,6 @@ import { FhrsService } from './fhrs.service';
     ClaimsService,
     ClaimsAdminService,
     ClaimsJobs,
-    FhrsService,
     // The website check reads one page of the business's site with the import robot's SSRF-safe fetcher.
     SafeFetchService,
     { provide: NETWORK_POLICY, useFactory: () => networkPolicyFromEnv() },

@@ -9,6 +9,7 @@ import type { Business, Offer } from '@/lib/types';
 import VerifiedBadge, { FoodbellTag } from '@/components/VerifiedBadge';
 import { assetUrl } from '@/lib/api';
 import { responsiveImage } from '@/lib/images';
+import HygieneRating from '@/components/HygieneRating';
 import FollowButton from '@/components/FollowButton';
 import OfferCard from '@/components/OfferCard';
 import BusinessLogo from '@/components/BusinessLogo';
@@ -114,7 +115,7 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
                 <span className="text-muted font-semibold"> ({business.reviews.count})</span>
               </span>
             )}
-            <VerifiedBadge level={business.verificationLevel} hygiene={business.fhrsRating} />
+            <VerifiedBadge level={business.verificationLevel} />
             <FoodbellTag show={business.isFoodbellClient} />
             {business.followerCount > 0 && <span className="text-muted">{business.followerCount} follower{business.followerCount === 1 ? '' : 's'}</span>}
           </div>
@@ -134,6 +135,8 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
               ))}
             </div>
           )}
+
+          <HygieneRating business={business} className="mt-5" />
 
           <div className="flex gap-3 mt-6 flex-wrap">
             <FollowButton businessId={business._id} businessName={business.name} size="lg" className="w-full sm:w-auto" onFollowed={() => setAlertsOpen(true)} />

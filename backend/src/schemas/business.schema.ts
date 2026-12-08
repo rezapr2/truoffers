@@ -107,6 +107,10 @@ export class FoodbellConnection {
   @Prop({ type: Object }) lastSyncSummary?: Record<string, unknown>;
 }
 
+// England and Northern Ireland, Wales (bilingual badge), Scotland (Pass or Improvement Required)
+export const HYGIENE_SCHEMES = ['fhrs', 'fhrs_wales', 'fhis'] as const;
+export type HygieneScheme = (typeof HYGIENE_SCHEMES)[number];
+
 @Schema({ timestamps: true })
 export class Business {
   @Prop({ required: true, trim: true })
@@ -265,12 +269,26 @@ export class Business {
   @Prop({ type: ImportSource })
   importSource?: ImportSource;
 
-  // ---- Food Hygiene Rating Scheme, matched during verification ----
+  // ---- Food hygiene rating, kept in step with the Food Standards Agency's register (src/hygiene) ----
+
+  // The agency's establishment id: matched by name and postcode, or picked by the owner during verification
   @Prop()
   fhrsId?: string;
 
+  // "0" to "5"; Pass or ImprovementRequired in Scotland; AwaitingInspection, AwaitingPublication or Exempt
   @Prop()
   fhrsRating?: string;
+
+  @Prop({ type: Date })
+  fhrsRatingDate?: Date;
+
+  // Which official badge to show; absent until the register has been read
+  @Prop({ type: String, enum: HYGIENE_SCHEMES })
+  fhrsScheme?: HygieneScheme;
+
+  // Absent: waiting for a check
+  @Prop({ type: Date, index: true })
+  fhrsCheckedAt?: Date;
 
   // ---- Admin ----
 
@@ -294,6 +312,10 @@ export class Business {
 }
 
 export const BusinessSchema = SchemaFactory.createForClass(Business);
+// A different name, postcode or register entry may mean a different rating: check again
+BusinessSchema.pre('save', function () {
+  if (!this.isNew && ['name', 'postcode', 'fhrsId'].some((field) => this.isModified(field))) this.set('fhrsCheckedAt', undefined);
+});
 BusinessSchema.index({ location: '2dsphere' });
 BusinessSchema.index({ name: 'text', description: 'text' });
 BusinessSchema.index({ 'members.userId': 1 });

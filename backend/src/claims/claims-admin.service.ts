@@ -268,7 +268,8 @@ export class ClaimsAdminService {
       trustScore: Math.min(100, (business.trustScore ?? 0) + (claim.kind === ClaimKind.REVERIFICATION ? 0 : 20)),
     });
     if (business.status === BusinessStatus.PENDING) business.status = BusinessStatus.ACTIVE;
-    if (claim.fhrsMatch && claim.fhrs?.fhrsId) business.set({ fhrsId: claim.fhrs.fhrsId, fhrsRating: claim.fhrs.rating });
+    // The rating itself is read from the register within minutes (HygieneService)
+    if (claim.fhrsMatch && claim.fhrs?.fhrsId && claim.fhrs.fhrsId !== business.fhrsId) business.fhrsId = claim.fhrs.fhrsId;
     business.markModified('members');
     await business.save();
 

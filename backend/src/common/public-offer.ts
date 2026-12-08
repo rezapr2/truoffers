@@ -58,6 +58,7 @@ export const BUSINESS_INTERNAL_FIELDS = [
   'reverificationDueAt',
   'reverificationNotifiedAt',
   'source',
+  'fhrsCheckedAt',
   // The Foodbell connection (store id, sync state); the public "Foodbell partner" tag is isFoodbellClient
   'foodbell',
 ] as const;

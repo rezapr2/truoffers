@@ -1,17 +1,15 @@
 type Level = number | undefined | null;
 
 /**
- * Spec "Badge rules": every takeaway shows exactly one status, "✓ TruOffers verified" or "Not verified". Level 3
- * adds the hygiene rating. Badges belong to the takeaway, never to an offer.
+ * Spec "Badge rules": every takeaway shows exactly one status, "✓ TruOffers verified" or "Not verified".
+ * Badges belong to the takeaway, never to an offer.
  */
 export default function VerifiedBadge({
   level,
-  hygiene,
   className = '',
   quiet = false,
 }: {
   level: Level;
-  hygiene?: string;
   className?: string;
   /** Leave "Not verified" out (dense lists) */
   quiet?: boolean;
@@ -20,7 +18,6 @@ export default function VerifiedBadge({
     return (
       <span className={`inline-flex items-center gap-1 text-verified font-bold whitespace-nowrap ${className}`} title="Ownership checked by the TruOffers team">
         <span aria-hidden="true">✓</span> TruOffers verified
-        {(level ?? 0) >= 3 && hygiene ? <span className="font-semibold"> · Hygiene {hygiene}</span> : null}
       </span>
     );
   }

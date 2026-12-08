@@ -85,7 +85,11 @@ export interface Business {
   activeOfferCount: number;
   featured: boolean;
   frozen?: boolean;
+  // Food hygiene rating from the Food Standards Agency's register; the scheme picks the official badge
+  fhrsId?: string;
   fhrsRating?: string;
+  fhrsRatingDate?: string;
+  fhrsScheme?: 'fhrs' | 'fhrs_wales' | 'fhis';
   distanceMiles?: number | null;
   location?: { type: string; coordinates: [number, number] }; // [lng, lat]
   myRole?: MemberRole;

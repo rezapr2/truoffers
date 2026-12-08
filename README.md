@@ -195,6 +195,12 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
 - **Google review sync** — with `GOOGLE_PLACES_API_KEY` set, a nightly cron (and a manual
   `POST /api/businesses/{id}/sync-reviews`) resolves each business's Google Place ID and refreshes
   its rating/review count. Disabled cleanly without the key.
+- **Food hygiene ratings** — each takeaway is matched to the Food Standards Agency's register by name
+  and postcode (no key needed) and its profile shows the official badge and the inspection date,
+  including Wales's bilingual badge and Scotland's Pass / Improvement Required. New and edited listings
+  are matched within minutes and every listing is refreshed nightly (`src/hygiene`). "Not yet rated"
+  shows while an inspection is awaited; nothing shows when there is no sure match. The badge files in
+  `frontend/public/hygiene` are the agency's own and must not be altered.
 - **Map view** — List/Map toggle on `/offers` renders nearby takeaways on an OpenStreetMap
   (Leaflet) map — sponsored businesses get highlighted markers. No map API key needed.
 - **Franchise dashboards** — owners with multiple locations get an **All locations** tab:

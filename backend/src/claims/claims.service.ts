@@ -37,7 +37,7 @@ import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Claim, ClaimDocument, ClaimFile, ClaimFileDocument } from '../schemas/claim.schema';
 import { MerchantClaimInvitation, MerchantClaimInvitationDocument } from '../schemas/merchant-claim-invitation.schema';
 import { User, UserDocument } from '../schemas/user.schema';
-import { FhrsService, namesMatch, postcodesMatch } from './fhrs.service';
+import { FhrsService, namesMatch, postcodesMatch } from '../hygiene/fhrs.service';
 
 const CODE_MINUTES = 10;
 const MAX_CODE_ATTEMPTS = 3;

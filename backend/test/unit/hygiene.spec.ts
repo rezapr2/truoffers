@@ -1,0 +1,117 @@
+import { FhrsEstablishment, FhrsService } from '../../src/hygiene/fhrs.service';
+import { pickEstablishment, sameName, similarName, stillMatches } from '../../src/hygiene/hygiene-match';
+import { HygieneService, hygieneScheme, inspectionDate } from '../../src/hygiene/hygiene.service';
+
+const entry = (over: Partial<FhrsEstablishment>): FhrsEstablishment => ({
+  fhrsId: '1',
+  name: 'Golden Dragon',
+  address: '31 Matilda Street, Sheffield',
+  postcode: 'S1 4PP',
+  rating: '5',
+  ratingDate: '2025-03-04T00:00:00',
+  ratingKey: 'fhrs_5_en-gb',
+  ...over,
+});
+
+describe('matching a takeaway to the hygiene register', () => {
+  const takeaway = { name: 'Golden Dragon', postcode: 's14pp', address: '31 Matilda Street' };
+
+  it.each([
+    ['Golden Dragon', 'THE GOLDEN DRAGON LTD'],
+    ['Golden Dragon', 'ABC Foods Ltd T/A Golden Dragon'],
+    ['Golden Dragon', 'Golden Dragon (Unit 4)'],
+    ['Pizza Hut', 'Pizzahut'],
+  ])('%s is the same name as %s', (a, b) => expect(sameName(a, b)).toBe(true));
+
+  it.each([
+    ['Dominos', "Domino's Pizza", true],
+    ['Golden Dragon', 'Golden Dragon Chinese', true],
+    ['Dallas Pizza', 'Dallas Chicken & Pizza', true],
+    ['Pizza Palace', 'Kebab Palace', false],
+    ['Pizza Kebab', 'Pizza Kebab House Grill', false],
+    ['Dragon', 'Golden Dragon', false],
+  ])('%s and %s similar: %s', (a, b, expected) => expect(similarName(a, b)).toBe(expected));
+
+  it('needs the same postcode', () => {
+    expect(pickEstablishment(takeaway, [entry({})])?.fhrsId).toBe('1');
+    expect(pickEstablishment(takeaway, [entry({ postcode: 'S1 4PQ' })])).toBeNull();
+    expect(pickEstablishment(takeaway, [entry({ postcode: undefined })])).toBeNull();
+  });
+
+  it('prefers the exact name, and tells two alike apart by street number or not at all', () => {
+    const similar = entry({ fhrsId: '2', name: 'Golden Dragon Chinese' });
+    expect(pickEstablishment(takeaway, [similar, entry({})])?.fhrsId).toBe('1');
+    const other = entry({ fhrsId: '3', address: '99 Matilda Street' });
+    expect(pickEstablishment(takeaway, [other, entry({})])?.fhrsId).toBe('1');
+    expect(pickEstablishment({ ...takeaway, address: undefined }, [other, entry({})])).toBeNull();
+    expect(pickEstablishment(takeaway, [{ ...similar, address: '99 Matilda Street' }])).toBeNull();
+  });
+
+  it('drops a stored entry once the name or postcode is different', () => {
+    expect(stillMatches(takeaway, entry({}))).toBe(true);
+    expect(stillMatches({ ...takeaway, name: 'Bella Napoli' }, entry({}))).toBe(false);
+    expect(stillMatches({ ...takeaway, postcode: 'S1 1AA' }, entry({}))).toBe(false);
+  });
+
+  it('reads the scheme and the date', () => {
+    expect([hygieneScheme('fhrs_5_en-gb'), hygieneScheme('fhrs_5_cy-gb'), hygieneScheme('fhis_pass_en-gb')]).toEqual(['fhrs', 'fhrs_wales', 'fhis']);
+    expect(inspectionDate('2025-07-01T00:00:00')?.toISOString()).toBe('2025-07-01T00:00:00.000Z');
+    expect(inspectionDate('1901-01-01T00:00:00')).toBeUndefined();
+    expect(inspectionDate(undefined)).toBeUndefined();
+  });
+});
+
+describe('storing the rating', () => {
+  const business = { _id: 'b1', name: 'Golden Dragon', postcode: 'S1 4PP', address: '31 Matilda Street' };
+  const setup = (batch: unknown[] = []) => {
+    const updateOne = jest.fn();
+    const query = { select: () => query, sort: () => query, limit: () => query, lean: () => Promise.resolve(batch) };
+    const fhrs = new FhrsService();
+    const atPostcode = jest.spyOn(fhrs, 'atPostcode').mockResolvedValue([]);
+    const byId = jest.spyOn(fhrs, 'byId').mockResolvedValue(null);
+    return { service: new HygieneService({ updateOne, find: () => query } as never, fhrs), updateOne, atPostcode, byId };
+  };
+
+  it('stores the register id, rating and date of a match', async () => {
+    const { service, updateOne, atPostcode } = setup();
+    atPostcode.mockResolvedValue([entry({ fhrsId: '77' })]);
+    expect(await service.check(business as never)).toBe(true);
+    const [filter, update, options] = updateOne.mock.calls[0];
+    expect(filter).toEqual({ _id: 'b1', name: 'Golden Dragon', postcode: 'S1 4PP', fhrsId: null });
+    expect(update.$set).toMatchObject({ fhrsId: '77', fhrsRating: '5', fhrsScheme: 'fhrs', fhrsRatingDate: new Date('2025-03-04T00:00:00Z') });
+    expect(options).toEqual({ timestamps: false });
+  });
+
+  it('refreshes by id, and takes the old date off while a new inspection is awaited', async () => {
+    const { service, updateOne, atPostcode, byId } = setup();
+    byId.mockResolvedValue(entry({ fhrsId: '77', rating: 'Awaiting Inspection', ratingDate: '1901-01-01T00:00:00', ratingKey: 'fhis_awaiting_inspection_en-gb' }));
+    await service.check({ ...business, fhrsId: '77' } as never);
+    expect(atPostcode).not.toHaveBeenCalled();
+    expect(updateOne.mock.calls[0][1].$set).toMatchObject({ fhrsRating: 'AwaitingInspection', fhrsScheme: 'fhis' });
+    expect(updateOne.mock.calls[0][1].$unset).toEqual({ fhrsRatingDate: 1 });
+  });
+
+  it('clears everything when the takeaway left the register', async () => {
+    const { service, updateOne } = setup();
+    expect(await service.check({ ...business, fhrsId: '77' } as never)).toBe(false);
+    expect(Object.keys(updateOne.mock.calls[0][1].$unset).sort()).toEqual(['fhrsId', 'fhrsRating', 'fhrsRatingDate', 'fhrsScheme']);
+    expect(Object.keys(updateOne.mock.calls[0][1].$set)).toEqual(['fhrsCheckedAt']);
+  });
+
+  it('keeps the last rating, and stops, when the register is down', async () => {
+    const { service, updateOne, atPostcode } = setup(Array(10).fill(business));
+    atPostcode.mockRejectedValue(new Error('down'));
+    expect(await service.run({}, 10)).toEqual({ checked: 0, matched: 0 });
+    expect(atPostcode).toHaveBeenCalledTimes(3);
+    expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  it('a missing entry is not an outage', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch');
+    fetch.mockResolvedValueOnce(new Response('{"Message":"No establishment found"}', { status: 404 }));
+    expect(await new FhrsService().byId('999999999')).toBeNull();
+    fetch.mockResolvedValueOnce(new Response('', { status: 500 }));
+    await expect(new FhrsService().byId('999999999')).rejects.toThrow('not answering');
+    fetch.mockRestore();
+  });
+});

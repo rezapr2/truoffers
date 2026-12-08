@@ -8,6 +8,8 @@ export interface FhrsEstablishment {
   postcode?: string;
   rating?: string;
   ratingDate?: string;
+  // e.g. "fhrs_5_en-gb"; says which nation's scheme the rating belongs to
+  ratingKey?: string;
   authority?: string;
 }
 
@@ -21,6 +23,7 @@ interface ApiEstablishment {
   PostCode?: string;
   RatingValue?: string;
   RatingDate?: string;
+  RatingKey?: string;
   LocalAuthorityName?: string;
 }
 
@@ -34,24 +37,28 @@ function toEstablishment(e: ApiEstablishment): FhrsEstablishment {
     postcode: e.PostCode,
     rating: e.RatingValue,
     ratingDate: e.RatingDate,
+    ratingKey: e.RatingKey,
     authority: e.LocalAuthorityName,
   };
 }
 
 /**
  * The Food Standards Agency's public ratings API (no key needed). Spec evidence 4: the owner picks their
- * Food Hygiene Rating listing, and its name and postcode must match the takeaway's.
+ * Food Hygiene Rating listing, and its name and postcode must match the takeaway's. HygieneService uses it for
+ * the rating on the takeaway's profile.
  */
 @Injectable()
 export class FhrsService {
   private readonly logger = new Logger(FhrsService.name);
 
-  private async get<T>(path: string): Promise<T> {
+  /** Null when the register has no such entry. */
+  private async get<T>(path: string): Promise<T | null> {
     try {
       const res = await fetch(`${API}${path}`, {
         headers: { 'x-api-version': '2', accept: 'application/json' },
         signal: AbortSignal.timeout(10_000),
       });
+      if (res.status === 404) return null;
       if (!res.ok) throw new Error(`FHRS responded ${res.status}`);
       return (await res.json()) as T;
     } catch (err) {
@@ -64,7 +71,14 @@ export class FhrsService {
     const params = new URLSearchParams({ name, pageSize: '15', pageNumber: '1' });
     if (postcode) params.set('address', postcode);
     const data = await this.get<{ establishments?: ApiEstablishment[] }>(`/Establishments?${params.toString()}`);
-    return (data.establishments ?? []).map(toEstablishment);
+    return (data?.establishments ?? []).map(toEstablishment);
+  }
+
+  /** Every food business at a postcode, written with its space ("LS1 4AP"): the register finds nothing without it. */
+  async atPostcode(postcode: string): Promise<FhrsEstablishment[]> {
+    const params = new URLSearchParams({ address: postcode, pageSize: '200', pageNumber: '1' });
+    const data = await this.get<{ establishments?: ApiEstablishment[] }>(`/Establishments?${params.toString()}`);
+    return (data?.establishments ?? []).map(toEstablishment);
   }
 
   async byId(fhrsId: string): Promise<FhrsEstablishment | null> {
