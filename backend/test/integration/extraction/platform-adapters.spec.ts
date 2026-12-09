@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import path from 'node:path';
 import type { LoadedPage, WebsiteContext } from '../../../src/scraper/extraction/adapter.types';
+import { FeedMeAdapter } from '../../../src/scraper/extraction/adapters/feedme.adapter';
 import { FoodhubAdapter } from '../../../src/scraper/extraction/adapters/foodhub.adapter';
 import { Grub24Adapter } from '../../../src/scraper/extraction/adapters/grub24.adapter';
 import { JsonLdAdapter } from '../../../src/scraper/extraction/adapters/jsonld.adapter';
@@ -13,9 +14,15 @@ import { FOODHUB_DISCOUNT, foodhubMenuResponse, foodhubStoreResponse } from '../
 const SITES = path.join(__dirname, '..', '..', 'fixtures', 'sites');
 const checkedAt = new Date('2026-09-18T12:00:00Z');
 
-function pageOf(host: string): LoadedPage {
-  const html = readFileSync(path.join(SITES, host, 'index.html'), 'utf8');
-  const url = `https://${host}/`;
+function pageOf(host: string, pathname = '/'): LoadedPage {
+  const file = pathname === '/' ? 'index.html' : `${pathname.slice(1)}.html`;
+  const html = readFileSync(path.join(SITES, host, file), 'utf8');
+  const url = `https://${host}${pathname}`;
+  const $ = cheerio.load(html);
+  return { url, finalUrl: url, status: 200, title: $('title').text(), html, $, nofollow: false, fetchedAt: checkedAt };
+}
+
+function pageFrom(html: string, url = 'https://elsewhere.test/'): LoadedPage {
   const $ = cheerio.load(html);
   return { url, finalUrl: url, status: 200, title: $('title').text(), html, $, nofollow: false, fetchedAt: checkedAt };
 }
@@ -183,6 +190,111 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
       expect(special.evidence.title.method).toBe('provider:provider-grub24@1.0.0:title');
       expect(special.evidence.title.text).toContain('"item_name":"Buy One 16inch Pizza Get One 8inch For Free"');
       for (const offer of offers) expect(validateExtractedOffer(offer.offer, checkedAt).valid).toBe(true);
+    });
+  });
+
+  describe('FeedMeOnline', () => {
+    const MENU = '/takeaways/Birmingham/B19/bay-leaf-pizza/menu';
+    const home = pageOf('fm-bayleaf.test');
+    const menu = pageOf('fm-bayleaf.test', MENU);
+    const adapter = new FeedMeAdapter();
+    const titles = (page: LoadedPage) => adapter.extractFromPage(page, ['menu'], { checkedAt }).offers.map((o) => o.offer.title);
+
+    it('recognises a FeedMeOnline homepage and menu page, by the platform’s assets and its own markup together', async () => {
+      expect((await adapter.canHandle(contextFor(home))).canHandle).toBe(true);
+      expect(adapter.priority).toBe(new OrderNestAdapter().priority);
+      // The homepage's logo is in the platform's S3 bucket, read path-style.
+      expect(FeedMeAdapter.recognises(home)).toEqual(['assets from images.feedmeonline.co.uk', 'FeedMeOnline offers or menu markup']);
+      expect(FeedMeAdapter.recognises(menu)).toHaveLength(2);
+      for (const host of ['fh-sultan.test', 'g24-caspian.test', 'pizza-palace.test']) {
+        expect((await adapter.canHandle(contextFor(pageOf(host)))).canHandle).toBe(false);
+      }
+      // An independent takeaway that links to FeedMeOnline, or shows one of its images, is not a FeedMeOnline site.
+      const linksOnly = pageFrom('<html><body><a href="https://www.feedmeonline.co.uk/takeaways/Birmingham/B19/bay-leaf-pizza/menu">Order on FeedMeOnline</a></body></html>');
+      const imageOnly = pageFrom('<html><body><img src="https://images.feedmeonline.co.uk/logos/1.png"><p>Spend over £20, get 10% off</p></body></html>');
+      expect(FeedMeAdapter.recognises(linksOnly)).toEqual([]);
+      expect(FeedMeAdapter.recognises(imageOnly)).toEqual([]);
+      // A homepage whose only FeedMeOnline markup is the link to its own menu page still is.
+      const homeWithoutRibbon = pageFrom(
+        '<html><body><img src="https://s3.eu-west-1.amazonaws.com/images.feedmeonline.co.uk/logos/1.png"><a href="/takeaways/Leeds/LS1/x/menu">Menu</a></body></html>',
+      );
+      expect(FeedMeAdapter.recognises(homeWithoutRibbon)).toEqual(['assets from images.feedmeonline.co.uk', 'links to its FeedMeOnline menu page']);
+    });
+
+    it('reads the offers ribbon with its minimum spend and order types, and nothing from the rest of the page', () => {
+      const { offers } = adapter.extractFromPage(home, ['home'], { checkedAt });
+      // The testimonials' "free drink" and "half price" are not offers.
+      expect(offers.map((o) => o.offer.title)).toEqual(['Spend over £30, get 25% off', '15% off delivery orders']);
+      const [spend, delivery] = offers.map((o) => o.offer);
+      expect(spend).toMatchObject({ offerType: 'percentage_discount', discountPercentage: 25, minimumOrder: 30, collectionEligible: true, deliveryEligible: true, adapterId: 'provider-feedme' });
+      expect(spend.terms).toContain('excludes Collection Offers');
+      // The minimum spend can be stated only beside the title.
+      expect(delivery).toMatchObject({ discountPercentage: 15, minimumOrder: 20, collectionEligible: false, deliveryEligible: true });
+      expect(spend.evidence.collectionEligible).toMatchObject({ method: 'provider:provider-feedme@1.0.0:collectionEligible', text: expect.stringContaining('COLLECTION + DELIVERY') });
+      for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
+    });
+
+    it('reads the takeaway’s details from the homepage, with its opening hours past midnight', () => {
+      const [business] = adapter.extractFromPage(home, ['home'], { checkedAt }).businesses;
+      expect(business).toMatchObject({
+        name: 'Bay Leaf Pizza',
+        address: '12 Fixture Road, Birmingham',
+        postcode: 'B19 9ZZ',
+        town: 'Birmingham',
+        telephone: '+441214960123',
+        openingHours: { monday: '12:00–01:00', friday: '12:00–03:00', sunday: 'Closed' },
+      });
+      // The opening hours, not the delivery hours beside them.
+      expect(business.openingHours?.tuesday).toBe('12:00–01:00');
+      expect(business.evidence.name.method).toBe('provider:provider-feedme@1.0.0:name');
+    });
+
+    it('reads the menu page’s shop header, ribbon and the deals in its offer categories', () => {
+      const { offers, businesses } = adapter.extractFromPage(menu, ['menu'], { checkedAt });
+      // The badge beside the name isn't part of the address.
+      expect(businesses[0]).toMatchObject({ name: 'Bay Leaf Pizza', address: '12 Fixture Road, Birmingham', postcode: 'B19 9ZZ' });
+      const byTitle = Object.fromEntries(offers.map((o) => [o.offer.title, o.offer]));
+      // The badge sums up the ribbon; ordinary dishes, unavailable items and a deal with only a "from" price are not offers.
+      expect(Object.keys(byTitle)).toEqual([
+        'Spend over £30, get 25% off',
+        '15% off delivery orders',
+        'Buy 1 Get 1 Free: Buy any extra large pizza get a regular pizza free',
+        'Small Double Pizza Offer: Buy any 2 small pizzas',
+        'Meal Deal For 2: Any 2 regular pizzas, 2 fries and 2 cans of drink',
+        '2x Large Pizzas',
+        '7" Pizza',
+        'Late Night Kebab Deal: Large donner kebab, chips and a can of drink',
+      ]);
+      expect(byTitle['Buy 1 Get 1 Free: Buy any extra large pizza get a regular pizza free'].offerType).toBe('buy_one_get_one_free');
+      expect(byTitle['Small Double Pizza Offer: Buy any 2 small pizzas']).toMatchObject({ offerType: 'multi_buy', promotionalPrice: 8.99 });
+      expect(byTitle['Meal Deal For 2: Any 2 regular pizzas, 2 fries and 2 cans of drink']).toMatchObject({ offerType: 'meal_deal', promotionalPrice: 15.99 });
+      // A collection-only category, and an item tagged for delivery only.
+      expect(byTitle['2x Large Pizzas']).toMatchObject({ offerType: 'multi_buy', promotionalPrice: 16.99, collectionEligible: true, deliveryEligible: false });
+      expect(byTitle['7" Pizza']).toMatchObject({ promotionalPrice: 3.49, collectionEligible: true, deliveryEligible: false });
+      expect(byTitle['Late Night Kebab Deal: Large donner kebab, chips and a can of drink']).toMatchObject({ collectionEligible: false, deliveryEligible: true });
+      const deal = byTitle['Meal Deal For 2: Any 2 regular pizzas, 2 fries and 2 cans of drink'];
+      expect(deal.evidence.promotionalPrice).toMatchObject({ method: 'provider:provider-feedme@1.0.0:promotionalPrice', text: 'Meal Deals · Meal Deal For 2 · Any 2 regular pizzas, 2 fries and 2 cans of drink · £15.99' });
+      for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
+    });
+
+    it('reads the discount badge when there is no ribbon, and leaves its conditions to the reviewer', () => {
+      const html = menu.$.html();
+      const $ = cheerio.load(html);
+      $('.offers-ribbon').remove();
+      const bare: LoadedPage = { ...menu, html: $.html(), $ };
+      const { offers } = adapter.extractFromPage(bare, ['menu'], { checkedAt });
+      expect(offers[0].offer).toMatchObject({ title: 'Save Up to 25%', offerType: 'percentage_discount', discountPercentage: 25 });
+      expect(offers[0].flags).toEqual(expect.arrayContaining(['conditions_unconfirmed', 'variable_discount']));
+      expect(titles(bare)).not.toContain('Spend over £30, get 25% off');
+    });
+
+    it('leaves the platform’s directory, which every FeedMeOnline site serves, out of the sitemap’s pages', () => {
+      for (const pathname of ['/takeaways/Leeds//other-place/menu', '/takeaways/Birmingham/B19/bay-leaf-pizza/menu', '/search/B19', '/search/']) {
+        expect(adapter.acceptsSitemapPage(new URL(`https://fm-bayleaf.test${pathname}`))).toBe(false);
+      }
+      expect(adapter.acceptsSitemapPage(new URL('https://fm-bayleaf.test/pages/special-offers'))).toBe(true);
+      // Other adapters take every page a sitemap lists.
+      expect(new Grub24Adapter().acceptsSitemapPage(new URL('https://g24-caspian.test/takeaways/x'))).toBe(true);
     });
   });
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- A FeedMeOnline site's sitemap lists the platform's whole directory under the site's own domain. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>{{origin}}/</loc></url>
+  <url><loc>{{origin}}/search/B19</loc></url>
+  <url><loc>{{origin}}/search/LS1</loc></url>
+  <url><loc>{{origin}}/takeaways/Leeds//other-place/menu</loc></url>
+  <url><loc>{{origin}}/takeaways/Birmingham//bay-leaf-pizza/menu</loc></url>
+</urlset>

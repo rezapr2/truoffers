@@ -101,6 +101,12 @@ export abstract class BuiltinAdapter implements TakeawayWebsiteAdapter {
   abstract canHandle(ctx: WebsiteContext): Promise<AdapterMatchResult>;
   abstract extractFromPage(page: LoadedPage, roles: PageRole[], ctx: Pick<WebsiteContext, 'checkedAt'>): PageExtraction;
 
+  // Whether a page the site's sitemap lists, and its homepage doesn't link to, is the takeaway's own. A platform that
+  // serves its whole directory on every client's domain says no to the other takeaways' pages.
+  acceptsSitemapPage(_url: URL): boolean {
+    return true;
+  }
+
   // Homepage links, plus branch pages linked from a locations page one level down.
   async discover(ctx: WebsiteContext): Promise<Discovery> {
     const homepage = await ctx.loadPage(ctx.site.homepageUrl);

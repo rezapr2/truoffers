@@ -97,13 +97,24 @@ export function jsonSnippet(record: Record<string, unknown>, keys: string[]): st
   return JSON.stringify(Object.fromEntries(keys.filter((k) => record[k] !== undefined && record[k] !== null).map((k) => [k, record[k]])));
 }
 
-// Every host a page references: asset tags, and absolute URLs inside structured data and inline scripts.
+// A path-style S3 URL names its bucket in the path: s3.eu-west-1.amazonaws.com/images.feedmeonline.co.uk/logo.png.
+const S3_PATH_STYLE_HOST = /^s3(?:[.-][a-z0-9-]+)*\.amazonaws\.com$/;
+const DOMAIN_LIKE_BUCKET = /^\/((?:[a-z0-9-]+\.)+[a-z]{2,})\//;
+
+/**
+ * Every host a page references: asset tags, and absolute URLs inside structured data and inline scripts. A bucket
+ * named after a domain and read path-style counts as that domain, since platforms serve their assets that way too.
+ */
 export function referencedHosts($: CheerioAPI, limit = 500): string[] {
   const hosts = new Set<string>();
   const add = (raw: string | undefined) => {
     if (!raw || hosts.size >= limit || !/^(https?:)?\/\//i.test(raw)) return;
     try {
-      hosts.add(new URL(raw, 'https://placeholder.invalid').hostname.toLowerCase());
+      const url = new URL(raw, 'https://placeholder.invalid');
+      const host = url.hostname.toLowerCase();
+      hosts.add(host);
+      const bucket = S3_PATH_STYLE_HOST.test(host) ? DOMAIN_LIKE_BUCKET.exec(url.pathname.toLowerCase())?.[1] : undefined;
+      if (bucket && hosts.size < limit) hosts.add(bucket);
     } catch {
       // ignore malformed URLs
     }

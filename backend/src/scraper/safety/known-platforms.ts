@@ -9,9 +9,14 @@
 export interface KnownPlatform {
   name: string;
   assetHosts: string[];
+  // Footer wording the recorded policy matches from then on; the platform's name unless given.
+  footerPatterns?: string[];
 }
 
 export const KNOWN_ORDERING_PLATFORMS: KnownPlatform[] = [
   { name: 'Foodhub', assetHosts: ['foodhub.com', 'foodhub.co.uk'] },
   { name: 'Grub24', assetHosts: ['grub24.co.uk'] },
+  // Its sites load their logo and photos from the images.feedmeonline.co.uk bucket, path-style on S3. Their homepage
+  // footers never name the platform, so its name would only match takeaways' own websites that link to it.
+  { name: 'FeedMeOnline', assetHosts: ['feedmeonline.co.uk'], footerPatterns: [] },
 ];

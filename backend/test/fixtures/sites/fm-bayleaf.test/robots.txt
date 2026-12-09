@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+
+# FeedMeOnline sites name the platform's directory sitemap; this one names the copy every site also serves itself.
+User-agent: *
+Sitemap: {{origin}}/seo/sitemap.xml

@@ -116,7 +116,7 @@ export default function SettingsPage() {
             <span>
               <span className="font-extrabold">Review ordering platforms before crawling</span>
               <span className="block text-[13px] font-semibold text-muted">
-                Off: websites on an ordering platform such as Foodhub or Grub24 are crawled unless you block the platform on the
+                Off: websites on an ordering platform such as Foodhub, Grub24 or FeedMeOnline are crawled unless you block the platform on the
                 Policies page. On: they wait until you allow the platform and record an agreement or a review of its terms.
                 Turning this off releases the websites waiting for a platform that isn’t blocked.
               </span>

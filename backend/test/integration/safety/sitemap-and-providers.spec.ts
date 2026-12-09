@@ -139,6 +139,17 @@ describe('provider detection', () => {
     const grub24 = await detector.detectFromPage(fixture('g24-caspian.test'));
     expect(grub24).toMatchObject({ name: 'Grub24', status: ProviderPolicyStatus.UNKNOWN });
 
+    // FeedMeOnline's homepages load their images from its bucket path-style: s3.<region>.amazonaws.com/images.feedmeonline.co.uk/…
+    const feedme = await detector.detectFromPage(fixture('fm-bayleaf.test'));
+    expect(feedme).toMatchObject({ name: 'FeedMeOnline', status: ProviderPolicyStatus.UNKNOWN, signals: ['assets from images.feedmeonline.co.uk'] });
+    expect(await models.policies.findOne({ name: 'FeedMeOnline' }).lean()).toMatchObject({
+      autoCreated: true,
+      detection: { assetHosts: ['feedmeonline.co.uk'], footerPatterns: [] },
+    });
+    // Another bucket on S3 is just S3.
+    const otherBucket = cheerio.load('<html><body><img src="https://s3.eu-west-1.amazonaws.com/my-takeaway-photos/front.jpg"><footer>© Sultan Grill</footer></body></html>');
+    expect(await detector.detectFromPage(otherBucket)).toBeNull();
+
     // Once recorded, the policy itself matches, whatever an admin has decided since.
     await models.policies.updateOne({ name: 'Foodhub' }, { $set: { status: ProviderPolicyStatus.ALLOWED, basis: 'written_agreement', agreementReference: 'FH-1' } });
     detector.invalidate();
@@ -148,6 +159,9 @@ describe('provider detection', () => {
     // An independent takeaway that merely links to a platform is not treated as hosted by it.
     const independent = cheerio.load('<html><body><a href="https://foodhub.co.uk/rubery/sultan-grill">Order on Foodhub</a><footer>© Sultan Grill</footer></body></html>');
     expect(await detector.detectFromPage(independent)).toBeNull();
+    // Even with no footer, when the end of the page stands in for one, and with the FeedMeOnline policy recorded.
+    const linksToFeedMe = cheerio.load('<html><body><a href="https://www.feedmeonline.co.uk/takeaways/Birmingham/B19/x/menu">Order on FeedMeOnline</a></body></html>');
+    expect(await detector.detectFromPage(linksToFeedMe)).toBeNull();
   });
 
   it('ignores website builders and designers', async () => {

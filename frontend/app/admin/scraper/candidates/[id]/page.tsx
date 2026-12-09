@@ -39,6 +39,8 @@ const FLAG_ACTIONS: Record<string, string> = {
   weekdays_unconfirmed: 'The offer applies on some days only, but the page data doesn’t say which. Check the website and set the days above.',
   single_item_unconfirmed:
     'The platform ties this discount to one menu item without naming it. Check the website and name the item in the title and terms before approving.',
+  conditions_unconfirmed:
+    'The platform shows this discount as a badge beside the takeaway’s name without its conditions (minimum spend, collection or delivery, which items). Check the takeaway’s menu, adding items to the basket if needed, and set the terms above before approving.',
 };
 
 const MONEY: OfferField[] = ['discountAmount', 'originalPrice', 'promotionalPrice', 'minimumOrder', 'requiredSpend'];

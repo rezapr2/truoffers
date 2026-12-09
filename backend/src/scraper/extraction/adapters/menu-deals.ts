@@ -6,6 +6,8 @@ const BUNDLE = /\b(deal|special|family|treat|combo|meal|bundle|feast|box|platter
 // Names that only number a deal ("Offer 1", "Pizza Deal 2A"); the description says what it is.
 const NUMBERED = /^[a-z ]*\b(?:offer|deal)\s*\d+[a-z]?$/i;
 const QUANTITY = /\b(\d)\s*x\b/i;
+// "Buy any 2 small pizzas": a count of whole items, not a size ("Any 8" pizza").
+const COUNTED = /^(?:buy\s+)?any\s+(\d)\s+(?=[a-z])/i;
 
 export const pounds = (price: number) => `£${Number.isInteger(price) ? price : price.toFixed(2)}`;
 
@@ -28,7 +30,8 @@ export function dealTitle(rawName: string, rawDescription: string): string {
 export function dealBenefitText(rawName: string, rawDescription: string, price: number): string {
   const name = collapse(rawName);
   const description = collapse(rawDescription);
-  const quantity = QUANTITY.exec(name)?.[1] ?? (parts(description) === 1 ? QUANTITY.exec(description)?.[1] : undefined);
+  const single = parts(description) === 1;
+  const quantity = QUANTITY.exec(name)?.[1] ?? (single ? (QUANTITY.exec(description)?.[1] ?? COUNTED.exec(description)?.[1]) : undefined);
   if (quantity && Number(quantity) >= 2) return `${quantity} for ${pounds(price)}`;
   if (BUNDLE.test(name) || parts(description) >= 2) return `Meal deal for ${pounds(price)}`;
   const subject = NUMBERED.test(name) && description ? description : name;

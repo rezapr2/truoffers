@@ -354,6 +354,7 @@ export class PipelineService {
     const analyse = outputs[ImportJobType.ANALYSE_SEED_WEBSITE] as AnalyseOutput | undefined;
     if (!analyse) throw new StageAbortedError('Analysis output is missing');
     await this.gate.assertSiteCrawlable(site.domain, analyse.adapterId);
+    const adapter = await this.adapterFor(analyse);
 
     const loader = this.loader(ctx, site.domain, analyse.adapterId);
     const homepage = new URL(analyse.homepageUrl);
@@ -377,7 +378,7 @@ export class PipelineService {
       const key = pageKey(url);
       if (plan.has(key)) continue;
       const parsed = new URL(url);
-      if (!isCrawlablePath(parsed)) continue;
+      if (!isCrawlablePath(parsed) || !adapter.acceptsSitemapPage(parsed)) continue;
       const roles = classifyPage(parsed);
       if (roles.length === 0) continue;
       plan.set(key, { url, roles, priority: pagePriority(roles), source: 'sitemap' });

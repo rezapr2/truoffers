@@ -50,7 +50,8 @@ function phoneFrom($: CheerioAPI, scope?: Element): { raw: string; e164: string;
   return null;
 }
 
-function addressFrom(text: string): { address: string; postcode: string; town?: string; index: number; length: number } | null {
+// The address ending at the first UK postcode in the text, with the town when the part before the postcode names one.
+export function addressFrom(text: string): { address: string; postcode: string; town?: string; index: number; length: number } | null {
   const m = UK_POSTCODE_IN_TEXT.exec(text);
   if (!m) return null;
   const postcode = canonicalUkPostcode(`${m[1]}${m[2]}`);

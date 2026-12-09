@@ -30,7 +30,17 @@ import { ScrapedWebsite } from '../../src/schemas/scraped-website.schema';
 import { EVIDENCED_OFFER_FIELDS } from '../../src/scraper/extraction/adapter.types';
 import { FixtureServer, startFixtureServer, testResolver } from '../helpers/fixture-server';
 
-const SITES = ['pizza-palace.test', 'curry-house.test', 'kebab-king.test', 'ordernest-bella.test', 'pizza-palace-friends.test', 'fh-sultan.test', 'g24-caspian.test', 'robots-blocked.test'];
+const SITES = [
+  'pizza-palace.test',
+  'curry-house.test',
+  'kebab-king.test',
+  'ordernest-bella.test',
+  'pizza-palace-friends.test',
+  'fh-sultan.test',
+  'g24-caspian.test',
+  'fm-bayleaf.test',
+  'robots-blocked.test',
+];
 const STAGE_ORDER = [
   ImportJobType.ANALYSE_SEED_WEBSITE,
   ImportJobType.DISCOVER_OFFER_PAGES,
@@ -306,6 +316,39 @@ describe('scraping pipeline, end to end', () => {
       expect(found.filter((c) => c.status !== CandidateStatus.PENDING_REVIEW).map((c) => c.title)).toEqual([]);
       expect(found.every((c) => c.adapterId === adapterId && c.evidence.title.method.startsWith(`provider:${adapterId}@`))).toBe(true);
     }
+  });
+
+  it('reads a FeedMeOnline website’s offers ribbon and menu deals, and never the platform directory its sitemap lists', async () => {
+    const host = 'fm-bayleaf.test';
+    const menuPath = '/takeaways/Birmingham/B19/bay-leaf-pizza/menu';
+    const site = await authorise(host);
+    const imported = await waitForRun((await runs.startRun(site)).job.runId, finished);
+    expect(imported.map((s) => s.type)).toEqual(STAGE_ORDER);
+    const policy = await policies.findOne({ name: 'FeedMeOnline' }).lean();
+    expect(policy).toMatchObject({ status: ProviderPolicyStatus.UNKNOWN, autoCreated: true });
+    expect(await sites.findById(site._id).lean()).toMatchObject({ adapterId: 'provider-feedme', providerRef: policy!._id });
+
+    const found = await candidates.find({ domain: host }).lean();
+    // The ribbon is on the homepage and the menu page: one candidate for each offer.
+    expect(found.map((c) => c.title).sort()).toEqual(
+      [
+        'Spend over £30, get 25% off',
+        '15% off delivery orders',
+        'Buy 1 Get 1 Free: Buy any extra large pizza get a regular pizza free',
+        'Small Double Pizza Offer: Buy any 2 small pizzas',
+        'Meal Deal For 2: Any 2 regular pizzas, 2 fries and 2 cans of drink',
+        '2x Large Pizzas',
+        '7" Pizza',
+        'Late Night Kebab Deal: Large donner kebab, chips and a can of drink',
+      ].sort(),
+    );
+    expect(found.filter((c) => c.status !== CandidateStatus.PENDING_REVIEW).map((c) => c.title)).toEqual([]);
+    expect(found.every((c) => c.adapterId === 'provider-feedme' && c.evidence.title.method.startsWith('provider:provider-feedme@'))).toBe(true);
+
+    // The site's sitemap lists other takeaways and postcode searches under its own domain; none of them is read.
+    const paths = server.requestsFor(host).map((r) => r.path);
+    expect(paths).toEqual(expect.arrayContaining(['/seo/sitemap.xml', menuPath]));
+    expect(paths.filter((p) => /^\/(?:takeaways|search)\//.test(p) && p !== menuPath)).toEqual([]);
   });
 
   it('reads a website that disallows the bot only once the owner’s consent is recorded, and says so in the run log', async () => {

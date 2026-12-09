@@ -8,6 +8,7 @@ import type { AdapterMatchResult, WebsiteContext } from './adapter.types';
 import { BuiltinAdapter } from './adapters/builtin-adapter';
 import { GenericHtmlAdapter } from './adapters/generic-html.adapter';
 import { JsonLdAdapter } from './adapters/jsonld.adapter';
+import { FeedMeAdapter } from './adapters/feedme.adapter';
 import { FoodhubAdapter } from './adapters/foodhub.adapter';
 import { Grub24Adapter } from './adapters/grub24.adapter';
 import { OrderNestAdapter } from './adapters/ordernest.adapter';
@@ -34,6 +35,7 @@ const CODE_ADAPTER_TYPES: Record<string, { type: ScraperAdapterType; provider?: 
   'provider-ordernest': { type: ScraperAdapterType.PROVIDER, provider: 'OrderNest' },
   'provider-foodhub': { type: ScraperAdapterType.PROVIDER, provider: 'Foodhub' },
   'provider-grub24': { type: ScraperAdapterType.PROVIDER, provider: 'Grub24' },
+  'provider-feedme': { type: ScraperAdapterType.PROVIDER, provider: 'FeedMeOnline' },
   'generic-jsonld': { type: ScraperAdapterType.BUILTIN_JSONLD },
   'generic-html': { type: ScraperAdapterType.BUILTIN_HTML },
 };
@@ -52,6 +54,7 @@ export class AdapterRegistry implements OnModuleInit {
     new OrderNestAdapter(),
     new FoodhubAdapter(),
     new Grub24Adapter(),
+    new FeedMeAdapter(),
     new JsonLdAdapter(),
     new GenericHtmlAdapter(),
   ];
