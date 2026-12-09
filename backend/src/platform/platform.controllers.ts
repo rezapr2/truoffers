@@ -29,6 +29,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -232,6 +233,8 @@ class UpdateSettingsDto {
   @IsOptional() @ValidateNested() @Type(() => ModerationRulesDto) moderation?: ModerationRulesDto;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) knownOrderingDomains?: string[];
   @IsOptional() @IsString() @MaxLength(120) emailFrom?: string;
+  // May be cleared (SES_REGION, then eu-west-2, applies)
+  @IsOptional() @ValidateIf((_, v) => v !== '') @Matches(/^[a-z]{2}(-[a-z]+)+-\d+$/, { message: 'sesRegion must be an AWS region such as eu-west-2' }) sesRegion?: string;
   @IsOptional() @IsString() @MaxLength(100) recaptchaSiteKey?: string;
   // May be cleared (FOODBELL_API_URL, when set, wins either way)
   @IsOptional() @ValidateIf((_, v) => v !== '') @IsUrl({ require_tld: false, protocols: ['http', 'https'] }) @MaxLength(200) foodbellApiUrl?: string;

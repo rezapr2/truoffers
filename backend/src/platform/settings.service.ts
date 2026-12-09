@@ -14,7 +14,8 @@ export const SECRET_ENV: Record<SecretName, string> = {
   twilioAuthToken: 'TWILIO_AUTH_TOKEN',
   twilioVerifyServiceSid: 'TWILIO_VERIFY_SERVICE_SID',
   twilioMessagingServiceSid: 'TWILIO_MESSAGING_SERVICE_SID',
-  resendApiKey: 'RESEND_API_KEY',
+  sesAccessKeyId: 'SES_ACCESS_KEY_ID',
+  sesSecretAccessKey: 'SES_SECRET_ACCESS_KEY',
   recaptchaSecretKey: 'RECAPTCHA_SECRET_KEY',
   foodbellSharedSecret: 'FOODBELL_SHARED_SECRET',
 };

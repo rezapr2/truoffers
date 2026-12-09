@@ -31,7 +31,7 @@ export function s3ConfigFromEnv(env: NodeJS.ProcessEnv = process.env): S3Config 
   };
 }
 
-const sha256Hex = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+export const sha256Hex = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 const hmac = (key: string | Buffer, data: string) => createHmac('sha256', key).update(data).digest();
 
 // RFC 3986 encoding of each path segment, as SigV4 requires for S3.
@@ -42,7 +42,11 @@ function encodePath(path: string): string {
     .join('/');
 }
 
-/** Signs one request. Exported for the unit test against AWS's published example. */
+/**
+ * Signs one request: S3 by default, or another AWS service (Amazon SES, see ses.ts). Path segments are encoded
+ * once, as S3 wants; other services encode twice, which only differs for paths with reserved characters.
+ * Exported for the unit tests against AWS's published examples.
+ */
 export function signV4(input: {
   method: string;
   url: URL;
@@ -52,13 +56,16 @@ export function signV4(input: {
   accessKeyId: string;
   secretAccessKey: string;
   date: Date;
+  service?: string;
 }): Record<string, string> {
+  const service = input.service ?? 's3';
   const amzDate = input.date.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const day = amzDate.slice(0, 8);
   const headers: Record<string, string> = {
     ...Object.fromEntries(Object.entries(input.headers).map(([k, v]) => [k.toLowerCase(), v.trim()])),
     host: input.url.host,
-    'x-amz-content-sha256': input.payloadHash,
+    // Only S3 requires the payload hash as a header
+    ...(service === 's3' ? { 'x-amz-content-sha256': input.payloadHash } : {}),
     'x-amz-date': amzDate,
   };
   const names = Object.keys(headers).sort();
@@ -70,9 +77,9 @@ export function signV4(input: {
     .map(([k, v]) => `${k}=${v}`)
     .join('&');
   const canonicalRequest = [input.method, encodePath(decodeURIComponent(input.url.pathname)), query, canonicalHeaders, signedHeaders, input.payloadHash].join('\n');
-  const scope = `${day}/${input.region}/s3/aws4_request`;
+  const scope = `${day}/${input.region}/${service}/aws4_request`;
   const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256Hex(canonicalRequest)].join('\n');
-  const signingKey = hmac(hmac(hmac(hmac(`AWS4${input.secretAccessKey}`, day), input.region), 's3'), 'aws4_request');
+  const signingKey = hmac(hmac(hmac(hmac(`AWS4${input.secretAccessKey}`, day), input.region), service), 'aws4_request');
   const signature = createHmac('sha256', signingKey).update(stringToSign).digest('hex');
   return {
     ...headers,

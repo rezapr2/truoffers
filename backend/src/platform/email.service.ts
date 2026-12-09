@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { EmailLog, EmailLogDocument, EmailTemplate, EmailTemplateDocument } from '../schemas/email.schema';
 import { EMAIL_TEMPLATES, renderTemplate, TEMPLATE_BY_KEY, textToHtml } from './email-templates';
+import { DEFAULT_SES_REGION, SesConfig, sendSesEmail } from './ses';
 import { SettingsService } from './settings.service';
 
 export interface SendEmail {
@@ -17,8 +18,9 @@ export function siteUrl(path = ''): string {
 }
 
 /**
- * Transactional email. With RESEND_API_KEY (or the key in admin settings) it sends through Resend's HTTP API;
- * without one every email is only written to the email log, which is what development and tests use.
+ * Transactional email. With an Amazon SES access key (SES_ACCESS_KEY_ID and SES_SECRET_ACCESS_KEY, or the keys in
+ * admin settings) it sends through SES (ses.ts); without one every email is only written to the email log, which
+ * is what development and tests use.
  */
 @Injectable()
 export class EmailService {
@@ -82,28 +84,30 @@ export class EmailService {
   }
 
   private async deliver(email: { to: string; label: string; subject: string; body: string; from: string; siteName: string; headers?: Record<string, string> }) {
-    const apiKey = process.env.NODE_ENV === 'test' ? undefined : await this.settings.secret('resendApiKey');
-    if (!apiKey) {
+    const ses = process.env.NODE_ENV === 'test' ? null : await this.sesConfig();
+    if (!ses) {
       await this.log.create({ to: email.to, template: email.label, subject: email.subject, body: email.body, status: 'logged' });
       return { status: 'logged' };
     }
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: email.from,
-        to: [email.to],
-        subject: email.subject,
-        text: email.body,
-        html: textToHtml(email.body, email.siteName),
-        ...(email.headers ? { headers: email.headers } : {}),
-      }),
-      signal: AbortSignal.timeout(10_000),
+    const { messageId } = await sendSesEmail(ses, {
+      from: email.from,
+      to: email.to,
+      subject: email.subject,
+      text: email.body,
+      html: textToHtml(email.body, email.siteName),
+      headers: email.headers,
     });
-    const payload = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
-    if (!res.ok) throw new Error(payload.message || `Resend responded ${res.status}`);
-    await this.log.create({ to: email.to, template: email.label, subject: email.subject, body: email.body, status: 'sent', provider: 'resend', providerId: payload.id });
+    await this.log.create({ to: email.to, template: email.label, subject: email.subject, body: email.body, status: 'sent', provider: 'ses', providerId: messageId });
     return { status: 'sent' };
+  }
+
+  /** null when no SES key is set, so emails only go to the log. Half a key pair fails every email, visibly. */
+  private async sesConfig(): Promise<SesConfig | null> {
+    const [accessKeyId, secretAccessKey] = await Promise.all([this.settings.secret('sesAccessKeyId'), this.settings.secret('sesSecretAccessKey')]);
+    if (!accessKeyId && !secretAccessKey) return null;
+    if (!accessKeyId || !secretAccessKey) throw new Error('Amazon SES needs both an access key ID and a secret access key');
+    const settings = await this.settings.get();
+    return { region: settings.sesRegion || process.env.SES_REGION || DEFAULT_SES_REGION, accessKeyId, secretAccessKey };
   }
 
   private async failed(to: string, label: string, err: unknown) {

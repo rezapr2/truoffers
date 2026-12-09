@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { useAction, useApi } from '@/lib/hooks';
 import { AdminPage, RequireCapability } from '../_components/admin-ui';
 
-type SecretName = 'stripeSecretKey' | 'stripeWebhookSecret' | 'twilioAccountSid' | 'twilioAuthToken' | 'twilioVerifyServiceSid' | 'twilioMessagingServiceSid' | 'resendApiKey' | 'recaptchaSecretKey' | 'foodbellSharedSecret';
+type SecretName = 'stripeSecretKey' | 'stripeWebhookSecret' | 'twilioAccountSid' | 'twilioAuthToken' | 'twilioVerifyServiceSid' | 'twilioMessagingServiceSid' | 'sesAccessKeyId' | 'sesSecretAccessKey' | 'recaptchaSecretKey' | 'foodbellSharedSecret';
 
 interface Settings {
   siteName: string;
@@ -21,6 +21,7 @@ interface Settings {
   moderation: { bannedWords: string[]; maxDiscountPercent: number; checkLinkDomain: boolean };
   knownOrderingDomains: string[];
   emailFrom: string;
+  sesRegion?: string;
   recaptchaSiteKey?: string;
   foodbellApiUrl: string;
   secrets: Record<SecretName, { configured: boolean; source: 'settings' | 'environment' | null; hint?: string }>;
@@ -47,9 +48,12 @@ const SECRET_GROUPS: { title: string; hint: string; secrets: { name: SecretName;
     ],
   },
   {
-    title: 'Email (Resend)',
-    hint: 'Transactional email: verification, password resets, claim and offer decisions.',
-    secrets: [{ name: 'resendApiKey', label: 'API key' }],
+    title: 'Email (Amazon SES)',
+    hint: 'Transactional and campaign email. An IAM user’s access key that may send email (ses:SendEmail); the sender’s domain must be verified in SES. Without keys, emails only go to the email log.',
+    secrets: [
+      { name: 'sesAccessKeyId', label: 'Access key ID' },
+      { name: 'sesSecretAccessKey', label: 'Secret access key' },
+    ],
   },
   {
     title: 'reCAPTCHA',
@@ -138,7 +142,7 @@ function SettingsForm() {
             <Field label="Address (shown on invoices)">
               <textarea rows={2} className={inputClass} value={s.contactAddress ?? ''} onChange={(e) => set('contactAddress', e.target.value)} />
             </Field>
-            <Field label="Emails come from" hint='For example "TruOffers <hello@truoffers.co.uk>". The domain must be verified with the email provider.'>
+            <Field label="Emails come from" hint='For example "TruOffers <hello@truoffers.co.uk>". The domain must be verified in Amazon SES.'>
               <input className={inputClass} value={s.emailFrom} onChange={(e) => set('emailFrom', e.target.value)} />
             </Field>
           </div>
@@ -203,6 +207,11 @@ function SettingsForm() {
                   <div className="font-extrabold">{group.title}</div>
                   <div className="text-[12.5px] text-muted">{group.hint}</div>
                 </div>
+                {group.title === 'Email (Amazon SES)' && (
+                  <Field label="Region" hint="Where the domain is verified in SES. Empty: the server’s SES_REGION, or eu-west-2 (London).">
+                    <input className={inputClass} value={s.sesRegion ?? ''} onChange={(e) => set('sesRegion', e.target.value.trim())} placeholder="eu-west-2" />
+                  </Field>
+                )}
                 {group.title === 'reCAPTCHA' && (
                   <Field label="Site key (public)">
                     <input className={inputClass} value={s.recaptchaSiteKey ?? ''} onChange={(e) => set('recaptchaSiteKey', e.target.value)} />

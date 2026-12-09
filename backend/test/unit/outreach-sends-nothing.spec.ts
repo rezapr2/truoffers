@@ -13,6 +13,8 @@ const SENDERS = [
   /\bmailgun\b/i,
   /\bpostmark\b/i,
   /\bresend\b/i,
+  // Amazon SES: the platform's sender (src/platform/ses.ts) or the SDK (@aws-sdk/client-sesv2)
+  /\bses(?:v2)?\b/i,
   /\bwhatsapp[-.]?(?:api|business|cloud)\b/i,
   /\bsmtp\b/i,
   /\bsendMail\b/,

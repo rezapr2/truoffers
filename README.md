@@ -128,7 +128,7 @@ Where the two disagree, the MVP spec wins.
 - **Promotions**: Top of search (per postcode area), Category feature (per category and city),
   Flash deal and Homepage spot, with slots, optional approval and a "Promoted" label. They replace
   the old ad wallet.
-- **Keys in Settings**: Stripe, Twilio, Resend (email) and reCAPTCHA keys can be entered in
+- **Keys in Settings**: Stripe, Twilio, Amazon SES (email) and reCAPTCHA keys can be entered in
   `/admin/settings`. They are stored encrypted and never shown again; environment variables are the
   fallback.
 
@@ -530,6 +530,22 @@ halves — the backend verifies tokens, the frontend renders the buttons:
 Until configured, the buttons show a "not configured" notice rather than failing silently.
 `GET /api/auth/providers` reports what's enabled.
 
+## Email (Amazon SES)
+
+Emails go out through Amazon SES's v2 API (`backend/src/platform/ses.ts`, signed like the S3 client, no
+SDK). Without keys they are only written to the email log in `/admin/notifications`. To turn it on:
+
+1. In the SES console, in the region you'll send from (London is `eu-west-2`), verify the sending
+   domain (`truoffers.co.uk`) and add its DKIM records to DNS. Add the SPF and DMARC records SES suggests too.
+2. Request production access. Until AWS grants it, SES only delivers to addresses you have verified.
+3. Create an IAM user with only `ses:SendEmail` allowed and give it an access key.
+4. Set `SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY` and `SES_REGION` in the VPS `.env`, or enter them in
+   `/admin/settings` (Integrations → Email). The From address is "Emails come from" in Settings
+   (`EMAIL_FROM` is the fallback).
+
+A failed send is kept in the email log with SES's reason, e.g. `MessageRejected: Email address is not verified`.
+Campaign emails carry `List-Unsubscribe` and one-click `List-Unsubscribe-Post` headers.
+
 ## Hardening & best practices in place
 
 - **Security**: helmet headers, rate limiting (100 req/min per IP, 10/min on auth endpoints,
@@ -558,9 +574,9 @@ gitignored.
 | `.env.build` | build machine (Mac/CI) | `build-and-push.sh` | `SITE_URL`, `PLATFORM`, `REGISTRY`, public client IDs — **no secrets** |
 | `.env` (repo root) | **VPS only** | `docker compose` / `deploy.sh` | `SITE_DOMAIN`, `SITE_URL`, `JWT_SECRET`, Stripe/API keys |
 
-Every optional key (Stripe, Twilio, Resend, reCAPTCHA, S3, OAuth, Google Places, Anthropic, VAPID) degrades
+Every optional key (Stripe, Twilio, Amazon SES, reCAPTCHA, S3, OAuth, Google Places, Anthropic, VAPID) degrades
 gracefully when blank: the feature switches to mock or template mode rather than crashing. Stripe,
-Twilio, Resend and reCAPTCHA keys can also be entered in `/admin/settings` after deploying; a key
+Twilio, Amazon SES and reCAPTCHA keys can also be entered in `/admin/settings` after deploying; a key
 saved there wins over the environment. They're encrypted with `SETTINGS_ENCRYPTION_KEY` (or
 `JWT_SECRET` when that is blank), so set it once and don't change it.
 

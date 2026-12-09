@@ -45,7 +45,9 @@ export class SettingsSecrets {
   @Prop() twilioVerifyServiceSid?: string;
   // Campaign SMS (Programmable Messaging): a Messaging Service SID with a UK sender
   @Prop() twilioMessagingServiceSid?: string;
-  @Prop() resendApiKey?: string;
+  // Amazon SES (platform/ses.ts): an IAM user's access key that may send email
+  @Prop() sesAccessKeyId?: string;
+  @Prop() sesSecretAccessKey?: string;
   @Prop() recaptchaSecretKey?: string;
   // Signs requests to and from Foodbell (src/foodbell); Foodbell holds the same value
   @Prop() foodbellSharedSecret?: string;
@@ -75,6 +77,8 @@ export class SiteSettings {
   @Prop({ type: [String], default: () => [...DEFAULT_ORDERING_DOMAINS] }) knownOrderingDomains: string[];
 
   @Prop({ default: 'TruOffers <hello@truoffers.co.uk>' }) emailFrom: string;
+  // Amazon SES region, e.g. eu-west-2 (London). Unset: SES_REGION, then eu-west-2.
+  @Prop() sesRegion?: string;
   @Prop() recaptchaSiteKey?: string;
 
   // Foodbell's API, e.g. https://api.foodbell.co.uk/api (src/foodbell)
