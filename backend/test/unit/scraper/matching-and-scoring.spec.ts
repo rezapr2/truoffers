@@ -204,6 +204,51 @@ describe('merging a run', () => {
     expect(merged[1].conflicts).toHaveLength(1);
   });
 
+  describe('a menu’s deals in several sizes or numbers', () => {
+    // As a platform's menu lists them: one page, a deal per size or per number of people.
+    const deal = (title: string, price: number, offerType: OfferExtraction['offer']['offerType'] = 'multi_buy'): OfferExtraction => {
+      const base = extract('2 for £9.99', { sourceUrl: 'https://feedme.test/takeaways/x/menu' });
+      const offer = { ...base.offer, title, offerType, promotionalPrice: price };
+      return { ...base, offer: { ...offer, contentFingerprint: contentFingerprint(offer) } };
+    };
+
+    it.each([
+      ['Small Double Pizza Offer: Buy any 2 small pizzas', 'Regular Double Pizza Offer: Buy any 2 regular pizzas'],
+      ['2x Extra Large Pizzas', '2x Large Pizzas'],
+      ['Meal Deal For 3: Any large pizza, 1 side order and a drink', 'Meal Deal For 3A: Any large pizza, 1 side order and a drink'],
+      ['Party Deal 1: Any 3x large pizzas, 2x fries and a drink', 'Party Deal 2: Any 3x large pizzas, 2x fries and a drink'],
+      ['4pcs Peri Wings', '8pcs Peri Wings'],
+      ['10" Double Saver: Any 2 X 10" Pizzas', '12" Double Saver: Any 2 X 12" Pizzas'],
+    ])('are different deals, not one in conflict: %s / %s', (first, second) => {
+      const merged = mergeRunExtractions([deal(first, 8.99), deal(second, 12.99)]);
+      expect(merged.map((m) => m.conflicts)).toEqual([[], []]);
+    });
+
+    it('still flags the same deal at two prices', () => {
+      const merged = mergeRunExtractions([deal('Meal Deal For 2: Any 2 regular pizzas', 15.99, 'meal_deal'), deal('Meal deal for 2: any 2 regular pizzas', 17.99, 'meal_deal')]);
+      expect(merged[0].conflicts[0]).toMatch(/promotionalPrice: 15.99 vs 17.99/);
+    });
+
+    it('never proposes one size’s price as a change to another size’s live offer', () => {
+      const small = deal('Small Double Pizza Offer: Buy any 2 small pizzas', 8.99).offer;
+      const regular = deal('Regular Double Pizza Offer: Buy any 2 regular pizzas', 12.99).offer;
+      const live: ExistingOfferView = {
+        id: new Types.ObjectId(),
+        offerType: small.offerType,
+        title: small.title,
+        promotionalPrice: small.promotionalPrice,
+        contentFingerprint: small.contentFingerprint,
+        status: OfferStatus.ACTIVE,
+        origin: OfferOrigin.SCRAPER,
+        managedBy: OfferManagedBy.SCRAPER,
+      };
+      expect(dedupeDecision(regular, [live], [])).toEqual({ kind: 'new', previouslyRemovedByAdmin: false });
+      // The same deal at a new price still is a change of terms.
+      const repriced = deal('Small Double Pizza Offer: Buy any 2 small pizzas', 9.49).offer;
+      expect(dedupeDecision(repriced, [live], [])).toMatchObject({ kind: 'changed_terms', diff: { promotionalPrice: { previous: 8.99, proposed: 9.49 } } });
+    });
+  });
+
   it('keeps branch-specific offers scoped and shared ones unscoped', () => {
     const leeds = { ...extract('2 for 1 wraps on Wednesdays'), branchPath: '/leeds' };
     const shared = extract('Half price kebabs every Monday');

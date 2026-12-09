@@ -2,7 +2,7 @@ import type { Types } from 'mongoose';
 import { LIVE_OFFER_STATUSES, OfferStatus } from '../../common/enums';
 import { OfferManagedBy, OfferOrigin } from '../../common/scraper.enums';
 import type { ExtractedOffer, OfferExtraction } from '../extraction/adapter.types';
-import { tokenSimilarity } from '../extraction/content-fingerprint';
+import { titleTokens, tokenSimilarity } from '../extraction/content-fingerprint';
 import type { ComparableOffer } from '../lifecycle/offer-mapping';
 import { MATCH_THRESHOLDS } from '../scraper.constants';
 
@@ -30,9 +30,22 @@ export type DedupeDecision =
 
 const COMPARED_FIELDS = ['offerType', 'discountPercentage', 'discountAmount', 'promotionalPrice', 'promoCode', 'minimumOrder', 'freeItem', 'endDate'] as const;
 
+// Title words that make a menu deal a different deal rather than the same one worded differently: a size, or a bare
+// number naming the deal, a count or an inch size ("Meal Deal For 3" and "For 4", "2pcs" and "4pcs", 10" and 12").
+// Prices and percentages ("£15.99", "10%") are values, which is what a conflict between two statements is about.
+const SIZE_WORD = /^(?:small|medium|regular|large|extra|xl|xxl|mini|jumbo|giant|family|single|double|triple|quarter|half|whole)$/;
+const VARIANT_NUMBER = /^\d+[a-z]*$/;
+
+function variantTokens(title: string): string {
+  return titleTokens(title)
+    .filter((t) => SIZE_WORD.test(t) || VARIANT_NUMBER.test(t))
+    .join(' ');
+}
+
 export function sameOfferIdentity(a: ComparableOffer, b: ComparableOffer): boolean {
   if (a.promoCode && b.promoCode && a.promoCode.toUpperCase() === b.promoCode.toUpperCase()) return true;
-  return a.offerType === b.offerType && tokenSimilarity(a.title, b.title) >= MATCH_THRESHOLDS.sameOfferTitleSimilarity;
+  if (a.offerType !== b.offerType || variantTokens(a.title) !== variantTokens(b.title)) return false;
+  return tokenSimilarity(a.title, b.title) >= MATCH_THRESHOLDS.sameOfferTitleSimilarity;
 }
 
 export function diffOffers(previous: ComparableOffer, proposed: ComparableOffer) {
