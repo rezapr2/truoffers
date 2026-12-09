@@ -49,7 +49,7 @@ export class Offer {
   @Prop({ default: 0 })
   value: number;
 
-  // Short display label e.g. "20% off", "2 for 1", "Free del."
+  // Short display label e.g. "20% off", "Buy 1 Get 1 Free", "Free del."
   @Prop({ required: true })
   displayLabel: string;
 

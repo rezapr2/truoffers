@@ -230,7 +230,7 @@ describe('publishing helpers', () => {
   it.each([
     [{ offerType: 'percentage_discount', discountPercentage: 20 }, '20% off'],
     [{ offerType: 'fixed_discount', discountAmount: 5 }, '£5 off'],
-    [{ offerType: 'buy_one_get_one_free' }, '2 for 1'],
+    [{ offerType: 'buy_one_get_one_free' }, 'Buy 1 Get 1 Free'],
     [{ offerType: 'meal_deal', promotionalPrice: 34.99 }, 'Deal £34.99'],
     [{ offerType: 'delivery_discount', discountPercentage: 15 }, '15% delivery'],
   ])('labels %j as %s', (offer, label) => {

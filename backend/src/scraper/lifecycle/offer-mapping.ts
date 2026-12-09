@@ -26,7 +26,7 @@ export function offerTypeOf(offer: Pick<Offer, 'discountType'>): OfferType {
   return OFFER_TYPE_BY_DISCOUNT_TYPE[offer.discountType] ?? 'custom';
 }
 
-// Short badge label, e.g. "20% off", "£5 off", "2 for 1". The Offer DTO caps this at 20 characters.
+// Short badge label, e.g. "20% off", "£5 off", "Buy 1 Get 1 Free". The Offer DTO caps this at 20 characters.
 export function displayLabelFor(offer: Pick<ExtractedOffer, 'offerType' | 'discountPercentage' | 'discountAmount' | 'promotionalPrice'>): string {
   const money = (v: number) => `£${Number.isInteger(v) ? v : v.toFixed(2)}`;
   const label = (() => {
@@ -40,7 +40,7 @@ export function displayLabelFor(offer: Pick<ExtractedOffer, 'offerType' | 'disco
       case 'fixed_discount':
         return `${money(offer.discountAmount ?? 0)} off`;
       case 'buy_one_get_one_free':
-        return '2 for 1';
+        return 'Buy 1 Get 1 Free';
       case 'multi_buy':
         return offer.promotionalPrice ? `Multi-buy ${money(offer.promotionalPrice)}` : 'Multi-buy';
       case 'free_item':

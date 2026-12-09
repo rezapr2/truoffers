@@ -228,7 +228,7 @@ export default function DesignSystemPage() {
               <CuisineArt slug="burger" className="absolute right-4 top-1/2 -translate-y-1/2 w-16 h-16 -rotate-12" />
             </div>
             <div className="px-2 pt-3 pb-1">
-              <div className="font-display text-[30px] leading-[1.05] font-extrabold text-brand-deep">2 for 1</div>
+              <div className="font-display text-[30px] leading-[1.05] font-extrabold text-brand-deep">Buy 1 Get 1 Free</div>
               <div className="text-[13px] text-muted">Offer card: picture, label, who and when.</div>
             </div>
           </div>

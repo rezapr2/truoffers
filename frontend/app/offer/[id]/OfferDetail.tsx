@@ -157,7 +157,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
         <div className="relative max-w-xl">
           {/* Shares its name with the offer card's label, so it morphs from the list into this heading */}
           <ViewTransition name={`offer-label-${offer._id}`} share="morph">
-            <div className="font-display text-5xl md:text-6xl font-extrabold text-primary mb-3">{offer.displayLabel}</div>
+            <div className="font-display text-5xl md:text-6xl font-extrabold text-primary mb-3 text-balance">{offer.displayLabel}</div>
           </ViewTransition>
           <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight mb-2">{offer.title}</h1>
           {offer.description && <p className="text-muted-2 leading-relaxed">{offer.description}</p>}
@@ -304,7 +304,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
       <Modal open={showScreen} onClose={() => setShowScreen(false)} title="Show this at the counter">
         <div className="bg-brand-deep text-white rounded-3xl p-8 text-center">
           <div className="text-sun text-sm font-extrabold uppercase tracking-wide">{business.name}</div>
-          <div className="font-display text-5xl font-extrabold my-3">{offer.displayLabel}</div>
+          <div className="font-display text-5xl font-extrabold my-3 text-balance">{offer.displayLabel}</div>
           <div className="text-lg font-bold">{offer.title}</div>
           {offer.terms && <div className="text-leaf-soft/85 text-sm mt-3">{offer.terms}</div>}
           <div className="text-[12px] text-leaf-soft/70 mt-5">TruOffers · {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</div>

@@ -17,6 +17,7 @@
  * 7. Wallet-funded daily promotions end (their wallet balances are reported, not touched).
  * 8. Cuisines get the taxonomy fields.
  * 9. Websites waiting for a weekly import check move to the daily schedule (once).
+ * 9a. Offer labels reading "2 for 1" become "Buy 1 Get 1 Free" (once).
  * 10. Indexes for every new collection.
  */
 import 'reflect-metadata';
@@ -240,6 +241,15 @@ async function main() {
       [{ $set: { nextCheckAt: { $add: ['$lastSuccessfulCheckAt', 24 * 3600_000] } } }],
     );
     return `${result.modifiedCount} website(s) moved from weekly to daily checks`;
+  });
+
+  // 9a. The buy-one-get-one-free label used to read "2 for 1". Only the exact old wording changes, so a label a
+  // business wrote itself is kept.
+  await once(db, 'bogof-label-v1', async () => {
+    const result = await db
+      .collection('offers')
+      .updateMany({ displayLabel: { $regex: /^\s*2[\s-]*for[\s-]*1\s*$/i } }, { $set: { displayLabel: 'Buy 1 Get 1 Free' } });
+    return `${result.modifiedCount} offer label(s) changed from "2 for 1" to "Buy 1 Get 1 Free"`;
   });
 
   // 10. Indexes (create only; nothing is dropped)

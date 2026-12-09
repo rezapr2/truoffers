@@ -148,7 +148,7 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
               <Field label="Title" required>
                 <input className={inputClass} value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
               </Field>
-              <Field label="Label on the card" hint="e.g. 20% off, 2 for 1">
+              <Field label="Label on the card" hint="e.g. 20% off, Buy 1 Get 1 Free">
                 <input className={inputClass} value={edit.displayLabel ?? ''} onChange={(e) => setEdit({ ...edit, displayLabel: e.target.value })} />
               </Field>
               <Field label="Description">

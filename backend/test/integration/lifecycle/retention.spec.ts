@@ -61,7 +61,7 @@ describe('data retention (docs/data-protection.md)', () => {
         businessId: new Types.ObjectId(),
         title: 'Two for Tuesday',
         discountType: DiscountType.BOGOF,
-        displayLabel: '2 for 1',
+        displayLabel: 'Buy 1 Get 1 Free',
         redemptionType: RedemptionType.PHONE,
         origin: OfferOrigin.SCRAPER,
         sources: source('Two for Tuesday on all large pizzas'),

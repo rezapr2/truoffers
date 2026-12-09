@@ -52,7 +52,7 @@ export function defaultLabel(dto: Pick<CreateOfferDto, 'discountType' | 'value'>
     case DiscountType.FIXED:
       return `£${dto.value ?? 0} off`;
     case DiscountType.BOGOF:
-      return '2 for 1';
+      return 'Buy 1 Get 1 Free';
     case DiscountType.FREE_ITEM:
       return 'Freebie';
     case DiscountType.MEAL_DEAL:

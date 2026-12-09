@@ -97,7 +97,7 @@ function autoLabel(f: FormState): string {
     case 'fixed':
       return v ? `£${v} off` : '£ off';
     case 'bogof':
-      return '2 for 1';
+      return 'Buy 1 Get 1 Free';
     case 'free_item':
       return 'Freebie';
     case 'meal_deal':

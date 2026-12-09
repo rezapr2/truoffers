@@ -86,7 +86,7 @@ export default function OfferCard({
 
       <div className={`px-2 pb-1 flex-1 flex flex-col ${onProfile ? 'pt-3' : 'pt-2'}`}>
         <ViewTransition name={`offer-label-${offer._id}`} share="morph">
-          <div className="font-display text-[30px] leading-[1.05] font-extrabold text-brand-deep">{offer.displayLabel}</div>
+          <div className="font-display text-[30px] leading-[1.05] font-extrabold text-brand-deep text-balance">{offer.displayLabel}</div>
         </ViewTransition>
         {onProfile ? (
           <div className="mt-1.5 text-[14.5px] font-bold text-ink-soft line-clamp-2">{offer.title}</div>

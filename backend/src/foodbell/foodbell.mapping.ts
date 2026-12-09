@@ -91,7 +91,7 @@ function cardLabel(deal: FoodbellDeal): string {
     case 'free_item':
       return 'Free item';
     case 'bogof':
-      return '2 for 1';
+      return 'Buy 1 Get 1 Free';
     case 'multi_buy':
       return deal.value > 0 && deal.label.includes('%') ? `${deal.value}% off 2nd item` : `2nd item ${pounds(deal.value)}`;
     default:

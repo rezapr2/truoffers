@@ -61,7 +61,7 @@ const OFFER_COPY_SCHEMA = {
     terms: { type: 'string', description: 'Short fair-use terms, max 140 chars' },
     displayLabel: {
       type: 'string',
-      description: 'Very short badge label, max 12 chars, e.g. "20% off", "2 for 1"',
+      description: 'Very short badge label, max 16 chars, e.g. "20% off", "Buy 1 Get 1 Free"',
     },
   },
   required: ['title', 'description', 'terms', 'displayLabel'],
@@ -164,7 +164,7 @@ export class AiService {
         title: `2 for 1${min}`,
         description: `Double up at ${name}: buy one, get one free on selected ${cuisine} dishes.`,
         terms: 'Cheapest item free. Selected items only. Not valid with other offers.',
-        displayLabel: '2 for 1',
+        displayLabel: 'Buy 1 Get 1 Free',
       },
       [DiscountType.MEAL_DEAL]: {
         title: `Meal deal special${min}`,
