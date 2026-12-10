@@ -1,5 +1,5 @@
 import type { Offer } from '@/lib/types';
-import { date } from '@/lib/format';
+import { ukDayMonth } from '@/lib/dates';
 
 export const OFFER_TYPE_LABELS: Record<string, string> = {
   percent: '% off',
@@ -50,8 +50,8 @@ export function offerSummary(offer: Offer): string {
   const parts = [how];
   if (offer.eligibleWeekdays?.length && offer.eligibleWeekdays.length < 7) parts.push(offer.eligibleWeekdays.map((d) => WEEKDAY_LABELS[d] ?? d).join(', '));
   if (offer.dailyStartTime && offer.dailyEndTime) parts.push(`${offer.dailyStartTime}–${offer.dailyEndTime}`);
-  if (offer.status === 'scheduled' && offer.startsAt) parts.push(`starts ${date(offer.startsAt, { weekday: 'long', day: 'numeric', month: 'short' })}`);
-  else if (offer.endsAt) parts.push(`${offer.status === 'expired' ? 'ended' : 'ends'} ${date(offer.endsAt, { day: 'numeric', month: 'short' })}`);
+  if (offer.status === 'scheduled' && offer.startsAt) parts.push(`starts ${ukDayMonth(offer.startsAt, { weekday: 'long', day: 'numeric', month: 'short' })}`);
+  else if (offer.endsAt) parts.push(`${offer.status === 'expired' ? 'ended' : 'ends'} ${ukDayMonth(offer.endsAt)}`);
   else parts.push('ongoing');
   return parts.join(', ');
 }

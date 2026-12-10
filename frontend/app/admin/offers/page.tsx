@@ -7,7 +7,8 @@ import { Alert, btn, EmptyState, Feedback, Pager, Spinner, StatusPill, Tabs, Tag
 import { api } from '@/lib/api';
 import { can, useAuth } from '@/lib/auth-context';
 import { useAction, useApi, useDebounced } from '@/lib/hooks';
-import { date, timeAgo } from '@/lib/format';
+import { ukDayMonth } from '@/lib/dates';
+import { timeAgo } from '@/lib/format';
 import { OFFER_TYPE_LABELS, REJECT_REASON_LABELS } from '@/app/dashboard/_components/offer-meta';
 import { AdminPage, ListToolbar, qs, RequireCapability, Table, Td, Th, useSelection } from '../_components/admin-ui';
 import { OfferDrawer, type AdminOffer } from './OfferDrawer';
@@ -213,7 +214,7 @@ function OffersModeration() {
                     )}
                   </Td>
                   <Td className="whitespace-nowrap text-[13px]">
-                    {o.startsAt ? date(o.startsAt, { day: 'numeric', month: 'short' }) : 'Now'} – {o.endsAt ? date(o.endsAt, { day: 'numeric', month: 'short' }) : 'ongoing'}
+                    {o.startsAt ? ukDayMonth(o.startsAt) : 'Now'} – {o.endsAt ? ukDayMonth(o.endsAt) : 'ongoing'}
                   </Td>
                   <Td className="whitespace-nowrap text-[13px]">{timeAgo(o.updatedAt)}</Td>
                   <Td>

@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { api, ApiError, assetUrl, upload } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useBusiness } from '@/lib/business-context';
-import { ukDateInputValue } from '@/lib/dates';
+import { ukDateInputValue, ukDayMonth } from '@/lib/dates';
 import type { Offer } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, Toggle } from '@/components/ui';
 import { CheckIcon, GiftIcon, MealBoxIcon, SparklesIcon, UploadIcon } from '@/components/icons';
@@ -110,7 +110,7 @@ function autoLabel(f: FormState): string {
 /** The card as customers will see it (spec: "Live preview card on the right"). */
 function Preview({ form, businessName, level, orderUrl }: { form: FormState; businessName: string; level: number; orderUrl?: string }) {
   const label = form.displayLabel || autoLabel(form);
-  const ends = form.ongoing || !form.endsAt ? 'Ongoing' : `Ends ${new Date(form.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+  const ends = form.ongoing || !form.endsAt ? 'Ongoing' : `Ends ${ukDayMonth(form.endsAt)}`;
   const how =
     form.redemptionType === 'code'
       ? form.code || 'YOURCODE'

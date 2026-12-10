@@ -1,5 +1,5 @@
 import type { Business, Category, Offer } from './types';
-import { endsLabel, ukDate } from './dates';
+import { endsLabel, ukDate, ukDayMonth } from './dates';
 
 // Opening hours and offer days are UK times wherever the visitor is
 const UK = 'Europe/London';
@@ -74,7 +74,7 @@ export function dayList(days: string[]): string {
  */
 export function offerTiming(offer: Pick<Offer, 'startsAt' | 'endsAt' | 'eligibleWeekdays' | 'dailyStartTime' | 'dailyEndTime' | 'maxRedemptions'>, now = new Date()): string | null {
   const bits: string[] = [];
-  if (offer.startsAt && new Date(offer.startsAt) > now) bits.push(`Starts ${ukDate(offer.startsAt, { day: 'numeric', month: 'short' })}`);
+  if (offer.startsAt && new Date(offer.startsAt) > now) bits.push(`Starts ${ukDayMonth(offer.startsAt, undefined, now)}`);
   const days = offer.eligibleWeekdays?.length ? dayList(offer.eligibleWeekdays) : '';
   const times = offer.dailyStartTime && offer.dailyEndTime ? `${offer.dailyStartTime}–${offer.dailyEndTime}` : '';
   if (days || times) bits.push(`${[days, times].filter(Boolean).join(', ')} only`);

@@ -5,7 +5,7 @@ import { useEffect, useState, ViewTransition } from 'react';
 import { api } from '@/lib/api';
 import { responsiveImage } from '@/lib/images';
 import { track } from '@/lib/analytics';
-import { ukDate } from '@/lib/dates';
+import { ukDate, ukDayMonth } from '@/lib/dates';
 import { offerHref } from '@/lib/offer-url';
 import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Business, Offer } from '@/lib/types';
@@ -177,7 +177,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
                   <Countdown endsAt={offer.endsAt} size="lg" />
                 </span>
               ) : (
-                <span className="text-sm font-extrabold">Ends {ukDate(offer.endsAt, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+                <span className="text-sm font-extrabold">Ends {ukDayMonth(offer.endsAt, { weekday: 'long', day: 'numeric', month: 'long' }, now)}</span>
               ))}
           </div>
         </div>
