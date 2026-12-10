@@ -20,6 +20,7 @@ import { Offer, OfferSchema } from '../schemas/offer.schema';
 import { Payment, PaymentSchema } from '../schemas/payment.schema';
 import { Promotion, PromotionSchema } from '../schemas/promotion.schema';
 import { BusinessStrike, BusinessStrikeSchema, Report, ReportCase, ReportCaseSchema, ReportSchema } from '../schemas/report.schema';
+import { ScrapedWebsite, ScrapedWebsiteSchema } from '../schemas/scraped-website.schema';
 import { Subscription, SubscriptionSchema } from '../schemas/subscription.schema';
 import { SupportTicket, SupportTicketSchema } from '../schemas/support.schema';
 import { User, UserSchema } from '../schemas/user.schema';
@@ -352,6 +353,7 @@ export class AdminTeamController {
       { name: AnalyticsEvent.name, schema: AnalyticsEventSchema },
       { name: LoginEvent.name, schema: LoginEventSchema },
       { name: SupportTicket.name, schema: SupportTicketSchema },
+      { name: ScrapedWebsite.name, schema: ScrapedWebsiteSchema },
     ]),
   ],
   controllers: [AdminOverviewController, AdminBusinessesController, AdminUsersController, AdminTeamController],

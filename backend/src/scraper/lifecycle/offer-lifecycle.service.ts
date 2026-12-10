@@ -29,13 +29,16 @@ import { AuditService } from '../audit/audit.service';
 import type { ExtractedOffer } from '../extraction/adapter.types';
 import { validateExtractedOffer } from '../extraction/validate-offer';
 import { RECHECK, RETENTION } from '../scraper.constants';
-import { PublishableOffer, publishedFieldsOf } from './offer-mapping';
+import { offerLinkFor, PublishableOffer, publishedFieldsOf } from './offer-mapping';
 
 function redactedSources(sources: { url: string; pageTitle?: string; checkedAt: Date }[]) {
   return sources.map((s) => ({ url: s.url, pageTitle: s.pageTitle, checkedAt: s.checkedAt, excerpt: '' }));
 }
 
 type Reviewer = { userId: string };
+
+type SiteBranches = Pick<ScrapedWebsite, 'domain' | 'businesses'>;
+type ListingLinks = Pick<Business, 'orderUrl' | 'website'> & { _id?: Types.ObjectId };
 
 /**
  * The only code that publishes, verifies, merges into or removes imported offers. Every write runs in
@@ -81,9 +84,11 @@ export class OfferLifecycleService {
     if (!validation.valid) throw new BadRequestException(validation.errors.join('; '));
   }
 
-  private offerFields(candidate: ExtractedOfferCandidateDocument, business: Pick<Business, 'orderUrl' | 'website'>, siteDomain: string) {
+  private offerFields(candidate: ExtractedOfferCandidateDocument, business: ListingLinks, site: SiteBranches | null) {
     const c = candidate.toObject() as ExtractedOfferCandidate & { _id: Types.ObjectId };
-    return { ...publishedFieldsOf(c as unknown as PublishableOffer, business, siteDomain), candidateRef: c._id, scrapedWebsiteRef: c.scrapedWebsiteRef };
+    const domain = site?.domain ?? c.domain;
+    const link = offerLinkFor({ domain, businesses: site?.businesses }, business, c.sources[0]?.url, c.branchPaths);
+    return { ...publishedFieldsOf(c as unknown as PublishableOffer, link, domain), candidateRef: c._id, scrapedWebsiteRef: c.scrapedWebsiteRef };
   }
 
   // Spec §9: candidate -> approved (published, unverified | admin_verified).
@@ -108,7 +113,7 @@ export class OfferLifecycleService {
     for (const { businessId } of resolved) {
       const business = await this.businesses.findById(businessId).lean();
       if (!business) throw new NotFoundException('Business not found');
-      const fields = this.offerFields(candidate, business, site.domain);
+      const fields = this.offerFields(candidate, business, site);
       const live = await this.offers.findOne({ dedupeKey: `${String(businessId)}:${candidate.contentFingerprint}` });
       if (live) {
         // Already live for this business: link, never duplicate.
@@ -168,7 +173,7 @@ export class OfferLifecycleService {
     const site = await this.sites.findById(candidate.scrapedWebsiteRef).lean();
     const business = await this.businesses.findById(offer.businessId).lean();
     const before = offer.toObject();
-    offer.set({ ...this.offerFields(candidate, business ?? {}, site?.domain ?? candidate.domain), verification: options.verification });
+    offer.set({ ...this.offerFields(candidate, business ?? { _id: offer.businessId }, site), verification: options.verification });
     await offer.save();
     await recountActiveOffers(this.offers, this.businesses, offer.businessId);
     if (site) await this.checkWithinADay(site._id);
@@ -234,7 +239,7 @@ export class OfferLifecycleService {
     // A business confirming an offer from its own website: live once it is verified, otherwise a moderator checks it.
     const live = isVerifiedLevel(business.verificationLevel);
     const offer = await this.offers.create({
-      ...this.offerFields(candidate, business, site.domain),
+      ...this.offerFields(candidate, business, site),
       businessId: business._id,
       status: live ? OfferStatus.ACTIVE : OfferStatus.PENDING,
       origin: OfferOrigin.SCRAPER,
@@ -407,9 +412,13 @@ export class OfferLifecycleService {
     if (!validation.valid) throw new BadRequestException(`The new terms can't be published as they are: ${validation.errors.join('; ')}`);
 
     const business = await this.businesses.findById(offer.businessId).lean();
+    const siteRef = revision.scrapedWebsiteRef ?? offer.scrapedWebsiteRef;
+    const site = siteRef ? await this.sites.findById(siteRef).select('domain businesses').lean() : null;
+    const domain = site?.domain ?? revision.domain ?? offer.sourceDomain ?? '';
+    const link = offerLinkFor({ domain, businesses: site?.businesses }, business ?? { _id: offer.businessId }, proposed.sources[0]?.url);
     const before = { status: offer.status, verification: offer.verification, ...revision.previous };
     offer.set({
-      ...publishedFieldsOf(proposed, business ?? {}, revision.domain ?? offer.sourceDomain ?? ''),
+      ...publishedFieldsOf(proposed, link, domain),
       verification: options.verification,
       status: OfferStatus.ACTIVE,
       absentChecks: 0,

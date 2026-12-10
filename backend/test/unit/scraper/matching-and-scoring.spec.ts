@@ -9,6 +9,7 @@ import {
   comparableOfPublished,
   displayLabelFor,
   fingerprintOfPublishedOffer,
+  offerLinkFor,
   redemptionTypeFor,
 } from '../../../src/scraper/lifecycle/offer-mapping';
 import { dedupeDecision, ExistingOfferView, mergeRunExtractions } from '../../../src/scraper/matching/offer-dedupe';
@@ -283,8 +284,50 @@ describe('publishing helpers', () => {
   });
 
   it('chooses how the offer is redeemed', () => {
-    expect(redemptionTypeFor('SAVE10', {})).toBe('code');
-    expect(redemptionTypeFor(undefined, { orderUrl: 'https://x.test' })).toBe('direct_link');
-    expect(redemptionTypeFor(undefined, {})).toBe('show_in_store');
+    expect(redemptionTypeFor('SAVE10', undefined)).toBe('code');
+    expect(redemptionTypeFor(undefined, 'https://x.test')).toBe('direct_link');
+    expect(redemptionTypeFor(undefined, undefined)).toBe('show_in_store');
+  });
+
+  describe('links an imported offer to the website it was found on', () => {
+    const listingId = new Types.ObjectId();
+    // A listing created from its Foodhub website, later also fed by its FeedMeOnline website.
+    const listing = { _id: listingId, website: 'https://caspianpizza.co.uk/', orderUrl: 'https://caspianpizza.co.uk/order' };
+    const feedme = {
+      domain: 'caspian-harborne.feedmeonline.co.uk',
+      businesses: [{ branchPath: '/', businessRef: listingId, extracted: { orderUrl: 'https://caspian-harborne.feedmeonline.co.uk/menu' } }],
+    };
+
+    it("uses the listing's own link when it is on that website", () => {
+      expect(offerLinkFor({ domain: 'caspianpizza.co.uk', businesses: [] }, listing, 'https://caspianpizza.co.uk/offers')).toBe('https://caspianpizza.co.uk/order');
+      expect(offerLinkFor({ domain: 'www.caspianpizza.co.uk' }, { website: 'https://caspianpizza.co.uk/' }, 'https://www.caspianpizza.co.uk/deals')).toBe('https://caspianpizza.co.uk/');
+    });
+
+    it("uses the other website's own order link, not the listing's", () => {
+      expect(offerLinkFor(feedme, listing, 'https://caspian-harborne.feedmeonline.co.uk/offers')).toBe('https://caspian-harborne.feedmeonline.co.uk/menu');
+    });
+
+    it('falls back to the page the offer was found on', () => {
+      const noOrderLink = { ...feedme, businesses: [{ branchPath: '/', businessRef: listingId }] };
+      expect(offerLinkFor(noOrderLink, listing, 'https://caspian-harborne.feedmeonline.co.uk/offers')).toBe('https://caspian-harborne.feedmeonline.co.uk/offers');
+    });
+
+    it("picks the branch matched to this listing on a website with several", () => {
+      const other = new Types.ObjectId();
+      const site = {
+        domain: 'chain.test',
+        businesses: [
+          { branchPath: '/a', businessRef: other, extracted: { orderUrl: 'https://chain.test/a/order' } },
+          { branchPath: '/b', businessRef: listingId, extracted: { orderUrl: 'https://chain.test/b/order' } },
+        ],
+      };
+      expect(offerLinkFor(site, listing, 'https://chain.test/offers')).toBe('https://chain.test/b/order');
+      expect(offerLinkFor(site, { ...listing, _id: new Types.ObjectId() }, 'https://chain.test/offers', ['/a'])).toBe('https://chain.test/a/order');
+    });
+
+    it("keeps the listing's link when the website is unknown or has no link of its own", () => {
+      expect(offerLinkFor({ domain: '' }, listing, 'https://elsewhere.test/x')).toBe('https://caspianpizza.co.uk/order');
+      expect(offerLinkFor({ domain: 'other.test' }, listing)).toBe('https://caspianpizza.co.uk/order');
+    });
   });
 });

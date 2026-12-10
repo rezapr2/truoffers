@@ -10,13 +10,14 @@ import { configureApp } from '../../src/app.setup';
 import { deriveBusinessIdentity } from '../../src/common/business-identity';
 import { ActorContext } from '../../src/common/actor-context';
 import { BusinessMemberRole, BusinessStatus, DiscountType, OfferStatus, RedemptionType, Role, SubscriptionStatus, VerificationLevel } from '../../src/common/enums';
-import { ActorKind, OfferManagedBy, OfferOrigin, OfferVerification } from '../../src/common/scraper.enums';
+import { ActorKind, AuthorisationSource, BranchMatchStatus, DomainAuthorisationStatus, OfferManagedBy, OfferOrigin, OfferVerification } from '../../src/common/scraper.enums';
 import { MVP_PLANS } from '../../src/seed/mvp-defaults';
 import { AdminAuditLog } from '../../src/schemas/admin-audit-log.schema';
 import { Business } from '../../src/schemas/business.schema';
 import { Category } from '../../src/schemas/category.schema';
 import { Offer } from '../../src/schemas/offer.schema';
 import { Plan } from '../../src/schemas/plan.schema';
+import { ScrapedWebsite } from '../../src/schemas/scraped-website.schema';
 import { SiteSettings } from '../../src/schemas/site-settings.schema';
 import { Subscription } from '../../src/schemas/subscription.schema';
 import { User } from '../../src/schemas/user.schema';
@@ -510,5 +511,59 @@ describe('MVP: verification, moderation and permissions', () => {
     expect(countOf(counted.body, sushi.slug)).toBe(0);
     const nearLeeds = await request(http).get('/api/categories?liveOffers=true&near=LS6').expect(200);
     expect(countOf(nearLeeds.body, 'kebab-test')).toBe(2);
+  });
+
+  it("merging two listings of one takeaway moves the duplicate's website across, and its offers keep their own link", async () => {
+    const businesses = app.get<Model<Business>>(getModelToken(Business.name));
+    const sites = app.get<Model<ScrapedWebsite>>(getModelToken(ScrapedWebsite.name));
+    // One takeaway imported twice: from its Foodhub website, and from its FeedMeOnline website.
+    const listing = (name: string, host: string) => ({
+      name,
+      slug: name.toLowerCase().replace(/\s+/g, '-'),
+      postcode: 'B17 9PP',
+      town: 'Birmingham',
+      website: `https://${host}/`,
+      orderUrl: `https://${host}/order`,
+      source: 'import',
+      ...deriveBusinessIdentity({ name, postcode: 'B17 9PP' }),
+    });
+    const [kept, duplicate] = await businesses.create([listing('Caspian Pizza Harborne', 'caspian-foodhub.test'), listing('Caspian Pizza', 'caspian.feedmeonline.test')]);
+    const website = (domain: string, businessRef: Types.ObjectId, suggestion?: Types.ObjectId) => ({
+      domain,
+      registrableDomain: domain,
+      seedUrl: `https://${domain}/`,
+      authorisationStatus: DomainAuthorisationStatus.AUTHORISED,
+      authorisationSource: AuthorisationSource.ADMIN_MANUAL,
+      businesses: [
+        { branchPath: '/', businessRef, matchStatus: BranchMatchStatus.CONFIRMED, matchSignals: [], suggestions: suggestion ? [{ businessRef: suggestion, score: 60, signals: ['name'] }] : [] },
+      ],
+    });
+    const [, feedme] = await sites.create([website('caspian-foodhub.test', kept._id), website('caspian.feedmeonline.test', duplicate._id, duplicate._id)]);
+    const offer = await ActorContext.run({ kind: ActorKind.ADMIN, userId: String(ids.admin), role: Role.SUPER_ADMIN }, () =>
+      offers.create({
+        businessId: duplicate._id,
+        title: '10% off delivery over £20',
+        discountType: DiscountType.PERCENT,
+        value: 10,
+        displayLabel: '10% off',
+        redemptionType: RedemptionType.DIRECT_LINK,
+        redemptionUrl: 'https://caspian.feedmeonline.test/order',
+        status: OfferStatus.ACTIVE,
+        origin: OfferOrigin.SCRAPER,
+        verification: OfferVerification.UNVERIFIED,
+        managedBy: OfferManagedBy.SCRAPER,
+        sourceDomain: 'caspian.feedmeonline.test',
+        scrapedWebsiteRef: feedme._id,
+      }),
+    );
+
+    const merged = await request(http).post(`/api/admin/businesses/${duplicate._id}/merge`).set(as('admin')).send({ intoId: String(kept._id) }).expect(201);
+    expect(merged.body.moved).toMatchObject({ offers: 1, websites: 1 });
+    const site = await sites.findById(feedme._id).lean();
+    expect(String(site!.businesses[0].businessRef)).toBe(String(kept._id));
+    expect(String(site!.businesses[0].suggestions[0].businessRef)).toBe(String(kept._id));
+    const moved = await offers.findById(offer._id).lean();
+    expect(String(moved!.businessId)).toBe(String(kept._id));
+    expect(moved!.redemptionUrl).toBe('https://caspian.feedmeonline.test/order');
   });
 });

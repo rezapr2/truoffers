@@ -1,4 +1,5 @@
 import { DiscountType, RedemptionType } from '../../common/enums';
+import { registrableDomain } from '../../common/order-link';
 import type { OfferType } from '../../common/scraper.enums';
 import type { Offer } from '../../schemas/offer.schema';
 import type { ExtractedOffer, FieldEvidence } from '../extraction/adapter.types';
@@ -61,10 +62,37 @@ export function valueFor(offer: Pick<ExtractedOffer, 'discountPercentage' | 'dis
   return offer.discountPercentage ?? offer.discountAmount ?? offer.promotionalPrice ?? 0;
 }
 
-export function redemptionTypeFor(promoCode: string | undefined, business: { orderUrl?: string; website?: string }): RedemptionType {
+export function redemptionTypeFor(promoCode: string | undefined, link: string | undefined): RedemptionType {
   if (promoCode) return RedemptionType.CODE;
-  if (business.orderUrl || business.website) return RedemptionType.DIRECT_LINK;
+  if (link) return RedemptionType.DIRECT_LINK;
   return RedemptionType.SHOW_IN_STORE;
+}
+
+type Links = { orderUrl?: string | null; website?: string | null };
+type SiteLinks = { domain: string; businesses?: { branchPath: string; businessRef?: unknown; extracted?: Links | null }[] | null };
+
+/**
+ * Where an imported offer is used: on the website it was found on. One listing can be fed by several websites (a
+ * Foodhub site and a FeedMeOnline site, say), and its own order link or website may belong to another of them, so
+ * it is used only when it is on this website. Otherwise the order link this website gave the listing's branch
+ * (one of `branchPaths`, when given), then the page the offer was found on. With no website to compare against,
+ * the listing's link as before.
+ */
+export function offerLinkFor(site: SiteLinks, business: Links & { _id?: unknown }, sourceUrl?: string, branchPaths?: string[]): string | undefined {
+  const domain = registrableDomain(site.domain);
+  const onSite = (url?: string | null): url is string => !!url && (!domain || registrableDomain(url) === domain);
+  const branches = (site.businesses ?? []).filter((b) => !branchPaths || branchPaths.includes(b.branchPath));
+  const branch =
+    branches.find((b) => business._id !== undefined && b.businessRef !== undefined && String(b.businessRef) === String(business._id)) ??
+    (branches.length === 1 ? branches[0] : undefined);
+  return (
+    [business.orderUrl, business.website].find(onSite) ??
+    [branch?.extracted?.orderUrl, sourceUrl, branch?.extracted?.website].find(onSite) ??
+    business.orderUrl ??
+    business.website ??
+    sourceUrl ??
+    undefined
+  );
 }
 
 type PublishedOfferFields = Pick<
@@ -140,7 +168,8 @@ export function composeTerms(c: Partial<ExtractedOffer>): string | undefined {
 export type PublishableOffer = Omit<ExtractedOffer, 'evidence'> & { evidence: Record<string, FieldEvidence>; flags?: string[] };
 
 // The Offer fields an extracted offer publishes as. Shared by approval, merging and applying revisions.
-export function publishedFieldsOf(c: PublishableOffer, business: { orderUrl?: string; website?: string }, siteDomain: string) {
+// `link` is where the offer is used, from offerLinkFor.
+export function publishedFieldsOf(c: PublishableOffer, link: string | undefined, siteDomain: string) {
   return {
     title: c.title,
     description: c.shortDescription,
@@ -149,9 +178,9 @@ export function publishedFieldsOf(c: PublishableOffer, business: { orderUrl?: st
     value: valueFor(c),
     displayLabel: displayLabelFor(c),
     minOrder: c.minimumOrder ?? 0,
-    redemptionType: redemptionTypeFor(c.promoCode, business),
+    redemptionType: redemptionTypeFor(c.promoCode, link),
     code: c.promoCode,
-    redemptionUrl: business.orderUrl ?? business.website ?? c.sources[0]?.url,
+    redemptionUrl: link,
     terms: composeTerms(c),
     collection: c.collectionEligible ?? true,
     delivery: c.deliveryEligible ?? true,
@@ -220,7 +249,7 @@ export function revisionValuesOf(offer: TrackedOfferFields): RevisionValues {
 }
 
 export function revisionValuesOfExtraction(extracted: PublishableOffer): RevisionValues {
-  return revisionValuesOf(publishedFieldsOf(extracted, {}, ''));
+  return revisionValuesOf(publishedFieldsOf(extracted, undefined, ''));
 }
 
 export function changedRevisionFields(previous: RevisionValues, proposed: RevisionValues): RevisionTrackedField[] {

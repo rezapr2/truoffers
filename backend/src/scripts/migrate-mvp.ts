@@ -18,6 +18,8 @@
  * 8. Cuisines get the taxonomy fields.
  * 9. Websites waiting for a weekly import check move to the daily schedule (once).
  * 9a. Offer labels reading "2 for 1" become "Buy 1 Get 1 Free" (once).
+ * 9b. Websites feeding a listing that was merged into another feed the kept listing, and imported offers link to
+ *     the website they were found on, not another website of the same listing (once).
  * 10. Indexes for every new collection.
  */
 import 'reflect-metadata';
@@ -45,6 +47,8 @@ import { SiteSettings, SiteSettingsSchema } from '../schemas/site-settings.schem
 import { Subscription, SubscriptionSchema } from '../schemas/subscription.schema';
 import { Area, AreaSchema, HelpPage, HelpPageSchema, OfferTypeConfig, OfferTypeConfigSchema, SiteContent, SiteContentSchema } from '../schemas/taxonomy.schema';
 import { User, UserSchema } from '../schemas/user.schema';
+import { registrableDomain } from '../common/order-link';
+import { offerLinkFor } from '../scraper/lifecycle/offer-mapping';
 import { loadDotEnv, MVP_PLANS, STARTER_AREAS, STARTER_BLOG_POSTS, STARTER_FAQS, STARTER_HELP_PAGES, SUPPLIER_PLANS } from '../seed/mvp-defaults';
 
 loadDotEnv();
@@ -250,6 +254,50 @@ async function main() {
       .collection('offers')
       .updateMany({ displayLabel: { $regex: /^\s*2[\s-]*for[\s-]*1\s*$/i } }, { $set: { displayLabel: 'Buy 1 Get 1 Free' } });
     return `${result.modifiedCount} offer label(s) changed from "2 for 1" to "Buy 1 Get 1 Free"`;
+  });
+
+  // 9b. Merging two listings used to leave the duplicate's websites pointing at the archived duplicate, and an offer
+  // imported from a listing's second website took the first website's link.
+  await once(db, 'imported-offer-links-v1', async () => {
+    const sites = db.collection('scrapedwebsites');
+    let branches = 0;
+    for await (const merged of db.collection('businesses').find({ mergedInto: { $exists: true, $ne: null } }, { projection: { _id: 1 } })) {
+      // Follow a chain of merges to the listing still in use.
+      let kept = merged._id;
+      for (let hops = 0; hops < 10; hops++) {
+        const next = await db.collection('businesses').findOne({ _id: kept }, { projection: { mergedInto: 1 } });
+        if (!next?.mergedInto) break;
+        kept = next.mergedInto;
+      }
+      const result = await sites.updateMany(
+        { 'businesses.businessRef': merged._id },
+        { $set: { 'businesses.$[branch].businessRef': kept } },
+        { arrayFilters: [{ 'branch.businessRef': merged._id }] },
+      );
+      branches += result.modifiedCount;
+    }
+
+    let links = 0;
+    const offers = db.collection('offers');
+    for await (const offer of offers.find({ origin: 'scraper', managedBy: 'scraper', scrapedWebsiteRef: { $exists: true, $ne: null } })) {
+      const site = await sites.findOne({ _id: offer.scrapedWebsiteRef }, { projection: { domain: 1, businesses: 1 } });
+      if (!site?.domain) continue;
+      const current = offer.redemptionUrl as string | undefined;
+      if (current && registrableDomain(current) === registrableDomain(site.domain)) continue;
+      const business = await db.collection('businesses').findOne({ _id: offer.businessId }, { projection: { orderUrl: 1, website: 1 } });
+      const candidate = offer.candidateRef ? await db.collection('extractedoffercandidates').findOne({ _id: offer.candidateRef }, { projection: { branchPaths: 1 } }) : null;
+      const sourceUrl = (offer.sources as { url?: string }[] | undefined)?.[0]?.url;
+      const link = offerLinkFor(
+        { domain: site.domain, businesses: site.businesses },
+        business ?? { _id: offer.businessId },
+        sourceUrl,
+        candidate?.branchPaths?.length ? candidate.branchPaths : undefined,
+      );
+      if (!link || link === current || registrableDomain(link) !== registrableDomain(site.domain)) continue;
+      await offers.updateOne({ _id: offer._id }, { $set: { redemptionUrl: link, ...(offer.code ? {} : { redemptionType: 'direct_link' }) } });
+      links++;
+    }
+    return `${branches} website(s) moved to the listing they were merged into; ${links} imported offer link(s) now point at the website the offer is on`;
   });
 
   // 10. Indexes (create only; nothing is dropped)

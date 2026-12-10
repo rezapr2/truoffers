@@ -150,6 +150,49 @@ describe('offer lifecycle service (spec §9)', () => {
     expect(audit[0].actor).toMatchObject({ kind: ActorKind.ADMIN, role: Role.SUPPORT_ADMIN });
   });
 
+  it("links each imported offer to the website it was found on, not the listing's other website", async () => {
+    // The listing was created from its own website; a second website (a FeedMeOnline shop) was attached later.
+    await models.businesses.updateOne({ _id: business._id }, { $set: { website: 'https://pizza-palace.test/', orderUrl: 'https://pizza-palace.test/order' } });
+    const shop = await models.sites.create({
+      domain: 'pizza-palace.feedmeonline.test',
+      registrableDomain: 'feedmeonline.test',
+      seedUrl: 'https://pizza-palace.feedmeonline.test/',
+      authorisationStatus: DomainAuthorisationStatus.AUTHORISED,
+      authorisationSource: AuthorisationSource.ADMIN_MANUAL,
+      businesses: [
+        {
+          branchPath: '/',
+          businessRef: business._id,
+          matchStatus: BranchMatchStatus.CONFIRMED,
+          matchSignals: [],
+          suggestions: [],
+          extracted: { name: 'Pizza Palace', orderUrl: 'https://pizza-palace.feedmeonline.test/menu', evidence: {} },
+        },
+      ],
+    });
+
+    const own = await candidate();
+    const fromShop = await candidate({
+      title: '10% off delivery over £15',
+      discountPercentage: 10,
+      minimumOrder: 15,
+      scrapedWebsiteRef: shop._id,
+      domain: 'pizza-palace.feedmeonline.test',
+      sources: [{ url: 'https://pizza-palace.feedmeonline.test/offers', pageTitle: 'Offers', excerpt: '10% off delivery over £15', checkedAt: new Date() }],
+    });
+
+    const approve = async (id: Types.ObjectId) => {
+      const { offerIds } = await ActorContext.run(admin, () =>
+        lifecycle.approveCandidate(String(id), { verification: OfferVerification.UNVERIFIED }, { userId: adminId }),
+      );
+      return models.offers.findById(offerIds[0]).lean();
+    };
+    const ownOffer = await approve(own._id);
+    const shopOffer = await approve(fromShop._id);
+    expect(ownOffer).toMatchObject({ businessId: business._id, redemptionUrl: 'https://pizza-palace.test/order', redemptionType: RedemptionType.DIRECT_LINK });
+    expect(shopOffer).toMatchObject({ businessId: business._id, redemptionUrl: 'https://pizza-palace.feedmeonline.test/menu', redemptionType: RedemptionType.DIRECT_LINK });
+  });
+
   it('never approves failed extractions, unresolved branches or updates to live offers', async () => {
     const failed = await candidate({ confidenceScore: 31, confidenceBand: ConfidenceBand.FAILED, status: CandidateStatus.FAILED_EXTRACTION });
     await expect(

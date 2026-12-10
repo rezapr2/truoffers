@@ -27,6 +27,7 @@ import { MenuItem, MenuItemDocument } from '../schemas/menu.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Payment, PaymentDocument } from '../schemas/payment.schema';
 import { BusinessStrike, BusinessStrikeDocument, ReportCase, ReportCaseDocument } from '../schemas/report.schema';
+import { ScrapedWebsite, ScrapedWebsiteDocument } from '../schemas/scraped-website.schema';
 import { Subscription, SubscriptionDocument } from '../schemas/subscription.schema';
 import { User, UserDocument, UserStatus } from '../schemas/user.schema';
 import { LoginEvent, LoginEventDocument } from '../schemas/login-event.schema';
@@ -58,6 +59,7 @@ export class AdminBusinessesService {
     @InjectModel(ReportCase.name) private readonly reportCases: Model<ReportCaseDocument>,
     @InjectModel(BusinessStrike.name) private readonly strikes: Model<BusinessStrikeDocument>,
     @InjectModel(LoginEvent.name) private readonly loginEvents: Model<LoginEventDocument>,
+    @InjectModel(ScrapedWebsite.name) private readonly sites: Model<ScrapedWebsiteDocument>,
     private readonly businessesService: BusinessesService,
     private readonly auth: AuthService,
     private readonly audit: AuditService,
@@ -259,14 +261,15 @@ export class AdminBusinessesService {
   }
 
   /**
-   * Merge a duplicate listing into another: offers, team, claims, menu (if the target has none), followers and
-   * a paid plan (if the target has none) move; the duplicate is archived and points at the listing kept.
+   * Merge a duplicate listing into another: offers, team, claims, menu (if the target has none), followers,
+   * a paid plan (if the target has none) and the websites it is imported from move; the duplicate is archived
+   * and points at the listing kept.
    */
   async merge(sourceId: string, targetId: string) {
     if (sourceId === targetId) throw new BadRequestException('Pick a different listing to merge into');
     const [source, target] = await Promise.all([this.load(sourceId), this.load(targetId)]);
     if (source.status === BusinessStatus.ARCHIVED) throw new BadRequestException('That listing was already merged or archived');
-    const moved = { offers: 0, duplicates: 0, members: 0, claims: 0, menu: 0, followers: 0, subscription: false };
+    const moved = { offers: 0, duplicates: 0, members: 0, claims: 0, menu: 0, followers: 0, websites: 0, subscription: false };
 
     for (const offer of await this.offers.find({ businessId: source._id })) {
       offer.businessId = target._id;
@@ -294,6 +297,20 @@ export class AdminBusinessesService {
     }
     if (!target.ownerId && source.ownerId) target.ownerId = source.ownerId;
     moved.claims = (await this.claims.updateMany({ businessId: source._id }, { $set: { businessId: target._id } })).modifiedCount;
+    // The duplicate's websites feed the kept listing from now on, so their next offers and rechecks land there
+    // (each offer still links to the website it was found on).
+    moved.websites = (
+      await this.sites.updateMany(
+        { 'businesses.businessRef': source._id },
+        { $set: { 'businesses.$[branch].businessRef': target._id } },
+        { arrayFilters: [{ 'branch.businessRef': source._id }] },
+      )
+    ).modifiedCount;
+    await this.sites.updateMany(
+      { 'businesses.suggestions.businessRef': source._id },
+      { $set: { 'businesses.$[].suggestions.$[suggestion].businessRef': target._id } },
+      { arrayFilters: [{ 'suggestion.businessRef': source._id }] },
+    );
     if (!(await this.menu.exists({ businessId: target._id }))) {
       moved.menu = (await this.menu.updateMany({ businessId: source._id }, { $set: { businessId: target._id } })).modifiedCount;
     }
