@@ -404,6 +404,54 @@ describe('scraper API, end to end', () => {
     expect(await auditActions()).toContain(AuditAction.CANDIDATE_REJECTED);
   });
 
+  it('clears many finds from the queue at once, and puts them back', async () => {
+    const template = await candidates.findById(approvable[3]).lean();
+    const { _id, openKey: _openKey, status: _status, reviewNote: _note, reviewedAt: _at, reviewedBy: _by, excerptsRedactAfter: _redact, ...fields } = template!;
+    const made = await candidates.create(
+      ['one', 'two', 'three', 'four'].map((n) => ({ ...fields, title: `Opening hours ${n}`, contentFingerprint: `irrelevant-${n}`, status: CandidateStatus.PENDING_REVIEW })),
+    );
+    const [one, two, three, four] = made.map((c) => String(c._id));
+    const bulk = (body: object, who: 'admin' | 'merchant' = 'admin') => request(http).post('/api/admin/scraper/candidates/bulk').set(as(who)).send(body);
+    const statuses = async () => (await candidates.find({ _id: { $in: made.map((c) => c._id) } }).sort({ _id: 1 }).lean()).map((c) => c.status);
+    const { PENDING_REVIEW: open, REJECTED: gone } = CandidateStatus;
+
+    await bulk({ action: 'reject', candidateIds: [one] }, 'merchant').expect(403);
+    await bulk({ action: 'reject' }).expect(400);
+    await bulk({ action: 'reject', candidateIds: [] }).expect(400);
+    await bulk({ action: 'reject', matching: { q: 'opening hours' } }).expect(400);
+
+    // The ones ticked; an approved offer among them is left alone
+    const ticked = await bulk({ action: 'reject', candidateIds: [one, two, approvable[0]], reason: 'Not an offer' }).expect(201);
+    expect(ticked.body).toEqual({ changed: 2 });
+    expect(await statuses()).toEqual([gone, gone, open, open]);
+    expect(await candidates.findById(approvable[0]).lean()).toMatchObject({ status: CandidateStatus.APPROVED });
+    const rejected = await candidates.findById(one).lean();
+    expect(rejected).toMatchObject({ reviewNote: 'Not an offer' });
+    expect(rejected).not.toHaveProperty('openKey');
+    expect(rejected!.excerptsRedactAfter).toBeInstanceOf(Date);
+
+    // Undo, except where the page text is already gone
+    await candidates.updateOne({ _id: two }, { $set: { excerptsRedactedAt: new Date() } });
+    await bulk({ action: 'restore', matching: { listedAt: new Date().toISOString() } }).expect(400);
+    expect((await bulk({ action: 'restore', candidateIds: [one, two] }).expect(201)).body).toEqual({ changed: 1 });
+    expect(await statuses()).toEqual([open, gone, open, open]);
+    const restored = await candidates.findById(one).lean();
+    expect(restored!.openKey).toBeTruthy();
+    expect(restored).not.toHaveProperty('reviewNote');
+    expect(restored).not.toHaveProperty('excerptsRedactAfter');
+
+    // Everything that matches the filters, but not what was found after the list was read
+    const list = await request(http).get('/api/admin/scraper/candidates').query({ q: 'opening hours' }).set(as('admin')).expect(200);
+    expect(list.body.total).toBe(3);
+    await candidates.collection.updateOne({ _id: made[3]._id }, { $set: { createdAt: new Date(Date.now() + 60_000) } });
+    const before = await candidates.countDocuments({ status: open });
+    expect((await bulk({ action: 'reject', matching: { q: 'opening hours', listedAt: list.body.listedAt } }).expect(201)).body).toEqual({ changed: 2 });
+    expect(await statuses()).toEqual([gone, gone, gone, open]);
+    expect(await candidates.countDocuments({ status: open })).toBe(before - 2);
+    expect(await auditActions()).toContain(AuditAction.CANDIDATES_BULK_ACTION);
+    await bulk({ action: 'reject', candidateIds: [three, four] }).expect(201);
+  });
+
   it('lets the business confirm an offer found on its website, and only that business', async () => {
     const candidateId = approvable[2];
     await request(http).post(`/api/admin/scraper/candidates/${candidateId}/request-merchant-confirmation`).set(as('admin')).expect(201);

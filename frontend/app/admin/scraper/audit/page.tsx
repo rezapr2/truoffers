@@ -7,7 +7,7 @@ import { btn, Card, EmptyState, formatDate, inputClass } from '../_components/ui
 
 const ACTIONS = [
   'candidate.approved', 'candidate.rejected', 'candidate.edited', 'candidate.merged', 'candidate.business_attached',
-  'candidate.merchant_confirmation_requested', 'candidate.reextraction_requested', 'candidate.source_blocked',
+  'candidate.merchant_confirmation_requested', 'candidate.reextraction_requested', 'candidate.source_blocked', 'candidates.bulk_action',
   'branch.match_decided', 'business.created_from_import', 'website.submitted', 'website.authorised',
   'website.authorisation_denied', 'website.paused', 'website.resumed', 'provider_policy.created', 'provider_policy.updated',
   'provider_policy.deleted', 'opt_out.added', 'opt_out.acknowledged', 'opt_out.lifted', 'removal.requested',

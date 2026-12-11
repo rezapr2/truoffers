@@ -33,6 +33,7 @@ import {
   AuthoriseWebsiteDto,
   BlockSourceDto,
   BranchDecisionDto,
+  BulkCandidatesDto,
   CrawlConfigDto,
   CreateOptOutDto,
   EditCandidateDto,
@@ -160,6 +161,11 @@ export class AdminCandidatesController {
   @Get()
   list(@Query() query: ListCandidatesQuery) {
     return this.candidates.list(query);
+  }
+
+  @Post('bulk')
+  bulk(@Body() dto: BulkCandidatesDto, @CurrentUser('userId') userId: string) {
+    return this.candidates.bulk(dto, userId);
   }
 
   @Get(':id')

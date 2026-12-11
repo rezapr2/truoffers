@@ -216,6 +216,8 @@ export interface Candidate extends Partial<Record<OfferField, unknown>> {
 
 export interface CandidateList extends Paged<Candidate> {
   openByBand: Partial<Record<ConfidenceBand, number>>;
+  // When the list was read; "all matching" leaves out anything found later
+  listedAt: string;
 }
 
 export interface AuditEntry {

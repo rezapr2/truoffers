@@ -119,6 +119,19 @@ export class ListCandidatesQuery extends PageQuery {
   @IsOptional() @IsString() @MaxLength(100) q?: string;
 }
 
+class MatchingCandidatesDto extends ListCandidatesQuery {
+  // When the admin's list was read: what the robot found since is left alone
+  @IsDateString() listedAt: string;
+}
+
+/** Clears irrelevant finds from the review queue, or puts them back: the ones ticked, or (reject only) all that match. */
+export class BulkCandidatesDto {
+  @IsIn(['reject', 'restore']) action: 'reject' | 'restore';
+  @ValidateIf((dto: BulkCandidatesDto) => !dto.matching) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @IsMongoId({ each: true }) candidateIds?: string[];
+  @IsOptional() @ValidateNested() @Type(() => MatchingCandidatesDto) matching?: MatchingCandidatesDto;
+  @IsOptional() @IsString() @MaxLength(1000) reason?: string;
+}
+
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 

@@ -233,6 +233,7 @@ export enum AuditAction {
   CANDIDATE_MERCHANT_CONFIRMATION_REQUESTED = 'candidate.merchant_confirmation_requested',
   CANDIDATE_REEXTRACTION_REQUESTED = 'candidate.reextraction_requested',
   CANDIDATE_SOURCE_BLOCKED = 'candidate.source_blocked',
+  CANDIDATES_BULK_ACTION = 'candidates.bulk_action',
   BRANCH_MATCH_DECIDED = 'branch.match_decided',
   BUSINESS_CREATED_FROM_IMPORT = 'business.created_from_import',
   WEBSITE_SUBMITTED = 'website.submitted',

@@ -55,6 +55,15 @@ export const EDITABLE_FIELDS = [
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
 const OPEN = [CandidateStatus.PENDING_REVIEW, CandidateStatus.AWAITING_MERCHANT_CONFIRMATION, CandidateStatus.NEEDS_REEXTRACTION];
+const REJECTABLE = [...OPEN, CandidateStatus.FAILED_EXTRACTION];
+
+export interface CandidateFilter {
+  status?: CandidateStatus;
+  band?: ConfidenceBand;
+  duplicate?: boolean;
+  websiteId?: string;
+  q?: string;
+}
 
 @Injectable()
 export class CandidatesService {
@@ -70,18 +79,24 @@ export class CandidatesService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(filter: { status?: CandidateStatus; band?: ConfidenceBand; duplicate?: boolean; websiteId?: string; q?: string; page?: number; limit?: number }) {
+  private query(filter: CandidateFilter) {
     const query: Record<string, unknown> = { status: filter.status ?? { $in: OPEN } };
     if (filter.band) query.confidenceBand = filter.band;
     if (filter.duplicate) query.duplicate = { $exists: true };
     if (filter.websiteId && Types.ObjectId.isValid(filter.websiteId)) query.scrapedWebsiteRef = new Types.ObjectId(filter.websiteId);
     if (filter.q) query.$or = [{ title: new RegExp(escape(filter.q), 'i') }, { domain: new RegExp(escape(filter.q), 'i') }];
+    return query;
+  }
+
+  async list(filter: CandidateFilter & { page?: number; limit?: number }) {
+    const listedAt = new Date();
+    const query = this.query(filter);
     const limit = Math.min(100, filter.limit ?? 25);
     const page = Math.max(1, filter.page ?? 1);
     const [items, total, bands] = await Promise.all([
       this.candidates
         .find(query)
-        .select('title offerType displayLabel discountPercentage discountAmount promotionalPrice promoCode domain branchPaths confidenceScore confidenceBand status duplicate conflicts flags createdAt lastCheckedAt scrapedWebsiteRef')
+        .select('title offerType displayLabel discountPercentage discountAmount promotionalPrice promoCode domain branchPaths confidenceScore confidenceBand status duplicate conflicts flags createdAt lastCheckedAt scrapedWebsiteRef excerptsRedactedAt')
         .sort({ confidenceScore: -1, createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -89,7 +104,7 @@ export class CandidatesService {
       this.candidates.countDocuments(query),
       this.candidates.aggregate([{ $match: { status: { $in: OPEN } } }, { $group: { _id: '$confidenceBand', count: { $sum: 1 } } }]),
     ]);
-    return { items, total, page, pages: Math.ceil(total / limit), openByBand: Object.fromEntries(bands.map((b) => [b._id, b.count])) };
+    return { items, total, page, pages: Math.ceil(total / limit), openByBand: Object.fromEntries(bands.map((b) => [b._id, b.count])), listedAt };
   }
 
   async detail(id: string) {
@@ -183,6 +198,68 @@ export class CandidatesService {
     await candidate.save();
     await this.audit.record({ action: AuditAction.CANDIDATE_REJECTED, targetType: 'ExtractedOfferCandidate', targetId: candidate._id, before, after: { status: candidate.status }, note: reason });
     return candidate;
+  }
+
+  /**
+   * Clears many finds from the queue at once, or puts rejected ones back. They are kept as rejected, not
+   * deleted: that is how the robot knows not to bring the same offer back on its next check.
+   */
+  async bulk(
+    input: { action: 'reject' | 'restore'; candidateIds?: string[]; matching?: CandidateFilter & { listedAt: string }; reason?: string },
+    userId: string,
+  ) {
+    const { action, candidateIds, matching, reason } = input;
+    if (!candidateIds && (action === 'restore' || !matching)) throw new BadRequestException('Select at least one offer');
+    const which: Record<string, unknown> = candidateIds
+      ? { _id: { $in: candidateIds.map((id) => new Types.ObjectId(id)) } }
+      : { ...this.query(matching!), createdAt: { $lte: new Date(matching!.listedAt) } };
+    const changed = action === 'reject' ? await this.rejectMany(which, userId, reason) : await this.restoreMany(which);
+    await this.audit.record({
+      action: AuditAction.CANDIDATES_BULK_ACTION,
+      targetType: 'ExtractedOfferCandidate',
+      after: { action, changed, ...(candidateIds ? { candidateIds } : { matching: { ...matching } }) },
+      note: reason,
+    });
+    return { changed };
+  }
+
+  private async rejectMany(which: Record<string, unknown>, userId: string, reason?: string) {
+    const now = new Date();
+    const { modifiedCount } = await this.candidates.updateMany(
+      { $and: [which, { status: { $in: REJECTABLE } }] },
+      {
+        $set: {
+          status: CandidateStatus.REJECTED,
+          reviewedBy: new Types.ObjectId(userId),
+          reviewedAt: now,
+          excerptsRedactAfter: new Date(now.getTime() + RETENTION.excerptDays * 24 * 60 * 60 * 1000),
+          ...(reason ? { reviewNote: reason } : {}),
+        },
+      },
+    );
+    return modifiedCount;
+  }
+
+  /** Only while the page text is still there: without its evidence an offer can't be reviewed. */
+  private async restoreMany(which: Record<string, unknown>) {
+    let restored = 0;
+    for (const candidate of await this.candidates.find({ $and: [which, { status: CandidateStatus.REJECTED, excerptsRedactedAt: { $exists: false } }] })) {
+      const failed = candidate.confidenceBand === ConfidenceBand.FAILED;
+      candidate.set({
+        status: failed ? CandidateStatus.FAILED_EXTRACTION : CandidateStatus.PENDING_REVIEW,
+        reviewedBy: undefined,
+        reviewedAt: undefined,
+        ...(failed ? {} : { reviewNote: undefined, excerptsRedactAfter: undefined }),
+      });
+      try {
+        await candidate.save();
+        restored++;
+      } catch (err) {
+        // The same offer is in the queue already
+        if ((err as { code?: number }).code !== 11000) throw err;
+      }
+    }
+    return restored;
   }
 
   merge(id: string, userId: string, target: { candidateId?: string; verification?: OfferVerification.UNVERIFIED | OfferVerification.ADMIN_VERIFIED }) {
