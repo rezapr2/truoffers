@@ -302,10 +302,16 @@ is provider adapter, selector adapter, JSON-LD, then generic HTML.
 platforms, and the robot recognises these three from the assets their pages use. It reads the offers
 from what the page already shows or carries for its own JavaScript, and never calls the platform's API.
 
-- **Foodhub:** the store's discounts, from the page data, or from the store data its app loads when
-  the page is rendered. Also the deals in the menu's offer categories (*Meal Deals*, *Collection
-  Offers*, *Double Saver*…), with the order types and days the menu states. Foodhub's app only loads
-  the menu in the browser, so the deals need rendering turned on and a render worker running.
+- **Foodhub:** the store's discounts as the website's *All offers* list shows them (percentage, £ off
+  and *Get a Free Gift* over a minimum spend; never the cash or app-only discounts the website leaves
+  out), each with delivery, collection or both as its *Details* say. Also the takeaway's name,
+  address, phone and opening hours (the website's Pickup hours) from the store's own record. These
+  come from the page data, or from the store data its app loads when the page is rendered. Then the
+  menu: the deals in its offer categories (*Meal Deals*, *Collection Offers*, *Double Saver*, and
+  deals listed under a singular *… Deal*), a category named as a discount (*30% OFF Munch Box*) with
+  the items it lists, and the items marked *Buy 1 Get 1 FREE* or *Buy 1 & Get 50% OFF on 2nd*.
+  Foodhub's app only loads the menu, and some discounts such as the free gift, in the browser, so
+  those need rendering turned on and a render worker running.
 - **Grub24:** the offers list, plus the deals in the menu's offer categories.
 - **FeedMeOnline** (feedmeonline.co.uk; its sites say "Designed and built by Action Prompt Ltd"): the
   offers ribbon on the homepage and the menu page (title, conditions, minimum spend, collection or
@@ -313,8 +319,8 @@ from what the page already shows or carries for its own JavaScript, and never ca
   tags the menu shows. Also the takeaway's name, address, phone and opening hours. No rendering needed.
   Every FeedMeOnline site also serves the platform's whole directory (`/takeaways/…`, `/search/…`), and
   its sitemap lists it; the robot reads only the menu page the takeaway's own homepage links to.
-- **Foodhub offers need one check before approving:** Foodhub's data doesn't say whether an offer is
-  for collection or delivery, so those offers are flagged for you to set before approving.
+- **A Foodhub discount on some days only** is flagged for you to set the days: Foodhub's data lists
+  them as numbers, and its own code counts them two different ways.
 - **A FeedMeOnline "Save 20%" badge with no offers ribbon** is read as an offer, flagged *conditions
   unconfirmed*: the page doesn't say what it applies to. Check the takeaway's menu before approving.
 - **If a platform's robots.txt blocks every bot** (as happened to one Foodhub site), the robot leaves

@@ -1,4 +1,4 @@
-import { dealBenefitText, dealTitle, OFFER_CATEGORY } from '../../src/scraper/extraction/adapters/menu-deals';
+import { dealBenefitText, dealTitle, isDealItem, OFFER_CATEGORY } from '../../src/scraper/extraction/adapters/menu-deals';
 
 describe('menu deals', () => {
   it.each([
@@ -21,5 +21,14 @@ describe('menu deals', () => {
   it('recognises offer categories, not ordinary ones', () => {
     for (const name of ['Meal Deals', 'Collection Offers', 'Double Saver', 'Special Offer', 'Promotions']) expect(OFFER_CATEGORY.test(name)).toBe(true);
     for (const name of ['Pizzas', 'Chocolate Pizza Deal', 'Kebabs', 'Drinks']) expect(OFFER_CATEGORY.test(name)).toBe(false);
+  });
+
+  it('tells a menu item that is a deal in itself from a plain dish', () => {
+    expect(isDealItem('Exclusive Deal', '8" Pizza With Fries And Drink')).toBe(true);
+    expect(isDealItem('9" Raphael Triple Deal', '')).toBe(true);
+    expect(isDealItem('Pizza', 'Any 10" pizza, fries and a can')).toBe(true);
+    expect(isDealItem('8" Chocolate Pizza', '')).toBe(false);
+    // Toppings aren't a meal.
+    expect(isDealItem('Margherita', 'Tomato and mozzarella')).toBe(false);
   });
 });

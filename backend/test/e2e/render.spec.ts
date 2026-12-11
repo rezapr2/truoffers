@@ -154,6 +154,10 @@ describe('rendering JavaScript-only websites, end to end (spec §5)', () => {
     expect(titles).toEqual([
       '10" Double Saver: Any 2 X 10" Pizzas',
       '10% off orders over £15',
+      '30% OFF Munch Box',
+      'Buy 1 & Get 50% OFF on 2nd',
+      'Buy 1 Get 1 FREE',
+      'Exclusive Deal: 8" Pizza With Fries And Drink',
       'Meal Deal 1: Any 10" Pizza, Fries & Can of Drink',
       'Offer 1: Any 8" pizza',
       'Weekday Saver: Any 12" Pizza',

@@ -16,6 +16,15 @@ function parts(description: string): number {
   return description.split(/,|&|\+|\bwith\b|\band\b/i).filter((part) => part.trim()).length;
 }
 
+// What a meal deal adds to the main item ("8\" Pizza With Fries And Drink"), unlike a list of toppings.
+const MEAL_EXTRA = /\b(fries|chips|drinks?|cans?|bottles?|pop|sides?|garlic bread|dips?|wedges|nuggets|wings|dessert)\b/i;
+
+// A menu item that is a deal in itself: named as one ("Exclusive Deal", "Family Feast"), or a meal of several things.
+export function isDealItem(rawName: string, rawDescription: string): boolean {
+  const description = collapse(rawDescription);
+  return BUNDLE.test(collapse(rawName)) || (parts(description) >= 2 && MEAL_EXTRA.test(description));
+}
+
 // "Meal Deal 3" or "8" Double Saver" alone doesn't say what the customer gets; the menu's description does.
 export function dealTitle(rawName: string, rawDescription: string): string {
   const name = collapse(rawName);

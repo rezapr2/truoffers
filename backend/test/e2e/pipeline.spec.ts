@@ -343,7 +343,7 @@ describe('scraping pipeline, end to end', () => {
 
   it('reads a Foodhub or Grub24 website’s offers from the page data straight away, recording the platform', async () => {
     for (const [host, platform, adapterId, offers] of [
-      ['fh-sultan.test', 'Foodhub', 'provider-foodhub', 2],
+      ['fh-sultan.test', 'Foodhub', 'provider-foodhub', 4],
       ['g24-caspian.test', 'Grub24', 'provider-grub24', 4],
     ] as const) {
       const site = await authorise(host);

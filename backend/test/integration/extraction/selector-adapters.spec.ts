@@ -96,7 +96,7 @@ describe('selector adapters, the suggestion engine and adapter precedence', () =
     const versions = await h.models.adapters.find({ key: 'provider-foodhub' }).sort({ version: 1 }).lean();
     expect(versions.map((v) => [v.version, v.isCurrent, v.status])).toEqual([
       ['1.0.0', false, ScraperAdapterStatus.PAUSED],
-      ['1.1.0', true, ScraperAdapterStatus.PAUSED],
+      ['1.2.0', true, ScraperAdapterStatus.PAUSED],
     ]);
     expect(versions[1].pausedReason).toBe('Checking the platform terms');
   });

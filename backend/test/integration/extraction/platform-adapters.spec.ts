@@ -49,27 +49,64 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
       expect((await adapter.canHandle(contextFor(pageOf('pizza-palace.test')))).canHandle).toBe(false);
     });
 
-    it('reads the discounts from the page data, with verbatim evidence', () => {
-      const { offers, businesses } = adapter.extractFromPage(page, ['home'], { checkedAt });
-      expect(businesses[0]).toMatchObject({ name: 'Sultan Grill', postcode: 'B45 9ZZ' });
-      // The zero-value discount is not an offer.
-      expect(offers.map((o) => o.offer.title)).toEqual(['10% off orders over £20', '35% off orders over £20']);
-      const [ten, thirtyFive] = offers.map((o) => o.offer);
-      expect(ten).toMatchObject({ offerType: 'percentage_discount', discountPercentage: 10, minimumOrder: 20, terms: 'Up to £25 off', adapterId: 'provider-foodhub' });
+    it('reads the discounts the website shows from the page data, with verbatim evidence', () => {
+      const { offers } = adapter.extractFromPage(page, ['home'], { checkedAt });
+      // The zero-value discount is not an offer, and the website leaves out cash discounts and app-only ones.
+      expect(offers.map((o) => o.offer.title)).toEqual([
+        '10% off delivery orders over £20',
+        '35% off collection orders over £20',
+        'Free gift on orders over £30',
+        '£5 off orders over £25',
+      ]);
+      const [ten, thirtyFive, gift, five] = offers.map((o) => o.offer);
+      expect(ten).toMatchObject({ discountPercentage: 10, minimumOrder: 20, terms: 'Up to £25 off', adapterId: 'provider-foodhub' });
       expect(thirtyFive).toMatchObject({ discountPercentage: 35, endDate: '2031-03-31' });
-      expect(thirtyFive.evidence.discountPercentage.method).toBe('provider:provider-foodhub@1.1.0:discountPercentage');
+      expect(thirtyFive.evidence.discountPercentage.method).toBe('provider:provider-foodhub@1.2.0:discountPercentage');
       expect(thirtyFive.evidence.discountPercentage.text).toContain('"value":35');
       expect(thirtyFive.sources[0].excerpt).toContain('"min_order":"20.00"');
+      // "Get a Free Gift": Foodhub's ITEM discount, an item of the customer's choice over a minimum spend.
+      expect(gift).toMatchObject({ offerType: 'free_item', freeItem: 'Gift', minimumOrder: 30 });
+      expect(gift.evidence.freeItem.text).toContain('"type":"ITEM"');
+      expect(five).toMatchObject({ offerType: 'fixed_discount', discountAmount: 5, minimumOrder: 25 });
       for (const offer of offers) expect(validateExtractedOffer(offer.offer, checkedAt).valid).toBe(true);
     });
 
-    it('leaves collection or delivery for the reviewer, because the page does not say which is which', () => {
+    it('reads collection or delivery from each discount’s service type, as the website’s offer details word it', () => {
       const { offers } = adapter.extractFromPage(page, ['home'], { checkedAt });
-      for (const { offer, flags } of offers) {
-        expect(flags).toContain('order_type_unconfirmed');
-        expect(offer.collectionEligible).toBeUndefined();
-        expect(offer.deliveryEligible).toBeUndefined();
-      }
+      const byTitle = Object.fromEntries(offers.map((o) => [o.offer.title, o]));
+      // 1: "Valid on Delivery orders only"; 2: "Valid on Pickup orders only"; 3: "Valid on Delivery & Pickup".
+      expect(byTitle['10% off delivery orders over £20'].offer).toMatchObject({ collectionEligible: false, deliveryEligible: true });
+      expect(byTitle['35% off collection orders over £20'].offer).toMatchObject({ collectionEligible: true, deliveryEligible: false });
+      expect(byTitle['Free gift on orders over £30'].offer).toMatchObject({ collectionEligible: true, deliveryEligible: true });
+      expect(byTitle['10% off delivery orders over £20'].offer.evidence.deliveryEligible.text).toContain('"service_type":1');
+      for (const { flags } of offers) expect(flags).toEqual([]);
+    });
+
+    it('reads the takeaway’s details from the store’s record, as the website shows them', () => {
+      const { businesses } = adapter.extractFromPage(page, ['home'], { checkedAt });
+      expect(businesses).toHaveLength(1);
+      expect(businesses[0]).toMatchObject({
+        branchPath: '/',
+        name: 'Sultan Grill',
+        telephone: '+441214960999',
+        // The town field held "rubery,birmingham"; its parts become the address's own lines.
+        address: '1 Fixture Road, Rubery, Birmingham',
+        postcode: 'B45 9ZZ',
+        town: 'Rubery',
+        website: 'https://fh-sultan.test/',
+        // The website's Pickup hours, with Foodhub's day prefixes dropped and a session past midnight kept.
+        openingHours: {
+          monday: '16:00–23:00',
+          tuesday: '16:00–23:00',
+          wednesday: '16:00–23:00',
+          thursday: '16:00–23:00',
+          friday: '12:00–14:00, 16:00–01:30',
+          saturday: '12:00–14:00, 16:00–01:30',
+          sunday: '16:00–23:00',
+        },
+      });
+      expect(businesses[0].evidence.openingHours.method).toBe('provider:provider-foodhub@1.2.0:openingHours');
+      expect(businesses[0].evidence.address.text).toContain('"street":"Fixture Road"');
     });
 
     it('tells a render which data to wait for: the store, not the menu or other requests', () => {
@@ -97,14 +134,47 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
       const store = { url: 'https://fh-app.test/api/consumer/store', json: foodhubStoreResponse() };
       const menu = { url: 'https://fh-app.test/api/consumer/store/9002/menu/foodhub/friday.json', json: foodhubMenuResponse() };
 
-      it('reads the store’s discounts, once each', () => {
-        const again = { url: 'https://fh-app.test/api/consumer/store/9002/advanced_discounts', json: { advanced_discounts: [FOODHUB_DISCOUNT, { ...FOODHUB_DISCOUNT, value: 20, menu_item_id: 777 }] } };
+      it('reads the store’s discounts, once each, including one the page’s own data left out', () => {
+        const gift = { ...FOODHUB_DISCOUNT, value: 0, type: 'ITEM', min_order: '34.00' };
+        const again = {
+          url: 'https://fh-app.test/api/consumer/store/9002/advanced_discounts',
+          json: { advanced_discounts: [FOODHUB_DISCOUNT, { ...FOODHUB_DISCOUNT, value: 20, menu_item_id: 777, days: '1,7' }, gift] },
+        };
         const { offers } = adapter.extractFromPage(renderedPage([store, again]), ['home'], { checkedAt });
-        expect(offers.map((o) => o.offer.title)).toEqual(['10% off orders over £15', '20% off orders over £15']);
+        expect(offers.slice(0, 3).map((o) => o.offer.title)).toEqual(['10% off orders over £15', '20% off orders over £15', 'Free gift on orders over £34']);
         expect(offers[0].offer).toMatchObject({ discountPercentage: 10, minimumOrder: 15, terms: 'Up to £20 off' });
         expect(offers[0].offer.evidence.discountPercentage.text).toContain('"value":10');
-        // A discount tied to a menu item it doesn't name waits for the reviewer.
-        expect(offers[1].flags).toContain('single_item_unconfirmed');
+        // A discount tied to a menu item it doesn't name, or on some days only, waits for the reviewer: Foodhub's
+        // own code numbers the days two different ways.
+        expect(offers[1].flags).toEqual(['weekdays_unconfirmed', 'single_item_unconfirmed']);
+      });
+
+      it('reads the takeaway’s details from the store the app loaded when the page’s own data is empty', () => {
+        const { businesses } = adapter.extractFromPage(renderedPage([store]), ['home'], { checkedAt });
+        expect(businesses).toEqual([
+          expect.objectContaining({
+            name: 'Marco Pizza',
+            telephone: '+441214960888',
+            address: '2 Fixture Road, Northfield',
+            postcode: 'B31 9ZZ',
+            town: 'Birmingham',
+            openingHours: expect.objectContaining({ monday: '16:00–23:00', sunday: '16:00–23:00' }),
+          }),
+        ]);
+      });
+
+      it('reads nothing from the page’s text once it has the store’s record: the text only restates that data', () => {
+        // A rendered offers page with an offer's details opened, and the footer's lines run together.
+        const empty = Buffer.from(JSON.stringify({ initConfig: '{}', store: {} })).toString('base64');
+        const html =
+          `<html><body><input type="hidden" id="prerender-data" value="${empty}"><h2>All offers</h2><div>Get 20% OFF</div><div>Valid on Pickup orders only</div>` +
+          `<div>Up to £25 savings</div><footer>Marco Pizza2 Fixture Road, NorthfieldDetailsAbout Marco Pizza Offers B31 9ZZ</footer></body></html>`;
+        const url = 'https://fh-app.test/offers';
+        const page: LoadedPage = { url, finalUrl: url, status: 200, html, $: cheerio.load(html), nofollow: false, fetchedAt: checkedAt, dataResponses: [store] };
+        const { offers, businesses } = adapter.extractFromPage(page, ['offers'], { checkedAt });
+        expect(offers.map((o) => o.offer.title)).toEqual(['10% off orders over £15']);
+        expect(businesses).toHaveLength(1);
+        expect(businesses[0].address).toBe('2 Fixture Road, Northfield');
       });
 
       it('does not report the store’s discount a second time when the page’s structured data restates it', () => {
@@ -132,16 +202,30 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
         expect(Object.keys(byTitle).sort()).toEqual([
           '10" Double Saver: Any 2 X 10" Pizzas',
           '10% off orders over £15',
+          '30% OFF Munch Box',
+          'Buy 1 & Get 50% OFF on 2nd',
+          'Buy 1 Get 1 FREE',
+          'Exclusive Deal: 8" Pizza With Fries And Drink',
           'Meal Deal 1: Any 10" Pizza, Fries & Can of Drink',
           'Offer 1: Any 8" pizza',
           'Weekday Saver: Any 12" Pizza',
         ]);
+        // In a category named in the singular, an item that is a deal itself counts; a plain chocolate pizza doesn't.
+        expect(byTitle['Exclusive Deal: 8" Pizza With Fries And Drink']).toMatchObject({ offerType: 'meal_deal', promotionalPrice: 6.49 });
+        // A category named as a discount is one offer, on the items it lists that can be ordered.
+        expect(byTitle['30% OFF Munch Box']).toMatchObject({ offerType: 'percentage_discount', discountPercentage: 30, applicableProducts: ['Classic Munch Box', 'Spicy Munch Box'] });
+        // Items the menu marks BOGOF or BOGOH, as the website's offers list shows them: one offer each, "on select items".
+        expect(byTitle['Buy 1 Get 1 FREE']).toMatchObject({ offerType: 'buy_one_get_one_free', applicableProducts: ['12" Pepperoni', '12" Hawaiian'] });
+        expect(byTitle['Buy 1 Get 1 FREE'].collectionEligible).toBeUndefined();
+        expect(byTitle['Buy 1 & Get 50% OFF on 2nd']).toMatchObject({ offerType: 'multi_buy', applicableProducts: ['10" Veggie'] });
+        // Half price on the second item is not 50% off the order.
+        expect(byTitle['Buy 1 & Get 50% OFF on 2nd'].discountPercentage).toBeUndefined();
         expect(byTitle['10" Double Saver: Any 2 X 10" Pizzas']).toMatchObject({ offerType: 'multi_buy', promotionalPrice: 15.99 });
         expect(byTitle['Meal Deal 1: Any 10" Pizza, Fries & Can of Drink']).toMatchObject({ offerType: 'meal_deal', promotionalPrice: 11.99 });
         expect(byTitle['Offer 1: Any 8" pizza']).toMatchObject({ promotionalPrice: 4.99, collectionEligible: true, deliveryEligible: false });
         expect(byTitle['Weekday Saver: Any 12" Pizza'].eligibleWeekdays).toEqual(['mon', 'tue', 'wed', 'thu', 'fri']);
         const deal = byTitle['Meal Deal 1: Any 10" Pizza, Fries & Can of Drink'];
-        expect(deal.evidence.promotionalPrice.method).toBe('provider:provider-foodhub@1.1.0:promotionalPrice');
+        expect(deal.evidence.promotionalPrice.method).toBe('provider:provider-foodhub@1.2.0:promotionalPrice');
         expect(deal.sources[0].excerpt).toContain('"price":"11.99"');
         for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
       });
