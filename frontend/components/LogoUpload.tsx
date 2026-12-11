@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { errorMessage, upload } from '@/lib/api';
 import BusinessLogo from './BusinessLogo';
 import { btn } from './ui';
 
 /** A takeaway's round logo, as customers see it, with Upload or Replace and Remove. `value` is the uploaded URL, or empty for none. */
-export default function LogoUpload({ name, value, onChange }: { name?: string; value?: string; onChange: (url: string) => void }) {
+export default function LogoUpload({ name, value, onChange, note }: { name?: string; value?: string; onChange: (url: string) => void; note?: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +48,7 @@ export default function LogoUpload({ name, value, onChange }: { name?: string; v
             </button>
           )}
         </div>
+        {note && <span className="text-[12.5px] font-bold text-ink-soft leading-snug">{note}</span>}
         <span className="text-[12.5px] text-muted leading-snug">Square JPEG, PNG or WebP, at least 400×400. Without one, customers see the first letter.</span>
         {error && <span className="text-[12.5px] font-bold text-danger">{error}</span>}
       </div>

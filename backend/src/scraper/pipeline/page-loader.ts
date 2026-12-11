@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import type { LoadedPage } from '../extraction/adapter.types';
 import { CrawlDeniedError, CrawlGateService, GateContext, PAGE_LEVEL_DENIALS } from '../safety/crawl-gate.service';
-import { FetchFailedError } from '../safety/errors';
+import { FetchDeniedError, FetchFailedError } from '../safety/errors';
 import { PageBudget } from '../safety/page-budget.service';
 import { DomainRateLimiter } from '../safety/rate-limiter.service';
 import { pageDirectives } from '../safety/robots-directives';
@@ -64,6 +64,32 @@ export class PageLoader {
     } catch (err) {
       if (err instanceof CrawlDeniedError && PAGE_LEVEL_DENIALS.has(err.denial)) return this.skip(url, err.message);
       if (err instanceof FetchFailedError && (PAGE_LEVEL_FETCH_FAILURES.has(err.code) || !err.retryable)) return this.skip(url, err.message);
+      throw err;
+    }
+  }
+
+  /**
+   * An image (the takeaway's logo) through the same gate, robots.txt and rate limit; not counted against the page
+   * cap. Null when it may not be fetched or isn't there: a missing logo never fails the run. A cancelled run, an
+   * emergency stop or a paused website still stops it.
+   */
+  async fetchImage(url: string): Promise<Buffer | null> {
+    const settings = await this.deps.settings.get();
+    try {
+      const response = await this.deps.fetcher.fetch(url, {
+        purpose: 'image',
+        signal: this.ctx.signal,
+        extraNeverCrawlDomains: settings.extraNeverCrawlDomains,
+        beforeRequest: async (hop) => {
+          await this.deps.gate.assertRequestAllowed(hop, this.gateContext());
+          await this.throttle(hop, true);
+        },
+      });
+      if (response.status < 200 || response.status >= 300 || !response.raw?.length) return this.skip(url, `answered ${response.status}`);
+      return response.raw;
+    } catch (err) {
+      if (err instanceof CrawlDeniedError && !PAGE_LEVEL_DENIALS.has(err.denial)) throw err;
+      if (err instanceof FetchDeniedError || err instanceof FetchFailedError) return this.skip(url, err.message);
       throw err;
     }
   }

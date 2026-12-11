@@ -14,6 +14,23 @@ export const FETCH_LIMITS = {
   maxRedirects: 5,
 } as const;
 
+// A takeaway's logo, taken from its homepage (scraper/lifecycle/website-logos.ts).
+export const LOGO_LIMITS = {
+  maxBytes: 2 * 1024 * 1024,
+  // Decoding more pixels than this would need more memory than the worker has (about 25 MB for 2500 x 2500)
+  maxInputPixels: 2500 * 2500,
+  // Smaller, or stranger in shape, and it's an icon or a banner rather than a logo
+  minSide: 32,
+  minLongSide: 96,
+  maxAspect: 6,
+  // Wider than this, a square icon from the same website reads better in the round badge
+  wideAspect: 2.5,
+  // Stored as a square PNG at most this many pixels across
+  size: 512,
+  // Images tried per run at most
+  maxTries: 4,
+} as const;
+
 export const ROBOTS_LIMITS = {
   cacheMs: 24 * 60 * 60 * 1000,
   unreachableCacheMs: 60 * 60 * 1000,

@@ -80,6 +80,8 @@ export interface Business {
   socialLinks?: { facebook?: string; instagram?: string; tiktok?: string; x?: string };
   menuPdfUrl?: string;
   logoUrl?: string;
+  // 'website' when the logo was taken from the takeaway's own website; absent when a person uploaded it
+  logoSource?: 'website';
   coverUrl?: string;
   photos: string[];
   reviews: ReviewsCache;

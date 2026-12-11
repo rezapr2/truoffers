@@ -62,6 +62,8 @@ export const BUSINESS_INTERNAL_FIELDS = [
   'fhrsPickedPostcode',
   'locationCheckedAt',
   'openingHoursCheckedAt',
+  'logoSourceUrl',
+  'logoRejectedUrl',
   // The Foodbell connection (store id, sync state); the public "Foodbell partner" tag is isFoodbellClient
   'foodbell',
 ] as const;

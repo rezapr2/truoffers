@@ -20,8 +20,9 @@ export default function BotPage() {
         <section className="space-y-3">
           <p>
             TruOffersBot reads the public offers page of a takeaway’s own website, so customers searching TruOffers see
-            that takeaway’s current deals. It only visits websites our team has added and checked. Nothing it finds is
-            published until a person at TruOffers or the takeaway itself has reviewed it.
+            that takeaway’s current deals. It only visits websites our team has added and checked. No offer it finds is
+            published until a person at TruOffers or the takeaway itself has reviewed it. Opening hours and the takeaway’s
+            logo go on its listing straight away, unless the takeaway has set its own.
           </p>
           <p>Every request it makes carries this User-Agent, which never changes:</p>
           <Code>{USER_AGENT}</Code>
@@ -35,6 +36,7 @@ export default function BotPage() {
             <li>It never logs in, fills in forms, adds items to a basket, or tries to get past a CAPTCHA or rate limit.</li>
             <li>It never visits marketplaces such as Just Eat, Uber Eats or Deliveroo, or search engines, maps and social networks.</li>
             <li>It doesn’t keep copies of your pages: only the offer details and a short quote (500 characters at most) showing where each detail came from.</li>
+            <li>The only image it fetches is your logo, from your home page, for your listing. It keeps a resized copy, and doesn’t fetch it again while it stays the same.</li>
           </ul>
         </section>
 
@@ -65,7 +67,7 @@ export default function BotPage() {
           <p>
             If you run a takeaway and don’t want your offers imported,{' '}
             <Link href="/removal-request" className="text-primary font-bold hover:text-primary-dark">send a removal request</Link>.
-            It takes effect straight away: imported offers are taken down and we stop visiting the website.
+            It takes effect straight away: imported offers are taken down, the opening hours and logo taken from your website are removed, and we stop visiting it.
           </p>
           <p>
             Prefer to manage your offers yourself?{' '}

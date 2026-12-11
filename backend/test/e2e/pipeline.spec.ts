@@ -2,7 +2,9 @@ import { getConnectionToken, getModelToken, MongooseModule } from '@nestjs/mongo
 import { Test, TestingModule } from '@nestjs/testing';
 import type Redis from 'ioredis';
 import { Connection, Model, Types } from 'mongoose';
+import sharp from 'sharp';
 import { deriveBusinessIdentity } from '../../src/common/business-identity';
+import { StorageService } from '../../src/platform/storage.service';
 import {
   AuthorisationSource,
   BranchMatchStatus,
@@ -212,6 +214,45 @@ describe('scraping pipeline, end to end', () => {
     await businesses.updateOne({ _id: listing._id }, { $set: { openingHours: { monday: 'Closed' }, openingHoursSource: 'manual' } });
     await waitForRun((await runs.startRun((await sites.findById(site._id))!)).job.runId, finished);
     expect((await businesses.findById(listing._id).lean())?.openingHours).toEqual({ monday: 'Closed' });
+  });
+
+  it('puts the logo from the homepage on a matched listing, fetched once, and never over one a person set or took off', async () => {
+    const logo = await sharp({ create: { width: 300, height: 300, channels: 3, background: { r: 200, g: 20, b: 20 } } }).png().toBuffer();
+    server.route('curry-house.test', '/img/logo.png', (_req, res) => res.writeHead(200, { 'Content-Type': 'image/png' }).end(logo));
+    const details = { name: 'Curry House', postcode: 'S1 4GF', phone: '0114 496 0456' };
+    const listing = await businesses.create({ ...details, slug: 'curry-house', ...deriveBusinessIdentity(details) });
+    const site = await authorise('curry-house.test');
+    const check = async () => waitForRun((await runs.startRun((await sites.findById(site._id))!)).job.runId, finished);
+    const logoFetches = () => server.requestsFor('curry-house.test').filter((r) => r.path === '/img/logo.png').length;
+    const current = async () => (await businesses.findById(listing._id).lean())!;
+
+    const stages = await check();
+    const taken = await current();
+    expect(taken).toMatchObject({ logoSource: 'website', logoSourceUrl: server.url('curry-house.test', '/img/logo.png') });
+    expect(taken.logoUrl).toMatch(/^\/api\/files\/public\/\d{4}\/\d{2}\/[a-f0-9]{32}\.png$/);
+    const storage = moduleRef.get(StorageService);
+    const copy = await storage.read(storage.keyFromUrl(taken.logoUrl)!);
+    expect(await sharp(copy.buffer).metadata()).toMatchObject({ format: 'png', width: 300, height: 300 });
+    expect(stages.find((s) => s.type === ImportJobType.MATCH_BUSINESS)?.resultCounts).toMatchObject({ logosUpdated: 1 });
+    expect(server.requestsFor('curry-house.test').every((r) => r.userAgent === botUserAgent())).toBe(true);
+
+    // The website still shows the same logo: nothing is fetched again
+    await check();
+    expect(logoFetches()).toBe(1);
+    expect((await current()).logoUrl).toBe(taken.logoUrl);
+
+    // Taken off by a person (businesses.service): not taken again
+    await businesses.updateOne({ _id: listing._id }, { $unset: { logoUrl: 1, logoSource: 1, logoSourceUrl: 1 }, $set: { logoRejectedUrl: taken.logoSourceUrl } });
+    await check();
+    expect((await current()).logoUrl).toBeUndefined();
+
+    // A logo a person uploaded is never replaced
+    const uploaded = `/api/files/public/2026/12/${'a'.repeat(32)}.png`;
+    await businesses.updateOne({ _id: listing._id }, { $set: { logoUrl: uploaded }, $unset: { logoRejectedUrl: 1 } });
+    await check();
+    expect(await current()).toMatchObject({ logoUrl: uploaded });
+    expect((await current()).logoSource).toBeUndefined();
+    expect(logoFetches()).toBe(1);
   });
 
   it('merges a second run into the same candidates instead of duplicating them', async () => {

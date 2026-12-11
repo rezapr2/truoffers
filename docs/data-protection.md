@@ -14,8 +14,9 @@ from that site and extracts two things:
 - the promotions it advertises.
 
 No offer is published automatically. Every imported offer waits in a review queue until an
-administrator approves it or the business confirms it. Opening hours are the one exception: they
-reach a listing already matched to the website, unless the business or an administrator has set them.
+administrator approves it or the business confirms it. Opening hours and the logo are the exceptions:
+they reach a listing already matched to the website, unless the business or an administrator has set
+them. A logo a person took off the listing is not taken again.
 
 The robot only visits websites an administrator has authorised. It never visits:
 
@@ -86,6 +87,7 @@ sole trader or partnership, or where contact details identify a person.
 | --- | --- | --- |
 | Business name, phone number, address and postcode | Contact and footer blocks, structured data (JSON-LD) | `ScrapedWebsite.businesses[].extracted`; `Business` once an admin creates or links a listing |
 | Opening hours | The same blocks, and structured data | `ScrapedWebsite.businesses[].extracted`; `Business.openingHours` as soon as the website is matched to a listing, without a review. Removed on an opt-out |
+| The business's logo. Not personal data, unless it shows a person, such as the owner's face | The homepage only: the logo it declares in its structured data, the logo in its header, or the icon it gives phones; only images on the website's own domain | `Business.logoUrl`: our own copy, a square PNG at most 512 pixels across, as soon as the website is matched to a listing that has no logo a person uploaded, without a review. The address of the image on the website in `Business.logoSourceUrl` (internal); a logo a person took off in `Business.logoRejectedUrl` (internal), so it isn't taken again. Removed, and our copy deleted, on an opt-out |
 | Offer terms (title, discount, dates, promo code, conditions) | Offer and menu pages | `ExtractedOfferCandidate`; `Offer` once approved |
 | Short page excerpts supporting each extracted value | The same pages | `sources[].excerpt` and `evidence` on candidates and imported offers |
 | Adapter builder output: offer excerpts (up to 300 characters) and, in test results, the branch name, phone, address and postcode each example website showed | Example websites an administrator picked | `WebsiteFingerprint.examples`; `ScraperAdapter.testResults` |
@@ -101,7 +103,7 @@ sole trader or partnership, or where contact details identify a person.
 The robot does not collect:
 
 - reviews or customer names;
-- images;
+- images, apart from the business's logo (above);
 - anything behind a login;
 - anything from pages marked `noindex`.
 
@@ -121,6 +123,10 @@ The robot does not collect:
   are never contacted, so the robot never appears in the business's analytics. Data the page's own
   scripts load from the website while it renders, such as its menu, is read in memory and never
   stored; only the offers extracted from it, with short excerpts, are kept.
+- **One image per website, and rarely.** The logo is fetched only for a website matched to a
+  listing that needs one: at most 4 images per check, from the website's own domain, through the
+  same permission checks, robots.txt and rate limit as pages. It isn't fetched again while the
+  website shows the same one. Only a resized copy is stored, never the original file.
 - **Claim links are never stored.** Only a hash is kept. The messages an administrator copies are
   generated on the spot and not saved.
 - **Template matching reuses what it has.** Matching a website against templates reuses traits read
@@ -138,6 +144,7 @@ The robot does not collect:
 | Excerpts on revisions that were applied, discarded or closed | 90 days after the decision, then redacted |
 | Revisions and their excerpts for a domain that opted out or was the subject of a removal request | Pending ones closed and excerpts redacted immediately |
 | Claim invitations and contact notes | Deleted a year after the link expired, was used or was replaced |
+| A logo copied from a website | While the listing shows it. Deleted when the website shows a different one, when a person replaces or removes it, and at once on an opt-out or removal request |
 | Job run records | 180 days (TTL index) |
 | Intermediate run data (stage hand-over between queue jobs) | Deleted when the run ends; a nightly job clears runs that never finished |
 | Opt-out records and requester emails | While the opt-out is in force, so the domain stays excluded |
@@ -188,7 +195,8 @@ administrator:
 5. Changes waiting for review on its offers are closed, and their excerpts are redacted. The website
    is no longer rechecked.
 6. Listings created from that website that no business has claimed are hidden (`suspended`) until
-   an administrator reviews them.
+   an administrator reviews them. Opening hours and logos taken from the website are removed from
+   every listing linked to it, and our copies of the logos are deleted.
 7. Administrators see the request in the unacknowledged opt-out queue.
 
 An opted-out website stays excluded from template matching and network discovery: a network

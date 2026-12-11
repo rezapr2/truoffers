@@ -201,6 +201,11 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
   admin types in are never overwritten; clearing every day hands them back to the robot. A connected Foodbell
   site's hours beat both. Hours that can't be read for certain ("5 - 11", "till late") are left out, and
   Google's are dropped if it hasn't confirmed them for 30 days, as its terms require (`src/opening-hours`).
+- **Logos** — owners upload one in the dashboard and admins in the business drawer. A listing matched to
+  a website without one gets the website's logo from the import robot: the logo in its structured data or
+  header, or the icon it gives phones (same domain only; no SVG). It's stored as our own square PNG, a
+  wordmark centred on its own background colour so the round badge doesn't cut it off. An uploaded logo is
+  never replaced, and one a person removes isn't taken again (`scraper/lifecycle/website-logos.ts`).
 - **Food hygiene ratings** — each takeaway is matched to the Food Standards Agency's register by name
   and postcode (no key needed) and its profile shows the official badge and the inspection date,
   including Wales's bilingual badge and Scotland's Pass / Improvement Required. New and edited listings
@@ -223,8 +228,8 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
 
 Admins submit takeaway websites; the robot crawls **only authorised, permitted pages** and turns
 what it finds into offer candidates with field-by-field evidence. **No offer is published or
-verified until an admin approves it or the business confirms it** (a matched listing's opening hours are
-filled in without a review). Data handling is documented in
+verified until an admin approves it or the business confirms it** (a matched listing's opening hours and
+logo are filled in without a review). Data handling is documented in
 [docs/data-protection.md](docs/data-protection.md).
 
 ```

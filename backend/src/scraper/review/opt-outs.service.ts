@@ -4,6 +4,8 @@ import { Model, Types } from 'mongoose';
 import { BusinessStatus } from '../../common/enums';
 import { ACTIVE_IMPORT_JOB_STATUSES, AuditAction, DomainAuthorisationStatus, OptOutSource } from '../../common/scraper.enums';
 import { dropCollectedHours } from '../../opening-hours/collected-hours';
+import { dropWebsiteLogos } from '../../common/website-logo';
+import { StorageService } from '../../platform/storage.service';
 import { Business, BusinessDocument } from '../../schemas/business.schema';
 import { DomainOptOut, DomainOptOutDocument } from '../../schemas/domain-opt-out.schema';
 import { ImportJob, ImportJobDocument } from '../../schemas/import-job.schema';
@@ -45,6 +47,7 @@ export class OptOutsService {
     private readonly runs: RunsService,
     private readonly audit: AuditService,
     private readonly retention: RetentionService,
+    private readonly storage: StorageService,
   ) {}
 
   async create(input: NewOptOut) {
@@ -83,6 +86,7 @@ export class OptOutsService {
     const removal = await this.lifecycle.removeImportedOffersForSites(siteIds, input.source === OptOutSource.PUBLIC_FORM ? 'Removal requested' : 'Opted out');
     const linked = sites.flatMap((s) => (s.businesses ?? []).flatMap((b) => (b.businessRef ? [b.businessRef] : [])));
     await dropCollectedHours(this.businesses, 'website', { _id: { $in: linked } });
+    const logosRemoved = await dropWebsiteLogos(this.businesses, this.storage, { _id: { $in: linked } });
     const builderOutput = await this.retention.redactTemplateExamplesFor(sites.map((s) => s.domain));
 
     // Listings that exist only because of the import are hidden until an admin reviews them.
@@ -95,7 +99,7 @@ export class OptOutsService {
       action: input.source === OptOutSource.PUBLIC_FORM ? AuditAction.REMOVAL_REQUESTED : AuditAction.OPT_OUT_ADDED,
       targetType: 'DomainOptOut',
       targetId: optOut._id,
-      after: { domain, websites: sites.map((s) => s.domain), offersRemoved: removal.removed, listingsHidden: hidden.modifiedCount, ...builderOutput },
+      after: { domain, websites: sites.map((s) => s.domain), offersRemoved: removal.removed, listingsHidden: hidden.modifiedCount, logosRemoved, ...builderOutput },
       note: input.reason,
     });
     return { optOut, websites: sites.length, offersRemoved: removal.removed, listingsHidden: hidden.modifiedCount };

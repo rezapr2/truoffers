@@ -36,10 +36,12 @@ import { AdapterRegistry } from '../extraction/adapter-registry.service';
 import { BuiltinAdapter, mergeBusinesses } from '../extraction/adapters/builtin-adapter';
 import type { AiOfferExtractor } from '../extraction/ai/ai-offer-extractor';
 import { promotionalTextBlocks } from '../extraction/html-blocks';
+import { LogoCandidate, logoCandidates } from '../extraction/logo';
 import { classifyPage, isCrawlablePath, pagePriority } from '../extraction/page-classifier';
 import { validateExtractedOffer } from '../extraction/validate-offer';
 import { comparableOfPublished } from '../lifecycle/offer-mapping';
 import { RecheckService } from '../lifecycle/recheck.service';
+import { WebsiteLogosService } from '../lifecycle/website-logos';
 import { RECHECKED_STATUSES } from '../lifecycle/recheck-rules';
 import { BusinessMatcherService } from '../matching/business-matcher.service';
 import { dedupeDecision, ExistingOfferView, MergedExtraction, mergeRunExtractions } from '../matching/offer-dedupe';
@@ -107,6 +109,8 @@ interface AnalyseOutput extends PageExtractionOutput {
   adapterVersion: string;
   homepageUrl: string;
   plan: DiscoveredPage[];
+  // Where the homepage shows the takeaway's logo, best first (only fetched for a matched listing, when matching)
+  logos?: LogoCandidate[];
 }
 
 type RunOutputs = Partial<Record<ImportJobType, Record<string, any>>>;
@@ -141,6 +145,7 @@ export class PipelineService {
     private readonly matcher: BusinessMatcherService,
     private readonly recheck: RecheckService,
     private readonly renderer: RenderService,
+    private readonly logos: WebsiteLogosService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(AI_OFFER_EXTRACTOR) private readonly ai: AiOfferExtractor,
   ) {}
@@ -309,7 +314,8 @@ export class PipelineService {
 
     await ctx.progress(2, 3, 'Reading loaded pages');
     const extracted = await this.extractLoaded(loader, plan, adapter, wctx);
-    const output: AnalyseOutput = { ...extracted, adapterId: adapter.id, adapterVersion: adapter.version, homepageUrl, plan };
+    const logos = logoCandidates(homepage.$, homepage.finalUrl, site.domain);
+    const output: AnalyseOutput = { ...extracted, adapterId: adapter.id, adapterVersion: adapter.version, homepageUrl, plan, logos };
     return {
       output: output as unknown as Record<string, unknown>,
       resultCounts: {
@@ -318,6 +324,7 @@ export class PipelineService {
         domainsDiscovered: registered,
         businesses: extracted.businesses.length,
         offers: extracted.offers.length,
+        logoCandidates: logos.length,
       },
       next: ImportJobType.DISCOVER_OFFER_PAGES,
     };
@@ -600,7 +607,9 @@ export class PipelineService {
       ),
     ).slice(0, INTAKE_LIMITS.maxBranchesPerSite);
 
-    const counts = { branches: found.length, autoMatched: 0, needsReview: 0, newProposed: 0, keptDecisions: 0, hoursUpdated: 0 };
+    const counts = { branches: found.length, autoMatched: 0, needsReview: 0, newProposed: 0, keptDecisions: 0, hoursUpdated: 0, logosUpdated: 0 };
+    // Listings this website is matched to: they get its hours and logo
+    const matched: Types.ObjectId[] = [];
     const now = new Date();
     for (const [index, business] of found.entries()) {
       await ctx.progress(index, found.length, `Matching ${business.branchPath}`);
@@ -624,6 +633,7 @@ export class PipelineService {
           { _id: site._id, 'businesses.branchPath': business.branchPath },
           { $set: { 'businesses.$.extracted': snapshot, 'businesses.$.lastSeenAt': now } },
         );
+        if (existing.matchStatus === BranchMatchStatus.CONFIRMED && existing.businessRef) matched.push(existing.businessRef);
         if (existing.matchStatus === BranchMatchStatus.CONFIRMED && (await this.updateHours(existing.businessRef, business))) counts.hoursUpdated++;
         counts.keptDecisions++;
         continue;
@@ -660,7 +670,13 @@ export class PipelineService {
           { $set: { 'importSource.lastCheckedAt': now } },
         );
       }
+      if (decision.status === BranchMatchStatus.AUTO_MATCHED && decision.businessId) matched.push(decision.businessId);
       if (decision.status === BranchMatchStatus.AUTO_MATCHED && (await this.updateHours(decision.businessId, business))) counts.hoursUpdated++;
+    }
+    const analyse = outputs[ImportJobType.ANALYSE_SEED_WEBSITE] as AnalyseOutput | undefined;
+    if (matched.length && analyse?.logos?.length) {
+      const loader = this.loader(ctx, site.domain, analyse.adapterId);
+      counts.logosUpdated = await this.logos.apply(loader, analyse.logos, matched, (message) => void ctx.log(message));
     }
     return { output: { branches: found.map((b) => b.branchPath) }, resultCounts: counts, next: ImportJobType.DEDUPLICATE_OFFERS };
   }

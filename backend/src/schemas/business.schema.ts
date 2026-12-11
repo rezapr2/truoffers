@@ -250,6 +250,19 @@ export class Business {
   @Prop()
   logoUrl?: string;
 
+  // 'website' when the robot took the logo from the takeaway's website (scraper/lifecycle/website-logos.ts) and may
+  // replace it when the website's changes; absent when a person uploaded it, which the robot never touches
+  @Prop({ type: String, enum: ['website'] })
+  logoSource?: 'website';
+
+  // The image on the website a robot-taken logo is a copy of
+  @Prop()
+  logoSourceUrl?: string;
+
+  // A website image a person took off the listing: never taken again (a different one on the website still is)
+  @Prop()
+  logoRejectedUrl?: string;
+
   @Prop()
   coverUrl?: string;
 

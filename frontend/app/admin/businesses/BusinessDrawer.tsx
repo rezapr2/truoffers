@@ -28,6 +28,7 @@ interface BusinessDetail {
     website?: string;
     orderUrl?: string;
     logoUrl?: string;
+    logoSource?: 'website';
     delivery?: boolean;
     collection?: boolean;
     openingHours?: Record<string, string>;
@@ -103,7 +104,22 @@ const LEVELS = [
 
 type EditFields = Partial<Pick<BusinessDetail['business'], 'name' | 'description' | 'address' | 'postcode' | 'town' | 'phone' | 'email' | 'website' | 'orderUrl' | 'logoUrl' | 'delivery' | 'collection' | 'openingHours'>> & { categories?: string[] };
 
-function ProfileForm({ initial, hoursSource, onSubmit, busy, submitLabel }: { initial: EditFields; hoursSource?: HoursSource; onSubmit: (fields: EditFields) => void; busy: boolean; submitLabel: string }) {
+function ProfileForm({
+  initial,
+  hoursSource,
+  websiteLogo,
+  onSubmit,
+  busy,
+  submitLabel,
+}: {
+  initial: EditFields;
+  hoursSource?: HoursSource;
+  // The logo, when the robot took it from the takeaway's website
+  websiteLogo?: string;
+  onSubmit: (fields: EditFields) => void;
+  busy: boolean;
+  submitLabel: string;
+}) {
   const [form, setForm] = useState<EditFields>(initial);
   const { data: categories } = useApi<Category[]>('/categories');
   // Functional, so a logo that finishes uploading doesn't undo what was typed meanwhile
@@ -124,7 +140,12 @@ function ProfileForm({ initial, hoursSource, onSubmit, busy, submitLabel }: { in
       {text('name', 'Name', true)}
       <fieldset>
         <legend className="text-sm font-extrabold mb-2">Logo</legend>
-        <LogoUpload name={form.name} value={form.logoUrl} onChange={(url) => set('logoUrl', url)} />
+        <LogoUpload
+          name={form.name}
+          value={form.logoUrl}
+          onChange={(url) => set('logoUrl', url)}
+          note={websiteLogo && form.logoUrl === websiteLogo ? 'Taken from their website. A logo you upload replaces it; one you remove isn’t taken again.' : undefined}
+        />
       </fieldset>
       <Field label="Description">
         <textarea rows={3} className={inputClass} value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} />
@@ -495,6 +516,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                   <span className="flex items-center gap-3 flex-wrap">
                     <BusinessLogo business={{ name: b.name, logoUrl: b.logoUrl }} size="sm" className="ring-0" />
                     {!b.logoUrl && <span className="text-muted">None, so customers see the first letter</span>}
+                    {b.logoUrl && b.logoSource === 'website' && <Tag tone="info">From their website</Tag>}
                     {can(user, 'business.edit') && (
                       <button className={btn.small} onClick={() => setTab('edit')}>
                         {b.logoUrl ? 'Change' : 'Add a logo'}
@@ -661,6 +683,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                   categories: b.categories.map((c) => c._id),
                 }}
                 hoursSource={b.openingHoursSource}
+                websiteLogo={b.logoSource === 'website' ? b.logoUrl : undefined}
                 busy={!!action.busy}
                 submitLabel="Save changes"
                 onSubmit={(fields) =>

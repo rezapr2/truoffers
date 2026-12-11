@@ -26,6 +26,7 @@ import { FhrsService } from '../../src/hygiene/fhrs.service';
 import { HygieneService } from '../../src/hygiene/hygiene.service';
 import { EmailLog } from '../../src/schemas/email.schema';
 import { OfferPublishingService } from '../../src/offers/offer-publishing.service';
+import { IMAGE_KINDS, StorageService } from '../../src/platform/storage.service';
 
 /**
  * The MVP spec's main promises, end to end through the HTTP API: roles and permissions, offer publishing
@@ -309,6 +310,21 @@ describe('MVP: verification, moderation and permissions', () => {
     await request(http).patch(path).set(as('moderator')).send({ logoUrl: 'http://example.test/logo.png' }).expect(400);
     await request(http).patch(path).set(as('customer')).send({ logoUrl: '' }).expect(403);
     expect((await shown()).logoUrl).toBe(logoUrl);
+
+    // A logo the robot took from the website: taken off by a person, it isn't taken again, and our copy goes
+    const businesses = app.get<Model<Business>>(getModelToken(Business.name));
+    const copy = await app.get(StorageService).save('public', png, IMAGE_KINDS, 1024 * 1024);
+    const source = 'https://logokebab.test/wp-content/uploads/logo.png';
+    await businesses.updateOne({ _id: created.body._id }, { $set: { logoUrl: copy.url, logoSource: 'website', logoSourceUrl: source } });
+    const fromWebsite = await shown();
+    expect(fromWebsite).toMatchObject({ logoUrl: copy.url, logoSource: 'website' });
+    expect(fromWebsite).not.toHaveProperty('logoSourceUrl');
+    await request(http).patch(path).set(as('moderator')).send({ logoUrl: '' }).expect(200);
+    const removed = await businesses.findById(created.body._id).lean();
+    expect(removed).toMatchObject({ logoRejectedUrl: source });
+    for (const field of ['logoUrl', 'logoSource', 'logoSourceUrl']) expect(removed).not.toHaveProperty(field);
+    expect(await shown()).not.toHaveProperty('logoRejectedUrl');
+    await request(http).get(copy.url!).expect(404);
   });
 
   it('runs a claim from phone check to verified, releasing offers saved while unverified', async () => {

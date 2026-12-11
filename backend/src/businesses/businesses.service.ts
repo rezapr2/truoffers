@@ -39,6 +39,8 @@ import { randomToken, sha256 } from '../platform/crypto';
 import { EmailService, siteUrl } from '../platform/email.service';
 import { NotificationsService } from '../platform/notifications.service';
 import { SettingsService } from '../platform/settings.service';
+import { StorageService } from '../platform/storage.service';
+import { releaseWebsiteLogo } from '../common/website-logo';
 import { PlansService } from '../plans/plans.service';
 import { CreateBusinessDto, CreateMenuItemDto, UpdateBusinessDto, UpdateMenuItemDto } from './businesses.dto';
 
@@ -117,6 +119,7 @@ export class BusinessesService {
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
     private readonly plans: PlansService,
+    private readonly storage: StorageService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------
@@ -471,11 +474,14 @@ export class BusinessesService {
       after[field] = value;
     }
     if (direct.length) {
+      const websiteLogo = business.logoSource === 'website' && 'logoUrl' in after ? business.logoUrl : undefined;
       await this.applyFields(business, Object.fromEntries(direct));
       await business.save().catch((err) => {
         throw duplicateListing(err);
       });
       await this.audit.record({ action: 'business.updated', targetType: 'Business', targetId: business._id, before, after });
+      // Replaced or removed: our copy of the website's logo goes too
+      if (websiteLogo) await releaseWebsiteLogo(this.businessModel, this.storage, websiteLogo);
     }
 
     let changeRequest: BusinessChangeRequestDocument | null = null;
@@ -509,6 +515,12 @@ export class BusinessesService {
     for (const [field, value] of Object.entries(fields)) {
       if (field === 'categories') business.categories = (value as string[]).map((c) => new Types.ObjectId(c));
       else business.set(field, value);
+    }
+    if ('logoUrl' in fields && business.logoSource === 'website') {
+      // A person replaced or removed the logo taken from the website: theirs stays, and a removed one isn't taken again
+      if (!fields.logoUrl) business.logoRejectedUrl = business.logoSourceUrl;
+      business.logoSource = undefined;
+      business.logoSourceUrl = undefined;
     }
     if ('openingHours' in fields) {
       // Cleared hours may be collected from the website or Google again

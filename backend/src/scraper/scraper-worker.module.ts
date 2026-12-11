@@ -3,6 +3,8 @@ import { AdapterRegistry } from './extraction/adapter-registry.service';
 import { AnthropicAiOfferExtractor } from './extraction/ai/anthropic-offer-extractor';
 import { NullAiOfferExtractor } from './extraction/ai/ai-offer-extractor';
 import { RecheckService } from './lifecycle/recheck.service';
+import { WebsiteLogosService } from './lifecycle/website-logos';
+import { StorageService } from '../platform/storage.service';
 import { RenderService } from './render/render.service';
 import { BusinessMatcherService } from './matching/business-matcher.service';
 import { NetworkJobsService } from './pipeline/network-jobs.service';
@@ -46,6 +48,9 @@ import { AI_OFFER_EXTRACTOR, CNAME_RESOLVER, HOST_RESOLVER, NETWORK_POLICY } fro
     BusinessMatcherService,
     RecheckService,
     RenderService,
+    // Saves the takeaway logos the robot takes from websites (the worker shares the API's file storage)
+    StorageService,
+    WebsiteLogosService,
     PipelineService,
     NetworkJobsService,
     StageRunner,

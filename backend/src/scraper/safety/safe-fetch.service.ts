@@ -2,7 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import http, { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
-import { botUserAgent, FETCH_LIMITS, ROBOTS_LIMITS, SITEMAP_LIMITS } from '../scraper.constants';
+import { botUserAgent, FETCH_LIMITS, LOGO_LIMITS, ROBOTS_LIMITS, SITEMAP_LIMITS } from '../scraper.constants';
 import { FETCH_LIMITS_OVERRIDE, HOST_RESOLVER, NETWORK_POLICY } from '../scraper.tokens';
 import { FetchAbortedError, FetchDeniedError, FetchFailedError } from './errors';
 import { neverCrawlReason } from './never-crawl';
@@ -10,7 +10,8 @@ import { HostResolver, pinnedLookup, resolveAndValidate, ResolvedHost } from './
 import type { NetworkPolicy } from './ssrf-policy';
 import { parseCrawlUrl, UrlRejectedError } from './url';
 
-export type FetchPurpose = 'page' | 'robots' | 'sitemap';
+// `image`: a takeaway's logo (scraper/lifecycle/website-logos.ts), the only image the robot ever fetches
+export type FetchPurpose = 'page' | 'robots' | 'sitemap' | 'image';
 
 export type FetchLimits = { -readonly [K in keyof typeof FETCH_LIMITS]: number };
 
@@ -29,6 +30,8 @@ export interface SafeFetchResult {
   headers: IncomingHttpHeaders;
   contentType?: string;
   body: string;
+  // `image` only: the bytes as they came, since an image isn't text (body is then empty)
+  raw?: Buffer;
   bytes: number;
   compressedBytes: number;
   truncated: boolean;
@@ -43,12 +46,14 @@ const ACCEPT: Record<FetchPurpose, string> = {
   page: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
   robots: 'text/plain,*/*;q=0.1',
   sitemap: 'application/xml,text/xml;q=0.9,*/*;q=0.1',
+  image: 'image/png,image/jpeg,image/webp;q=0.9,*/*;q=0.1',
 };
 
 const MAX_BYTES: Record<FetchPurpose, number> = {
   page: FETCH_LIMITS.maxResponseBytes,
   robots: ROBOTS_LIMITS.maxBytes,
   sitemap: SITEMAP_LIMITS.maxBytes,
+  image: LOGO_LIMITS.maxBytes,
 };
 
 function parseRetryAfter(value: string | string[] | undefined): number | undefined {
@@ -234,6 +239,10 @@ export class SafeFetchService {
               }
               if (options.purpose === 'page' && !looksLikeHtml(contentType, body)) {
                 throw new FetchFailedError('content_type', `${url.toString()} is not HTML (${contentType})`, false);
+              }
+              if (options.purpose === 'image') {
+                // What the bytes are is checked by whoever uses them; the declared type is often wrong
+                return succeed({ result: { ...base, body: '', raw: body, bytes, compressedBytes, truncated } });
               }
               succeed({
                 result: { ...base, body: decodeText(body, contentType), bytes, compressedBytes, truncated },

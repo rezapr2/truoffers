@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import type { Server } from 'node:http';
 import type Redis from 'ioredis';
 import { Connection, Model, Types } from 'mongoose';
+import sharp from 'sharp';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
@@ -308,7 +309,12 @@ describe('scraper API, end to end', () => {
 
   let runId: string;
 
+  // Our copy of the logo the robot took from pizza-palace.test
+  let websiteLogoUrl = '';
+
   it('accepts submitted websites, rejects marketplaces and crawls the authorised one', async () => {
+    const logo = await sharp({ create: { width: 240, height: 240, channels: 3, background: { r: 20, g: 120, b: 60 } } }).png().toBuffer();
+    server.route('pizza-palace.test', '/logo.png', (_req, res) => res.writeHead(200, { 'Content-Type': 'image/png' }).end(logo));
     const res = await request(http)
       .post('/api/admin/scraper/websites/csv')
       .set(as('admin'))
@@ -333,6 +339,13 @@ describe('scraper API, end to end', () => {
     expect(pending.body.items.map((s: ScrapedWebsite) => s.domain)).toContain('pizza-palace-friends.test');
     expect(server.requestsFor('pizza-palace-friends.test')).toHaveLength(0);
     expect(await auditActions()).toContain(AuditAction.WEBSITE_SUBMITTED);
+
+    // The matched listing shows the website's logo, from our own copy
+    const shown = await request(http).get(`/api/businesses/${listing.slug}`).expect(200);
+    expect(shown.body.business).toMatchObject({ logoSource: 'website', logoUrl: expect.stringMatching(/^\/api\/files\/public\//) });
+    expect(shown.body.business).not.toHaveProperty('logoSourceUrl');
+    websiteLogoUrl = shown.body.business.logoUrl;
+    await request(http).get(websiteLogoUrl).expect(200).expect('Content-Type', 'image/png');
   });
 
   const approvable: string[] = [];
@@ -556,6 +569,15 @@ describe('scraper API, end to end', () => {
     await request(http).get(`/api/offers/${adminVerifiedOfferId}`).expect(200);
     await request(http).get(`/api/offers/${merchantConfirmedOfferId}`).expect(200);
     expect((await sites.findOne({ domain: 'pizza-palace.test' }).lean())!.authorisationStatus).toBe(DomainAuthorisationStatus.OPTED_OUT);
+
+    // The logo taken from the website goes, and so does our copy of it
+    const businesses = app.get<Model<Business>>(getModelToken(Business.name));
+    const after = await businesses.findById(listing._id).lean();
+    expect(after).not.toHaveProperty('logoUrl');
+    expect(after).not.toHaveProperty('logoSource');
+    await request(http).get(websiteLogoUrl).expect(404);
+    const removal = await audit.findOne({ action: AuditAction.REMOVAL_REQUESTED }).lean();
+    expect(removal?.after).toMatchObject({ logosRemoved: 1 });
     expect(await candidates.countDocuments({ domain: 'pizza-palace.test', status: { $in: [CandidateStatus.PENDING_REVIEW, CandidateStatus.AWAITING_MERCHANT_CONFIRMATION] } })).toBe(0);
 
     // Unknown targets and bot submissions get exactly the same answer and change nothing.

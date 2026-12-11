@@ -384,6 +384,9 @@ export default function ProfilePage() {
                     )}
                   </div>
                   {!isLogo && !form.coverUrl && form.photos[0] && <span className="text-[12px] text-muted">Using your first gallery photo for now.</span>}
+                  {isLogo && manage.business.logoSource === 'website' && form.logoUrl === manage.business.logoUrl && (
+                    <span className="text-[12px] text-muted max-w-56">Taken from your website. Upload your own to replace it.</span>
+                  )}
                 </div>
               );
             })}
