@@ -60,6 +60,11 @@ export class CreateBusinessDto {
   openingHours?: Record<string, string>;
 
   @IsOptional()
+  @IsString()
+  @Matches(IMAGE_URL, { message: 'Upload the logo again' })
+  logoUrl?: string;
+
+  @IsOptional()
   @IsBoolean()
   delivery?: boolean;
 

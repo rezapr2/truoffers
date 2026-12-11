@@ -5,6 +5,7 @@ import { api, ApiError, errorMessage } from '@/lib/api';
 import { ADD_FORM_KEY, readLocal, writeLocal } from '@/lib/onboarding';
 import type { Business, Category } from '@/lib/types';
 import OpeningHoursFields from '../OpeningHoursFields';
+import BusinessLogo from '../BusinessLogo';
 import VerifiedBadge from '../VerifiedBadge';
 import { Alert, btn, Card, Field, inputClass, Toggle } from '../ui';
 import { PlusIcon, SearchIcon } from '../icons';
@@ -96,7 +97,7 @@ export default function BusinessStep({ initialQuery = '', onChoose }: { initialQ
             const level = b.verificationLevel ?? 0;
             return (
               <li key={b._id} className="bg-card border border-line rounded-2xl p-4 sm:p-5 flex items-center gap-4">
-                <div className="w-11 h-11 flex-none rounded-full bg-sun-soft flex items-center justify-center font-display font-extrabold text-brand-deep">{b.name.charAt(0)}</div>
+                <BusinessLogo business={b} className="ring-0" />
                 <div className="flex-1 min-w-0">
                   <div className="font-extrabold truncate">{b.name}</div>
                   <div className="text-[13px] text-muted truncate">{[b.address, b.town, b.postcode].filter(Boolean).join(', ')}</div>

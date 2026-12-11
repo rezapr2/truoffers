@@ -8,6 +8,8 @@ import { api } from '@/lib/api';
 import { can, useAuth } from '@/lib/auth-context';
 import { useAction, useApi, useDebounced } from '@/lib/hooks';
 import { date, dateTime, humanise, money } from '@/lib/format';
+import BusinessLogo from '@/components/BusinessLogo';
+import LogoUpload from '@/components/LogoUpload';
 import OpeningHoursFields, { editedHours } from '@/components/OpeningHoursFields';
 import type { Category, HoursSource, Plan } from '@/lib/types';
 import { AuditTrail, type AuditEntry } from '../_components/admin-ui';
@@ -25,6 +27,7 @@ interface BusinessDetail {
     email?: string;
     website?: string;
     orderUrl?: string;
+    logoUrl?: string;
     delivery?: boolean;
     collection?: boolean;
     openingHours?: Record<string, string>;
@@ -98,12 +101,13 @@ const LEVELS = [
   { value: 3, label: '3 · Verified + trusted' },
 ];
 
-type EditFields = Partial<Pick<BusinessDetail['business'], 'name' | 'description' | 'address' | 'postcode' | 'town' | 'phone' | 'email' | 'website' | 'orderUrl' | 'delivery' | 'collection' | 'openingHours'>> & { categories?: string[] };
+type EditFields = Partial<Pick<BusinessDetail['business'], 'name' | 'description' | 'address' | 'postcode' | 'town' | 'phone' | 'email' | 'website' | 'orderUrl' | 'logoUrl' | 'delivery' | 'collection' | 'openingHours'>> & { categories?: string[] };
 
 function ProfileForm({ initial, hoursSource, onSubmit, busy, submitLabel }: { initial: EditFields; hoursSource?: HoursSource; onSubmit: (fields: EditFields) => void; busy: boolean; submitLabel: string }) {
   const [form, setForm] = useState<EditFields>(initial);
   const { data: categories } = useApi<Category[]>('/categories');
-  const set = (key: keyof EditFields, value: unknown) => setForm({ ...form, [key]: value });
+  // Functional, so a logo that finishes uploading doesn't undo what was typed meanwhile
+  const set = (key: keyof EditFields, value: unknown) => setForm((f) => ({ ...f, [key]: value }));
   const text = (key: keyof EditFields, label: string, required = false) => (
     <Field label={label} required={required}>
       <input className={inputClass} value={(form[key] as string) ?? ''} onChange={(e) => set(key, e.target.value)} />
@@ -118,6 +122,10 @@ function ProfileForm({ initial, hoursSource, onSubmit, busy, submitLabel }: { in
       }}
     >
       {text('name', 'Name', true)}
+      <fieldset>
+        <legend className="text-sm font-extrabold mb-2">Logo</legend>
+        <LogoUpload name={form.name} value={form.logoUrl} onChange={(url) => set('logoUrl', url)} />
+      </fieldset>
       <Field label="Description">
         <textarea rows={3} className={inputClass} value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} />
       </Field>
@@ -483,6 +491,17 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                 </Alert>
               )}
               <dl>
+                <Detail label="Logo">
+                  <span className="flex items-center gap-3 flex-wrap">
+                    <BusinessLogo business={{ name: b.name, logoUrl: b.logoUrl }} size="sm" className="ring-0" />
+                    {!b.logoUrl && <span className="text-muted">None, so customers see the first letter</span>}
+                    {can(user, 'business.edit') && (
+                      <button className={btn.small} onClick={() => setTab('edit')}>
+                        {b.logoUrl ? 'Change' : 'Add a logo'}
+                      </button>
+                    )}
+                  </span>
+                </Detail>
                 <Detail label="Address">{[b.address, b.town, b.postcode].filter(Boolean).join(', ')}</Detail>
                 <Detail label="Phone">{b.phone ?? '—'}</Detail>
                 <Detail label="Email">{b.email ?? '—'}</Detail>
@@ -635,6 +654,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                   email: b.email,
                   website: b.website,
                   orderUrl: b.orderUrl,
+                  logoUrl: b.logoUrl,
                   delivery: b.delivery,
                   collection: b.collection,
                   openingHours: b.openingHours,

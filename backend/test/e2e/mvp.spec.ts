@@ -290,6 +290,27 @@ describe('MVP: verification, moderation and permissions', () => {
     byId.mockRestore();
   });
 
+  it('lets staff give a listing a logo when adding or editing it, and take it away', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const uploaded = await request(http).post('/api/uploads/image').set(as('moderator')).attach('file', png, { filename: 'logo.png', contentType: 'image/png' }).expect(201);
+    const logoUrl: string = uploaded.body.url;
+    expect(logoUrl).toMatch(/^\/api\/files\/public\/.+\.png$/);
+
+    const created = await request(http).post('/api/admin/businesses').set(as('admin')).send({ name: 'Logo Kebab', postcode: 'LS6 1AA', logoUrl }).expect(201);
+    expect(created.body.logoUrl).toBe(logoUrl);
+    await request(http).post('/api/admin/businesses').set(as('admin')).send({ name: 'Bad Logo Kebab', postcode: 'LS6 1AB', logoUrl: 'javascript:alert(1)' }).expect(400);
+
+    const shown = async () => (await request(http).get(`/api/businesses/${created.body.slug}`).expect(200)).body.business;
+    const path = `/api/admin/businesses/${created.body._id}`;
+    await request(http).patch(path).set(as('moderator')).send({ logoUrl: '' }).expect(200);
+    expect(await shown()).not.toHaveProperty('logoUrl');
+    await request(http).patch(path).set(as('moderator')).send({ logoUrl }).expect(200);
+    expect((await shown()).logoUrl).toBe(logoUrl);
+    await request(http).patch(path).set(as('moderator')).send({ logoUrl: 'http://example.test/logo.png' }).expect(400);
+    await request(http).patch(path).set(as('customer')).send({ logoUrl: '' }).expect(403);
+    expect((await shown()).logoUrl).toBe(logoUrl);
+  });
+
   it('runs a claim from phone check to verified, releasing offers saved while unverified', async () => {
     const started = await request(http).post('/api/claims').set(as('claimant')).send({ businessId: String(unclaimed._id) }).expect(201);
     const claimId = started.body._id;
