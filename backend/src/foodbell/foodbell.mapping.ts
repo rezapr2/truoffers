@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DiscountType, RedemptionType } from '../common/enums';
-import { CreateOfferDto } from '../offers/offers.dto';
+import { CreateOfferDto, DISPLAY_LABEL_MAX } from '../offers/offers.dto';
 import { parseDay } from '../opening-hours/opening-hours';
 
 /** The snapshot Foodbell sends (services/truoffersSnapshot.js in its backend). */
@@ -79,7 +79,7 @@ const KIND_TO_TYPE: Record<FoodbellDeal['kind'], DiscountType> = {
   custom: DiscountType.CUSTOM,
 };
 
-/** The card label (20 characters at most) for a deal. */
+/** The card label (DISPLAY_LABEL_MAX characters at most) for a deal. */
 function cardLabel(deal: FoodbellDeal): string {
   switch (deal.kind) {
     case 'percent':
@@ -95,7 +95,7 @@ function cardLabel(deal: FoodbellDeal): string {
     case 'multi_buy':
       return deal.value > 0 && deal.label.includes('%') ? `${deal.value}% off 2nd item` : `2nd item ${pounds(deal.value)}`;
     default:
-      return deal.label.slice(0, 20);
+      return deal.label.slice(0, DISPLAY_LABEL_MAX);
   }
 }
 
@@ -107,7 +107,7 @@ export function dealToOffer(deal: FoodbellDeal, orderUrl: string | null): Create
     description: deal.description?.slice(0, 600) || undefined,
     discountType: KIND_TO_TYPE[deal.kind] ?? DiscountType.CUSTOM,
     value: deal.value || 0,
-    displayLabel: cardLabel(deal).slice(0, 20),
+    displayLabel: cardLabel(deal).slice(0, DISPLAY_LABEL_MAX),
     minOrder: deal.minOrder || 0,
     redemptionType: deal.code ? RedemptionType.CODE : RedemptionType.DIRECT_LINK,
     code: deal.code?.slice(0, 30) || undefined,

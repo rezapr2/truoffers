@@ -7,6 +7,7 @@ import { api, ApiError, assetUrl, upload } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useBusiness } from '@/lib/business-context';
 import { ukDateInputValue, ukDayMonth } from '@/lib/dates';
+import { DISPLAY_LABEL_MAX, isLongLabel, offerPrice, priceInput, priceText, shownPrice } from '@/lib/offer-display';
 import type { Offer } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, Toggle } from '@/components/ui';
 import { CheckIcon, GiftIcon, MealBoxIcon, SparklesIcon, UploadIcon } from '@/components/icons';
@@ -42,6 +43,9 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 interface FormState {
   discountType: string;
   value: string;
+  // "This offer has a price", and the price as typed
+  hasPrice: boolean;
+  price: string;
   title: string;
   description: string;
   terms: string;
@@ -64,9 +68,12 @@ interface FormState {
 }
 
 function fromOffer(offer?: Offer): FormState {
+  const price = offer ? offerPrice(offer) : undefined;
   return {
     discountType: offer?.discountType ?? 'percent',
     value: offer?.value ? String(offer.value) : '',
+    hasPrice: price !== undefined,
+    price: priceInput(price),
     title: offer?.title ?? '',
     description: offer?.description ?? '',
     terms: offer?.terms ?? '',
@@ -89,8 +96,19 @@ function fromOffer(offer?: Offer): FormState {
   };
 }
 
+/** The offer's value as the API keeps it: a percentage, an amount off, or a meal deal's price. */
+function valueOf(f: FormState): number {
+  if (f.discountType === 'meal_deal') return priceOf(f) ?? 0;
+  return Number(f.value) || 0;
+}
+
+/** The price, when the box is ticked and one is entered (a draft can be saved before it is). */
+function priceOf(f: FormState): number | undefined {
+  return f.hasPrice && Number(f.price) > 0 ? Number(f.price) : undefined;
+}
+
 function autoLabel(f: FormState): string {
-  const v = Number(f.value) || 0;
+  const v = valueOf(f);
   switch (f.discountType) {
     case 'percent':
       return v ? `${v}% off` : '% off';
@@ -110,6 +128,8 @@ function autoLabel(f: FormState): string {
 /** The card as customers will see it (spec: "Live preview card on the right"). */
 function Preview({ form, businessName, level, orderUrl }: { form: FormState; businessName: string; level: number; orderUrl?: string }) {
   const label = form.displayLabel || autoLabel(form);
+  // As the card shows it: not again when the badge already says it
+  const price = shownPrice({ discountType: form.discountType, value: valueOf(form), promotionalPrice: priceOf(form) ?? null, displayLabel: label });
   const ends = form.ongoing || !form.endsAt ? 'Ongoing' : `Ends ${ukDayMonth(form.endsAt)}`;
   const how =
     form.redemptionType === 'code'
@@ -128,7 +148,7 @@ function Preview({ form, businessName, level, orderUrl }: { form: FormState; bus
             // eslint-disable-next-line @next/next/no-img-element
             <img src={assetUrl(form.imageUrl)} alt="" className="absolute inset-0 w-full h-full object-cover" />
           ) : null}
-          <span className={`relative font-display text-[32px] leading-none font-extrabold ${form.imageUrl ? 'bg-card/90 px-3 py-1.5 rounded-xl' : ''} text-brand-deep`}>{label}</span>
+          <span className={`relative font-display font-extrabold text-balance ${isLongLabel(label) ? 'text-[24px] leading-[1.1]' : 'text-[32px] leading-none'} ${form.imageUrl ? 'bg-card/90 px-3 py-1.5 rounded-xl' : ''} text-brand-deep`}>{label}</span>
         </div>
         <div className="pt-3.5 px-1.5 pb-1">
           <div className="flex items-baseline gap-2 flex-wrap">
@@ -136,6 +156,7 @@ function Preview({ form, businessName, level, orderUrl }: { form: FormState; bus
             <VerifiedBadge level={level} className="text-[11px]" />
           </div>
           <div className="text-[13px] text-ink-soft mt-0.5">{form.title || 'Your offer title'}</div>
+          {price !== undefined && <div className="font-display text-[18px] font-extrabold mt-1.5">{priceText(price)}</div>}
           <div className="text-[12px] text-muted mt-2">
             {ends}
             {form.eligibleWeekdays.length ? ` · ${form.eligibleWeekdays.map((d) => WEEKDAY_LABELS[d]).join(', ')}` : ''}
@@ -181,6 +202,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
   const stepErrors = useMemo(() => {
     const errors: Record<number, string | null> = { 0: null, 1: null, 2: null, 3: null };
     if (['percent', 'fixed'].includes(form.discountType) && !(Number(form.value) > 0)) errors[0] = form.discountType === 'percent' ? 'Enter the percentage off' : 'Enter the amount off';
+    else if (form.hasPrice && !(Number(form.price) > 0)) errors[0] = 'Enter the price, or untick “This offer has a price”';
     if (form.title.trim().length < 4) errors[1] = 'Give the offer a title (at least 4 characters)';
     else if (!form.collection && !form.delivery) errors[1] = 'Choose whether it’s for collection, delivery or both';
     if (form.redemptionType === 'code' && !form.code.trim()) errors[2] = 'Enter the coupon code';
@@ -226,7 +248,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
     try {
       const res = await api<{ copy: { title: string; description: string; terms: string; displayLabel: string } }>('/ai/offer-writer', {
         method: 'POST',
-        body: JSON.stringify({ businessId: business!._id, discountType: form.discountType, value: Number(form.value) || undefined, minOrder: Number(form.minOrder) || undefined, brief: form.title || undefined }),
+        body: JSON.stringify({ businessId: business!._id, discountType: form.discountType, value: valueOf(form) || undefined, minOrder: Number(form.minOrder) || undefined, brief: form.title || undefined }),
       });
       setForm((f) => ({ ...f, ...res.copy }));
     } catch (err) {
@@ -249,7 +271,8 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
       title: form.title.trim(),
       description: form.description.trim() || undefined,
       discountType: form.discountType,
-      value: Number(form.value) || 0,
+      value: valueOf(form),
+      promotionalPrice: priceOf(form) ?? null,
       displayLabel: form.displayLabel.trim() || undefined,
       minOrder: Number(form.minOrder) || 0,
       redemptionType: form.redemptionType,
@@ -340,13 +363,22 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                   </button>
                 ))}
               </div>
-              {['percent', 'fixed', 'meal_deal'].includes(form.discountType) && (
+              {['percent', 'fixed'].includes(form.discountType) && (
                 <Field
-                  label={form.discountType === 'percent' ? 'Percentage off' : form.discountType === 'fixed' ? 'Amount off (£)' : 'Deal price (£, optional)'}
+                  label={form.discountType === 'percent' ? 'Percentage off' : 'Amount off (£)'}
                   hint={form.discountType === 'percent' ? 'Discounts above 70% are checked by a moderator.' : undefined}
-                  required={form.discountType !== 'meal_deal'}
+                  required
                 >
                   <input type="number" min={0} step={form.discountType === 'percent' ? 1 : 0.5} value={form.value} onChange={(e) => set('value', e.target.value)} className={`${inputClass} max-w-[200px]`} />
+                </Field>
+              )}
+              <label className="flex items-center gap-2.5 text-sm font-extrabold cursor-pointer">
+                <input type="checkbox" className="w-4 h-4 accent-primary" checked={form.hasPrice} onChange={(e) => set('hasPrice', e.target.checked)} />
+                This offer has a price
+              </label>
+              {form.hasPrice && (
+                <Field label="Price (£)" required hint={form.discountType === 'meal_deal' ? 'What the meal deal costs, e.g. 12.99' : 'What the deal costs, e.g. 12.99'}>
+                  <input type="number" inputMode="decimal" min={0.01} max={1000} step={0.01} value={form.price} onChange={(e) => set('price', e.target.value)} className={`${inputClass} max-w-[200px]`} placeholder="12.99" />
                 </Field>
               )}
             </>
@@ -380,8 +412,8 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                 <Field label="Minimum order (£)" hint="Leave empty for none.">
                   <input type="number" min={0} step={0.5} value={form.minOrder} onChange={(e) => set('minOrder', e.target.value)} className={inputClass} />
                 </Field>
-                <Field label="Badge text" hint={`Shown big on the card. Default: “${autoLabel(form)}”`}>
-                  <input value={form.displayLabel} maxLength={20} onChange={(e) => set('displayLabel', e.target.value)} className={inputClass} placeholder={autoLabel(form)} />
+                <Field label="Badge text" hint={`Shown big on the card, up to ${DISPLAY_LABEL_MAX} characters. Default: “${autoLabel(form)}”`}>
+                  <input value={form.displayLabel} maxLength={DISPLAY_LABEL_MAX} onChange={(e) => set('displayLabel', e.target.value)} className={inputClass} placeholder={autoLabel(form)} />
                 </Field>
               </div>
               <Field label="Photo" hint="JPG, PNG or WebP, up to 5 MB.">

@@ -128,6 +128,8 @@ export interface Offer {
   discountType: string;
   value: number;
   displayLabel: string;
+  // What the deal costs, when it has a price (see offerPrice in lib/offer-display)
+  promotionalPrice?: number | null;
   minOrder: number;
   redemptionType: string;
   code?: string;

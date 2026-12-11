@@ -8,6 +8,7 @@ import { useAction, useApi } from '@/lib/hooks';
 import { dateTime, humanise } from '@/lib/format';
 import type { Offer } from '@/lib/types';
 import { offerHref } from '@/lib/offer-url';
+import { DISPLAY_LABEL_MAX, offerPrice, priceInput, priceText } from '@/lib/offer-display';
 import { flagText, OFFER_TYPE_LABELS, offerSummary, REDEEM_LABELS, REJECT_REASON_LABELS } from '@/app/dashboard/_components/offer-meta';
 import { AuditTrail, type AuditEntry } from '../_components/admin-ui';
 
@@ -28,11 +29,15 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
   const action = useAction();
   const [mode, setMode] = useState<Mode>('view');
   const [edit, setEdit] = useState<Partial<AdminOffer>>({});
+  // "This offer has a price", and the price as typed
+  const [hasPrice, setHasPrice] = useState(false);
+  const [price, setPrice] = useState('');
   const [reason, setReason] = useState('misleading');
   const [note, setNote] = useState('');
   const [endsAt, setEndsAt] = useState('');
 
   const offer = data?.offer;
+  const priceError = hasPrice && !(Number(price) > 0) ? 'Enter the price, e.g. 12.99' : null;
 
   const done = async (result: unknown) => {
     if (result === undefined) return;
@@ -54,6 +59,9 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
             body: JSON.stringify({
               title: edit.title,
               displayLabel: edit.displayLabel,
+              promotionalPrice: hasPrice ? Number(price) : null,
+              // A meal deal's value is its price
+              ...(offer!.discountType === 'meal_deal' ? { value: hasPrice ? Number(price) : 0 } : {}),
               description: edit.description || undefined,
               terms: edit.terms ?? '',
               discountType: offer!.discountType,
@@ -70,6 +78,9 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
   const startEdit = () => {
     if (!offer) return;
     setEdit({ title: offer.title, displayLabel: offer.displayLabel, description: offer.description, terms: offer.terms, redemptionUrl: offer.redemptionUrl, code: offer.code });
+    const current = offerPrice(offer);
+    setHasPrice(current !== undefined);
+    setPrice(priceInput(current));
     setMode('edit');
   };
 
@@ -148,9 +159,18 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
               <Field label="Title" required>
                 <input className={inputClass} value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
               </Field>
-              <Field label="Label on the card" hint="e.g. 20% off, Buy 1 Get 1 Free">
-                <input className={inputClass} value={edit.displayLabel ?? ''} onChange={(e) => setEdit({ ...edit, displayLabel: e.target.value })} />
+              <Field label="Label on the card" hint={`e.g. 20% off, Buy 1 Get 1 Free · ${(edit.displayLabel ?? '').length}/${DISPLAY_LABEL_MAX} characters`}>
+                <input className={inputClass} maxLength={DISPLAY_LABEL_MAX} value={edit.displayLabel ?? ''} onChange={(e) => setEdit({ ...edit, displayLabel: e.target.value })} />
               </Field>
+              <label className="flex items-center gap-2.5 text-sm font-extrabold cursor-pointer">
+                <input type="checkbox" className="w-4 h-4 accent-primary" checked={hasPrice} onChange={(e) => setHasPrice(e.target.checked)} />
+                This offer has a price
+              </label>
+              {hasPrice && (
+                <Field label="Price (£)" required hint="What the deal costs. Shown on the card and the offer page." error={price ? priceError : null}>
+                  <input type="number" inputMode="decimal" min={0.01} max={1000} step={0.01} className={`${inputClass} max-w-[200px]`} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="12.99" />
+                </Field>
+              )}
               <Field label="Description">
                 <textarea rows={3} className={inputClass} value={edit.description ?? ''} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
               </Field>
@@ -166,11 +186,11 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
                 </Field>
               )}
               <div className="flex gap-3 flex-wrap">
-                <button className={btn.primary} disabled={!!action.busy || !edit.title} onClick={() => save(false)}>
+                <button className={btn.primary} disabled={!!action.busy || !edit.title || !!priceError} onClick={() => save(false)}>
                   Save
                 </button>
                 {canApprove && (
-                  <button className={btn.good} disabled={!!action.busy || !edit.title} onClick={() => save(true)}>
+                  <button className={btn.good} disabled={!!action.busy || !edit.title || !!priceError} onClick={() => save(true)}>
                     Save and approve
                   </button>
                 )}
@@ -210,6 +230,7 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
             <>
               <dl>
                 <Detail label="Label">{offer.displayLabel}</Detail>
+                <Detail label="Price">{offerPrice(offer) !== undefined ? priceText(offerPrice(offer)!) : 'None'}</Detail>
                 <Detail label="Type">{OFFER_TYPE_LABELS[offer.discountType] ?? offer.discountType}</Detail>
                 <Detail label="How to redeem">{REDEEM_LABELS[offer.redemptionType] ?? offer.redemptionType}</Detail>
                 <Detail label="Summary">{offerSummary(offer as unknown as Offer)}</Detail>

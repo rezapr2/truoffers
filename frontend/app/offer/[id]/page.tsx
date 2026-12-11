@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
+import { offerPrice } from '@/lib/offer-display';
 import { serverApi } from '@/lib/server-api';
 import type { Business, CheckingOffer, Offer } from '@/lib/types';
 import OfferDetail from './OfferDetail';
@@ -55,12 +56,14 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   }
 
   const business = businessOf(offer);
+  const price = offerPrice(offer);
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Offer',
     name: offer.title,
     description: offer.description ?? offer.terms,
     url: `${SITE_URL}/offer/${offer._id}${offer.slug ? `-${offer.slug}` : ''}`,
+    ...(price !== undefined ? { price: price.toFixed(2), priceCurrency: 'GBP' } : {}),
     ...(offer.endsAt ? { validThrough: offer.endsAt } : {}),
     ...(offer.startsAt ? { validFrom: offer.startsAt } : {}),
     offeredBy: business

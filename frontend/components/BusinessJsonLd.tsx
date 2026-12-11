@@ -1,5 +1,5 @@
 import type { Business, Offer } from '@/lib/types';
-import { hhmm, hourRanges } from '@/lib/offer-display';
+import { hhmm, hourRanges, offerPrice } from '@/lib/offer-display';
 import { offerHref } from '@/lib/offer-url';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
@@ -85,6 +85,7 @@ export default function BusinessJsonLd({ business, offers }: { business: Busines
       description: o.description || undefined,
       url: `${SITE_URL}${offerHref(o)}`,
       availability: 'https://schema.org/InStock',
+      price: offerPrice(o)?.toFixed(2),
       priceCurrency: 'GBP',
       validFrom: o.startsAt || undefined,
       validThrough: o.endsAt || undefined,

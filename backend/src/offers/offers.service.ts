@@ -24,7 +24,7 @@ import { fingerprintOfPublishedOffer } from '../scraper/lifecycle/offer-mapping'
 import { removeAsMerchant, takeOverAsMerchant } from '../scraper/lifecycle/merchant-management';
 import { AuditService } from '../scraper/audit/audit.service';
 import { PlanLean, PlansService } from '../plans/plans.service';
-import { CreateOfferDto, RedeemOfferDto, UpdateOfferDto } from './offers.dto';
+import { CreateOfferDto, DISPLAY_LABEL_MAX, RedeemOfferDto, UpdateOfferDto } from './offers.dto';
 import { OfferPublishingService } from './offer-publishing.service';
 
 // An identical offer (same business and content fingerprint) can only be live once.
@@ -80,7 +80,7 @@ export const OFFER_CARD_BUSINESS_FIELDS =
 const CONTENT_FIELDS = [
   'title', 'description', 'discountType', 'value', 'displayLabel', 'minOrder', 'redemptionType', 'code', 'redemptionUrl',
   'terms', 'imageUrl', 'collection', 'delivery', 'newCustomersOnly', 'eligibleWeekdays', 'dailyStartTime', 'dailyEndTime',
-  'maxRedemptions',
+  'maxRedemptions', 'promotionalPrice',
 ] as const;
 
 const TAB_STATUSES: Record<string, OfferStatus[]> = {
@@ -336,6 +336,8 @@ export class OffersService {
       } else fields.redemptionUrl = undefined;
     }
     if (fields.imageUrl === '') fields.imageUrl = undefined;
+    // null takes the price off
+    if (fields.promotionalPrice === null) fields.promotionalPrice = undefined;
     if (fields.eligibleWeekdays && (fields.eligibleWeekdays as string[]).length === 0) fields.eligibleWeekdays = undefined;
     return fields;
   }
@@ -368,7 +370,7 @@ export class OffersService {
     this.validateSchedule(startsAt, endsAt, dto);
     this.assertPlanFeatures(plan, dto, startsAt);
     const content = this.contentFrom(dto);
-    content.displayLabel = (dto.displayLabel?.trim() || defaultLabel(dto)).slice(0, 20);
+    content.displayLabel = (dto.displayLabel?.trim() || defaultLabel(dto)).slice(0, DISPLAY_LABEL_MAX);
 
     let status = OfferStatus.DRAFT;
     let flags: string[] = [];
@@ -397,6 +399,7 @@ export class OffersService {
           value: dto.value ?? 0,
           code: content.code as string | undefined,
           minOrder: dto.minOrder ?? 0,
+          promotionalPrice: content.promotionalPrice as number | undefined,
           endsAt,
         }),
       })
@@ -441,7 +444,7 @@ export class OffersService {
     const before = { status: offer.status, ...Object.fromEntries(CONTENT_FIELDS.map((f) => [f, (offer as unknown as Record<string, unknown>)[f]])), startsAt: offer.startsAt, endsAt: offer.endsAt };
     const content = this.contentFrom(dto);
     if (dto.displayLabel !== undefined || dto.discountType || dto.value !== undefined) {
-      content.displayLabel = (dto.displayLabel?.trim() || defaultLabel({ discountType: (dto.discountType ?? offer.discountType) as DiscountType, value: dto.value ?? offer.value })).slice(0, 20);
+      content.displayLabel = (dto.displayLabel?.trim() || defaultLabel({ discountType: (dto.discountType ?? offer.discountType) as DiscountType, value: dto.value ?? offer.value })).slice(0, DISPLAY_LABEL_MAX);
     }
     offer.set({ ...content, startsAt, endsAt });
     // Editing an imported offer makes it the merchant's: future scrapes only flag source changes.

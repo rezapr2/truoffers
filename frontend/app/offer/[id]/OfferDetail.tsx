@@ -17,7 +17,7 @@ import VerifiedBadge, { FoodbellTag } from '@/components/VerifiedBadge';
 import { CalendarIcon, CheckIcon, ClockIcon, CopyIcon, PhoneIcon, ShareIcon, StoreIcon, TruckIcon, UsersIcon } from '@/components/icons';
 import { Modal } from '@/components/ui';
 import OfferCard from '@/components/OfferCard';
-import { dayList, openStatus, validityNow } from '@/lib/offer-display';
+import { dayList, isLongLabel, openStatus, priceText, shownPrice, validityNow } from '@/lib/offer-display';
 
 function sessionId() {
   try {
@@ -139,6 +139,8 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
   }
 
   const validity = validityNow(offer, now);
+  const price = shownPrice(offer);
+  const longLabel = isLongLabel(offer.displayLabel);
   const status = openStatus(business.openingHours, now);
   const days = offer.eligibleWeekdays?.length ? dayList(offer.eligibleWeekdays) : '';
   const hours = offer.dailyStartTime && offer.dailyEndTime ? `${offer.dailyStartTime}–${offer.dailyEndTime}` : '';
@@ -157,11 +159,12 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
         <div className="relative max-w-xl">
           {/* Shares its name with the offer card's label, so it morphs from the list into this heading */}
           <ViewTransition name={`offer-label-${offer._id}`} share="morph">
-            <div className="font-display text-5xl md:text-6xl font-extrabold text-primary mb-3 text-balance">{offer.displayLabel}</div>
+            <div className={`font-display font-extrabold text-primary mb-3 text-balance ${longLabel ? 'text-4xl md:text-5xl' : 'text-5xl md:text-6xl'}`}>{offer.displayLabel}</div>
           </ViewTransition>
           <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight mb-2">{offer.title}</h1>
           {offer.description && <p className="text-muted-2 leading-relaxed">{offer.description}</p>}
           <div className="mt-5 flex items-center gap-x-4 gap-y-3 flex-wrap">
+            {price !== undefined && <span className="font-display text-3xl font-extrabold">{priceText(price)}</span>}
             <span
               className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-extrabold ${
                 validity.tone === 'now' ? 'bg-verified text-white' : validity.tone === 'later' ? 'bg-card text-[#8A5A0B]' : 'bg-ink/80 text-white'
@@ -304,8 +307,9 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
       <Modal open={showScreen} onClose={() => setShowScreen(false)} title="Show this at the counter">
         <div className="bg-brand-deep text-white rounded-3xl p-8 text-center">
           <div className="text-sun text-sm font-extrabold uppercase tracking-wide">{business.name}</div>
-          <div className="font-display text-5xl font-extrabold my-3 text-balance">{offer.displayLabel}</div>
+          <div className={`font-display font-extrabold my-3 text-balance ${longLabel ? 'text-4xl' : 'text-5xl'}`}>{offer.displayLabel}</div>
           <div className="text-lg font-bold">{offer.title}</div>
+          {price !== undefined && <div className="font-display text-2xl font-extrabold text-sun mt-2">{priceText(price)}</div>}
           {offer.terms && <div className="text-leaf-soft/85 text-sm mt-3">{offer.terms}</div>}
           <div className="text-[12px] text-leaf-soft/70 mt-5">TruOffers · {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</div>
         </div>

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, ViewTransition } from 'react';
 import { track } from '@/lib/analytics';
-import { distanceLabel, offerBusiness, offerTiming, openStatus } from '@/lib/offer-display';
+import { distanceLabel, isLongLabel, offerBusiness, offerTiming, openStatus, priceText, shownPrice } from '@/lib/offer-display';
 import type { Offer } from '@/lib/types';
 import BusinessLogo from './BusinessLogo';
 import OfferMenu from './OfferMenu';
@@ -35,6 +35,7 @@ export default function OfferCard({
   const distance = distanceLabel(business.distanceMiles);
   const status = openStatus(business.openingHours);
   const timing = offerTiming(offer);
+  const price = shownPrice(offer);
   const rating = business.reviews?.rating;
 
   // offer_impression when the card is seen
@@ -86,7 +87,9 @@ export default function OfferCard({
 
       <div className={`px-2 pb-1 flex-1 flex flex-col ${onProfile ? 'pt-3' : 'pt-2'}`}>
         <ViewTransition name={`offer-label-${offer._id}`} share="morph">
-          <div className="font-display text-[30px] leading-[1.05] font-extrabold text-brand-deep text-balance">{offer.displayLabel}</div>
+          <div className={`font-display font-extrabold text-brand-deep text-balance ${isLongLabel(offer.displayLabel) ? 'text-[23px] leading-[1.1]' : 'text-[30px] leading-[1.05]'}`}>
+            {offer.displayLabel}
+          </div>
         </ViewTransition>
         {onProfile ? (
           <div className="mt-1.5 text-[14.5px] font-bold text-ink-soft line-clamp-2">{offer.title}</div>
@@ -131,7 +134,10 @@ export default function OfferCard({
         )}
 
         <div className="mt-auto pt-4 flex items-center justify-between gap-3">
-          <span className="min-w-0 text-[13px] font-extrabold text-primary truncate">{offer.minOrder > 0 ? `Min order £${offer.minOrder}` : ''}</span>
+          <span className="min-w-0 flex items-baseline gap-2">
+            {price !== undefined && <span className="flex-none font-display text-[20px] font-extrabold text-ink">{priceText(price)}</span>}
+            <span className="min-w-0 text-[13px] font-extrabold text-primary truncate">{offer.minOrder > 0 ? `Min order £${offer.minOrder}` : ''}</span>
+          </span>
           <button
             type="button"
             onClick={(e) => {

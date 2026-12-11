@@ -463,6 +463,40 @@ describe('MVP: verification, moderation and permissions', () => {
     await post({ title: '10% off collection', discountType: 'collection_discount', value: 10, delivery: false, collection: true }).expect(201);
   });
 
+  it('takes a card label of up to 40 characters and an optional price, which the owner or an admin can change or take off', async () => {
+    const label = '2 large pizzas, chips & 2 drinks for £25';
+    expect(label).toHaveLength(40);
+    const deal = { title: 'Family pizza night', discountType: 'meal_deal', redemptionType: 'show_in_store' };
+    const post = (body: object) => request(http).post(`/api/businesses/${pro._id}/offers`).set(as('owner')).send({ ...deal, ...body });
+    await post({ displayLabel: `${label}!` }).expect(400);
+    expect((await post({ promotionalPrice: 0 }).expect(400)).body.message).toContain('The price has to be more than £0');
+    expect((await post({ promotionalPrice: 1500 }).expect(400)).body.message).toContain('The price can be £1,000 at most');
+    expect((await post({ promotionalPrice: 12.999 }).expect(400)).body.message).toContain('Enter the price in pounds and pence, e.g. 12.99');
+    const created = await post({ displayLabel: label, value: 25, promotionalPrice: 25, submit: true }).expect(201);
+    const id = created.body.offer._id;
+    expect(created.body.offer).toMatchObject({ displayLabel: label, promotionalPrice: 25, status: OfferStatus.ACTIVE });
+    expect((await request(http).get(`/api/offers/${id}`).expect(200)).body).toMatchObject({ displayLabel: label, promotionalPrice: 25 });
+
+    // An admin changes the price, then takes it off; the audit log keeps both
+    const edit = (body: object) => request(http).patch(`/api/admin/offers/${id}`).set(as('moderator')).send({ ...deal, displayLabel: label, ...body });
+    await edit({ promotionalPrice: 22.5, value: 22.5 }).expect(200);
+    expect(await offers.findById(id).lean()).toMatchObject({ promotionalPrice: 22.5, value: 22.5 });
+    await edit({ promotionalPrice: null, value: 0 }).expect(200);
+    expect(await offers.findById(id).lean()).not.toHaveProperty('promotionalPrice');
+    const logged = await audit.find({ action: 'offer.edited_by_admin', targetId: String(id) }).sort({ createdAt: 1 }).lean();
+    expect(logged.map((e) => [e.before?.promotionalPrice, e.after?.promotionalPrice])).toEqual([
+      [25, 22.5],
+      [22.5, undefined],
+    ]);
+
+    // So can the owner
+    const update = (body: object) => request(http).patch(`/api/offers/${id}`).set(as('owner')).send({ ...deal, ...body });
+    await update({ promotionalPrice: 19.99, value: 19.99 }).expect(200);
+    expect((await offers.findById(id).lean())?.promotionalPrice).toBe(19.99);
+    await update({ promotionalPrice: null, value: 0 }).expect(200);
+    expect(await offers.findById(id).lean()).not.toHaveProperty('promotionalPrice');
+  });
+
   it('suggests other offers nearby for an offer page, and copes with unknown offers', async () => {
     const nearby = await request(http).get(`/api/offers/${importedOfferId}/nearby`).expect(200);
     expect(Array.isArray(nearby.body)).toBe(true);

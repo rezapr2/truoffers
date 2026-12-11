@@ -1,5 +1,6 @@
 import type { Business, Category, Offer } from './types';
 import { endsLabel, ukDate, ukDayMonth } from './dates';
+import { money } from './format';
 
 // Opening hours and offer days are UK times wherever the visitor is
 const UK = 'Europe/London';
@@ -96,6 +97,35 @@ export function mainCuisine(business: Partial<Business>): Pick<Category, 'name' 
   const cats = business.categories;
   if (!Array.isArray(cats) || cats.length === 0 || typeof cats[0] !== 'object') return null;
   return cats[0] as Category;
+}
+
+/** The longest badge text (the API's limit) */
+export const DISPLAY_LABEL_MAX = 40;
+
+/** Badge text longer than this is set smaller, so a long one still fits the card. */
+export const isLongLabel = (label: string | undefined) => (label?.length ?? 0) > 20;
+
+/**
+ * What the deal costs, when it has a price: a £12.99 meal deal. The import robot, the offer editor and the admin
+ * panel keep it in promotionalPrice; a meal deal saved before then has it as its value.
+ */
+export function offerPrice(offer: Pick<Offer, 'promotionalPrice' | 'discountType' | 'value'>): number | undefined {
+  if (offer.promotionalPrice && offer.promotionalPrice > 0) return offer.promotionalPrice;
+  return offer.discountType === 'meal_deal' && offer.value > 0 ? offer.value : undefined;
+}
+
+/** "£12.99", "£15". */
+export const priceText = (price: number) => money(price, { pence: false });
+
+/** A price as a form field starts with it: "12.50", "15". */
+export const priceInput = (price: number | undefined) => (price === undefined ? '' : Number.isInteger(price) ? String(price) : price.toFixed(2));
+
+/** The price to show beside the badge, unless the badge already says it ("Deal £12.99"). */
+export function shownPrice(offer: Pick<Offer, 'promotionalPrice' | 'discountType' | 'value' | 'displayLabel'>): number | undefined {
+  const price = offerPrice(offer);
+  if (price === undefined) return undefined;
+  const inBadge = [...(offer.displayLabel ?? '').matchAll(/£\s?(\d+(?:\.\d{1,2})?)/g)].some(([, n]) => Math.abs(Number(n) - price) < 0.005);
+  return inBadge ? undefined : price;
 }
 
 export function offerBusiness(offer: Offer): Partial<Business> & { distanceMiles?: number | null } {

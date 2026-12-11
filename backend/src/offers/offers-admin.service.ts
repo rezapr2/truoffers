@@ -217,15 +217,17 @@ export class OffersAdminService {
       action: 'offer.edited_by_admin',
       targetType: 'Offer',
       targetId: offer._id,
-      before: { title: before.title, terms: before.terms, displayLabel: before.displayLabel, redemptionUrl: before.redemptionUrl },
-      after: { title: offer.title, terms: offer.terms, displayLabel: offer.displayLabel, redemptionUrl: offer.redemptionUrl },
+      before: { title: before.title, terms: before.terms, displayLabel: before.displayLabel, promotionalPrice: before.promotionalPrice, redemptionUrl: before.redemptionUrl },
+      after: { title: offer.title, terms: offer.terms, displayLabel: offer.displayLabel, promotionalPrice: offer.promotionalPrice, redemptionUrl: offer.redemptionUrl },
     });
     return offer;
   }
 
   private applyEdits(offer: OfferDocument, dto: AdminOfferEditDto) {
     const { approve: _approve, submit: _submit, startsAt, endsAt, ...fields } = dto;
-    const content = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    const content: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    // null takes the price off
+    if (content.promotionalPrice === null) content.promotionalPrice = undefined;
     offer.set(content);
     if (startsAt !== undefined) offer.startsAt = offerStart(startsAt);
     if (endsAt !== undefined) offer.endsAt = offerEnd(endsAt);

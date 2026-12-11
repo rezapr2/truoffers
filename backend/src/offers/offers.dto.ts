@@ -20,6 +20,10 @@ import { WEEKDAYS } from '../common/scraper.enums';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+// The card's badge text ("20% off", "Large pizza + 2 sides for £15"), however the offer was made: by hand,
+// imported from the business's website or synced from Foodbell.
+export const DISPLAY_LABEL_MAX = 40;
+
 export class CreateOfferDto {
   @IsString()
   @MinLength(4)
@@ -41,8 +45,16 @@ export class CreateOfferDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(20)
+  @MaxLength(DISPLAY_LABEL_MAX)
   displayLabel?: string;
+
+  // What the deal costs, when it has a price: a £12.99 meal deal. null takes the price off. The import robot fills
+  // the same field from the business's website. A meal deal's value is its price too.
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Enter the price in pounds and pence, e.g. 12.99' })
+  @Min(0.01, { message: 'The price has to be more than £0' })
+  @Max(1000, { message: 'The price can be £1,000 at most' })
+  promotionalPrice?: number | null;
 
   @IsOptional()
   @IsNumber()

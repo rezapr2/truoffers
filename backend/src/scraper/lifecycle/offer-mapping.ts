@@ -1,6 +1,7 @@
 import { DiscountType, RedemptionType } from '../../common/enums';
 import { registrableDomain } from '../../common/order-link';
 import type { OfferType } from '../../common/scraper.enums';
+import { DISPLAY_LABEL_MAX } from '../../offers/offers.dto';
 import type { Offer } from '../../schemas/offer.schema';
 import type { ExtractedOffer, FieldEvidence } from '../extraction/adapter.types';
 import { contentFingerprint, FingerprintInput } from '../extraction/content-fingerprint';
@@ -27,7 +28,7 @@ export function offerTypeOf(offer: Pick<Offer, 'discountType'>): OfferType {
   return OFFER_TYPE_BY_DISCOUNT_TYPE[offer.discountType] ?? 'custom';
 }
 
-// Short badge label, e.g. "20% off", "£5 off", "Buy 1 Get 1 Free". The Offer DTO caps this at 20 characters.
+// Short badge label, e.g. "20% off", "£5 off", "Buy 1 Get 1 Free", within the card's DISPLAY_LABEL_MAX characters.
 export function displayLabelFor(offer: Pick<ExtractedOffer, 'offerType' | 'discountPercentage' | 'discountAmount' | 'promotionalPrice'>): string {
   const money = (v: number) => `£${Number.isInteger(v) ? v : v.toFixed(2)}`;
   const label = (() => {
@@ -54,7 +55,7 @@ export function displayLabelFor(offer: Pick<ExtractedOffer, 'offerType' | 'disco
         return offer.promotionalPrice ? `Only ${money(offer.promotionalPrice)}` : 'Special offer';
     }
   })();
-  return label.slice(0, 20);
+  return label.slice(0, DISPLAY_LABEL_MAX);
 }
 
 // The existing Offer.value column: percentage, amount or deal price depending on type.
