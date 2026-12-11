@@ -18,6 +18,7 @@ import { OfferOrigin } from '../common/scraper.enums';
 import { AuthService } from '../auth/auth.service';
 import { BusinessesService, escapeRegex } from '../businesses/businesses.service';
 import { CreateBusinessDto, UpdateBusinessDto } from '../businesses/businesses.dto';
+import { HygieneService } from '../hygiene/hygiene.service';
 import { NotificationsService } from '../platform/notifications.service';
 import { SettingsService } from '../platform/settings.service';
 import { AuditService } from '../scraper/audit/audit.service';
@@ -65,6 +66,7 @@ export class AdminBusinessesService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
+    private readonly hygiene: HygieneService,
   ) {}
 
   private async filter(query: BusinessQuery) {
@@ -191,6 +193,26 @@ export class AdminBusinessesService {
     await business.save();
     await this.audit.record({ action: 'business.flags_set', targetType: 'Business', targetId: business._id, before, after: { isFoodbellClient: business.isFoodbellClient, featured: business.featured } });
     return business;
+  }
+
+  async hygieneSearch(id: string, name?: string, place?: string) {
+    const business = await this.load(id);
+    return this.hygiene.search(name?.trim() ?? '', place?.trim() ?? business.postcode);
+  }
+
+  /** Ties a listing to one entry of the food hygiene register by hand, or (null) back to automatic matching. */
+  async setHygiene(id: string, fhrsId: string | null) {
+    const business = await this.load(id);
+    const before = { fhrsId: business.fhrsId, rating: business.fhrsRating };
+    const entry = fhrsId ? await this.hygiene.pick(business, fhrsId) : await this.hygiene.unpick(business);
+    await this.audit.record({
+      action: fhrsId ? 'business.hygiene_picked' : 'business.hygiene_automatic',
+      targetType: 'Business',
+      targetId: business._id,
+      before,
+      after: entry ? { fhrsId: entry.fhrsId, name: entry.name, address: entry.address, postcode: entry.postcode, rating: entry.rating } : { fhrsId: null },
+    });
+    return { entry };
   }
 
   /** Suspended listings and their offers disappear from the site; the owner keeps dashboard access. */

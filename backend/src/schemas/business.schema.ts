@@ -303,6 +303,11 @@ export class Business {
   @Prop({ type: Date })
   fhrsRatingDate?: Date;
 
+  // The listing's postcode when an admin picked fhrsId by hand. The entry is then kept whatever name it is
+  // under, until the takeaway moves; absent when it was matched by name.
+  @Prop()
+  fhrsPickedPostcode?: string;
+
   // Which official badge to show; absent until the register has been read
   @Prop({ type: String, enum: HYGIENE_SCHEMES })
   fhrsScheme?: HygieneScheme;

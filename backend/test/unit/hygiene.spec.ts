@@ -79,7 +79,7 @@ describe('matching a takeaway to the hygiene register', () => {
 describe('storing the rating', () => {
   const business = { _id: 'b1', name: 'Golden Dragon', postcode: 'S1 4PP', address: '31 Matilda Street' };
   const setup = (batch: unknown[] = []) => {
-    const updateOne = jest.fn();
+    const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
     const query = { select: () => query, sort: () => query, limit: () => query, lean: () => Promise.resolve(batch) };
     const fhrs = new FhrsService();
     const atPostcode = jest.spyOn(fhrs, 'atPostcode').mockResolvedValue([]);
@@ -92,7 +92,7 @@ describe('storing the rating', () => {
     atPostcode.mockResolvedValue([entry({ fhrsId: '77' })]);
     expect(await service.check(business as never)).toBe(true);
     const [filter, update, options] = updateOne.mock.calls[0];
-    expect(filter).toEqual({ _id: 'b1', name: 'Golden Dragon', postcode: 'S1 4PP', fhrsId: null });
+    expect(filter).toEqual({ _id: 'b1', name: 'Golden Dragon', postcode: 'S1 4PP', fhrsId: null, fhrsPickedPostcode: null });
     expect(update.$set).toMatchObject({ fhrsId: '77', fhrsRating: '5', fhrsScheme: 'fhrs', fhrsRatingDate: new Date('2025-03-04T00:00:00Z') });
     expect(options).toEqual({ timestamps: false });
   });
@@ -103,14 +103,63 @@ describe('storing the rating', () => {
     await service.check({ ...business, fhrsId: '77' } as never);
     expect(atPostcode).not.toHaveBeenCalled();
     expect(updateOne.mock.calls[0][1].$set).toMatchObject({ fhrsRating: 'AwaitingInspection', fhrsScheme: 'fhis' });
-    expect(updateOne.mock.calls[0][1].$unset).toEqual({ fhrsRatingDate: 1 });
+    expect(updateOne.mock.calls[0][1].$unset).toEqual({ fhrsRatingDate: 1, fhrsPickedPostcode: 1 });
   });
 
   it('clears everything when the takeaway left the register', async () => {
     const { service, updateOne } = setup();
     expect(await service.check({ ...business, fhrsId: '77' } as never)).toBe(false);
-    expect(Object.keys(updateOne.mock.calls[0][1].$unset).sort()).toEqual(['fhrsId', 'fhrsRating', 'fhrsRatingDate', 'fhrsScheme']);
+    expect(Object.keys(updateOne.mock.calls[0][1].$unset).sort()).toEqual(['fhrsId', 'fhrsPickedPostcode', 'fhrsRating', 'fhrsRatingDate', 'fhrsScheme']);
     expect(Object.keys(updateOne.mock.calls[0][1].$set)).toEqual(['fhrsCheckedAt']);
+  });
+
+  describe('picked by an admin', () => {
+    // The register's name for it would never match
+    const other = entry({ fhrsId: '88', name: 'Wok This Way', rating: '1' });
+    const picked = { ...business, fhrsId: '88', fhrsPickedPostcode: 'S1 4PP' };
+
+    it('shows at once, whatever name the register has', async () => {
+      const { service, updateOne, byId } = setup();
+      byId.mockResolvedValue(other);
+      expect(await service.pick(business as never, '88')).toEqual(other);
+      expect(updateOne.mock.calls[0][1].$set).toMatchObject({ fhrsId: '88', fhrsRating: '1', fhrsPickedPostcode: 'S1 4PP' });
+    });
+
+    it('is kept by the nightly check, also after the listing is renamed', async () => {
+      const { service, updateOne, byId, atPostcode } = setup();
+      byId.mockResolvedValue({ ...other, rating: '4' });
+      await service.check({ ...picked, name: 'Silver Phoenix', postcode: 's14pp' } as never);
+      expect(atPostcode).not.toHaveBeenCalled();
+      expect(updateOne.mock.calls[0][1].$set).toMatchObject({ fhrsId: '88', fhrsRating: '4', fhrsPickedPostcode: 's14pp' });
+    });
+
+    it.each([
+      ['the takeaway moves', { postcode: 'S1 1AA' }, other],
+      ['the entry leaves the register', {}, null],
+    ])('ends when %s', async (_, change, known) => {
+      const { service, updateOne, byId } = setup();
+      byId.mockResolvedValue(known);
+      await service.check({ ...picked, ...change } as never);
+      expect(updateOne.mock.calls[0][1].$unset).toMatchObject({ fhrsId: 1, fhrsRating: 1, fhrsPickedPostcode: 1 });
+    });
+
+    it('goes back to matching by name when taken back', async () => {
+      const { service, updateOne, atPostcode } = setup();
+      atPostcode.mockResolvedValue([other, entry({ fhrsId: '77' })]);
+      expect((await service.unpick(picked as never))?.fhrsId).toBe('77');
+      expect(updateOne.mock.calls[0][0]).toMatchObject({ fhrsId: '88', fhrsPickedPostcode: 'S1 4PP' });
+      expect(updateOne.mock.calls[0][1].$set).toMatchObject({ fhrsId: '77', fhrsRating: '5' });
+      expect(updateOne.mock.calls[0][1].$unset).toEqual({ fhrsPickedPostcode: 1 });
+    });
+
+    it('says so when the entry is gone or the listing changed meanwhile', async () => {
+      const { service, updateOne, byId } = setup();
+      await expect(service.pick(business as never, '88')).rejects.toThrow('no longer on the');
+      expect(updateOne).not.toHaveBeenCalled();
+      byId.mockResolvedValue(other);
+      updateOne.mockResolvedValue({ matchedCount: 0 });
+      await expect(service.pick(business as never, '88')).rejects.toThrow('changed at the same moment');
+    });
   });
 
   it('keeps the last rating, and stops, when the register is down', async () => {

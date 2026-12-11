@@ -22,6 +22,8 @@ import { SiteSettings } from '../../src/schemas/site-settings.schema';
 import { Subscription } from '../../src/schemas/subscription.schema';
 import { User } from '../../src/schemas/user.schema';
 import { Area } from '../../src/schemas/taxonomy.schema';
+import { FhrsService } from '../../src/hygiene/fhrs.service';
+import { HygieneService } from '../../src/hygiene/hygiene.service';
 import { EmailLog } from '../../src/schemas/email.schema';
 import { OfferPublishingService } from '../../src/offers/offer-publishing.service';
 
@@ -248,6 +250,44 @@ describe('MVP: verification, moderation and permissions', () => {
     const cleared = await now();
     expect(cleared.openingHours).toBeUndefined();
     expect(cleared.openingHoursSource).toBeUndefined();
+  });
+
+  it('lets an admin, not a moderator, tie a listing to a register entry by hand', async () => {
+    const fhrs = app.get(FhrsService, { strict: false });
+    const entry = { fhrsId: '1748564', name: 'Freyaz', address: '9 Trading Estate, Leeds', postcode: 'LS2 7EY', rating: '1', ratingDate: '2025-09-10T00:00:00', ratingKey: 'fhrs_1_en-gb' };
+    const atPostcode = jest.spyOn(fhrs, 'atPostcode').mockResolvedValue([entry]);
+    const byId = jest.spyOn(fhrs, 'byId').mockImplementation(async (id) => (id === entry.fhrsId ? entry : null));
+    const businesses = app.get<Model<Business>>(getModelToken(Business.name));
+    const path = `/api/admin/businesses/${free._id}/hygiene`;
+    const shown = async () => (await request(http).get('/api/businesses/free-fryer').expect(200)).body.business;
+
+    for (const call of [request(http).get(`${path}/search`), request(http).post(path).send({ fhrsId: entry.fhrsId }), request(http).delete(path)]) {
+      await call.set(as('moderator')).expect(403);
+    }
+    const results = await request(http).get(`${path}/search`).set(as('admin')).expect(200);
+    expect(atPostcode).toHaveBeenLastCalledWith('LS2 7EY');
+    expect(results.body).toEqual([entry]);
+
+    await request(http).post(path).set(as('admin')).send({ fhrsId: 'abc' }).expect(400);
+    await request(http).post(path).set(as('admin')).send({ fhrsId: '999' }).expect(404);
+    await request(http).post(path).set(as('admin')).send({ fhrsId: entry.fhrsId }).expect(201);
+    const rated = await shown();
+    expect(rated).toMatchObject({ fhrsId: entry.fhrsId, fhrsRating: '1', fhrsScheme: 'fhrs' });
+    expect(rated).not.toHaveProperty('fhrsPickedPostcode');
+
+    // Renaming the listing doesn't shake the rating off
+    await request(http).patch(`/api/admin/businesses/${free._id}`).set(as('admin')).send({ name: 'Free Fryer Express' }).expect(200);
+    await app.get(HygieneService, { strict: false }).check((await businesses.findById(free._id).lean()) as never);
+    expect(await shown()).toMatchObject({ name: 'Free Fryer Express', fhrsRating: '1' });
+    await request(http).patch(`/api/admin/businesses/${free._id}`).set(as('admin')).send({ name: 'Free Fryer' }).expect(200);
+
+    await request(http).delete(path).set(as('admin')).expect(200);
+    expect(await shown()).not.toHaveProperty('fhrsRating');
+    const trail = await audit.find({ targetId: free._id, action: /^business\.hygiene/ }).sort({ createdAt: 1 }).lean();
+    expect(trail.map((e) => e.action)).toEqual(['business.hygiene_picked', 'business.hygiene_automatic']);
+    expect(trail[0].after).toMatchObject({ fhrsId: entry.fhrsId, name: 'Freyaz', rating: '1' });
+    atPostcode.mockRestore();
+    byId.mockRestore();
   });
 
   it('runs a claim from phone check to verified, releasing offers saved while unverified', async () => {

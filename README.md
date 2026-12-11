@@ -205,7 +205,9 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
   and postcode (no key needed) and its profile shows the official badge and the inspection date,
   including Wales's bilingual badge and Scotland's Pass / Improvement Required. New and edited listings
   are matched within minutes and every listing is refreshed nightly (`src/hygiene`). "Not yet rated"
-  shows while an inspection is awaited; nothing shows when there is no sure match. The badge files in
+  shows while an inspection is awaited; nothing shows when there is no sure match. For a takeaway the
+  register spells differently, an admin picks its entry in the admin panel (Businesses → Food hygiene); that
+  pick is kept until the listing's postcode changes. The badge files in
   `frontend/public/hygiene` are the agency's own and must not be altered.
 - **Takeaway location** — the profile shows a map with a pin, the address and a "Get directions" link to
   Google Maps. The map is OpenStreetMap (Leaflet), so it needs no key and sets no cookies. Postcodes are looked

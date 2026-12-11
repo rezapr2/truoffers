@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Response } from 'express';
 import { AuthModule } from '../auth/auth.module';
 import { BusinessesModule } from '../businesses/businesses.module';
@@ -11,6 +11,7 @@ import { AuthUser, CurrentUser } from '../common/decorators';
 import { csvResponse, toCsv } from '../common/csv';
 import { Role } from '../common/enums';
 import { Capability, RequireCapability } from '../common/permissions';
+import { HygieneModule } from '../hygiene/hygiene.module';
 import { AnalyticsEvent, AnalyticsEventSchema } from '../schemas/analytics-event.schema';
 import { Business, BusinessSchema } from '../schemas/business.schema';
 import { Claim, ClaimSchema } from '../schemas/claim.schema';
@@ -55,6 +56,16 @@ class LevelDto {
 class FlagsDto {
   @IsOptional() @IsBoolean() isFoodbellClient?: boolean;
   @IsOptional() @IsBoolean() featured?: boolean;
+}
+
+class HygieneSearchQuery {
+  @IsOptional() @IsString() @MaxLength(100) name?: string;
+  // A postcode or street; the listing's postcode when left out
+  @IsOptional() @IsString() @MaxLength(100) place?: string;
+}
+
+class HygienePickDto {
+  @Matches(/^\d{1,12}$/) fhrsId: string;
 }
 
 class ReasonDto {
@@ -180,6 +191,24 @@ export class AdminBusinessesController {
   @Post(':id/flags')
   flags(@Param('id') id: string, @Body() dto: FlagsDto) {
     return this.service.setFlags(id, dto);
+  }
+
+  @RequireCapability(Capability.BUSINESS_MANAGE)
+  @Get(':id/hygiene/search')
+  hygieneSearch(@Param('id') id: string, @Query() query: HygieneSearchQuery) {
+    return this.service.hygieneSearch(id, query.name, query.place);
+  }
+
+  @RequireCapability(Capability.BUSINESS_MANAGE)
+  @Post(':id/hygiene')
+  hygienePick(@Param('id') id: string, @Body() dto: HygienePickDto) {
+    return this.service.setHygiene(id, dto.fhrsId);
+  }
+
+  @RequireCapability(Capability.BUSINESS_MANAGE)
+  @Delete(':id/hygiene')
+  hygieneAutomatic(@Param('id') id: string) {
+    return this.service.setHygiene(id, null);
   }
 
   @RequireCapability(Capability.BUSINESS_SUSPEND)
@@ -338,6 +367,7 @@ export class AdminTeamController {
     AuthModule,
     BusinessesModule,
     ClaimsModule,
+    HygieneModule,
     MongooseModule.forFeature([
       { name: Business.name, schema: BusinessSchema },
       { name: Claim.name, schema: ClaimSchema },

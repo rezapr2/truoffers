@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { Alert, btn, Detail, Drawer, Feedback, Field, inputClass, Modal, SectionTitle, Spinner, StatusPill, Tabs, Tag, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { can, useAuth } from '@/lib/auth-context';
@@ -41,7 +41,11 @@ interface BusinessDetail {
     isFoodbellClient?: boolean;
     foodbell?: { storeId: string; domain?: string; status: 'connected' | 'disconnected'; connectedAt?: string; lastSyncAt?: string; lastSyncError?: string };
     trustScore: number;
+    fhrsId?: string;
     fhrsRating?: string;
+    fhrsRatingDate?: string;
+    // Set when an admin picked the register entry by hand
+    fhrsPickedPostcode?: string;
     suspendedAt?: string;
     suspensionReason?: string;
     suspensionReview?: { flaggedAt?: string; reason?: string; resolvedAt?: string; resolution?: string };
@@ -60,6 +64,20 @@ interface BusinessDetail {
   strikesInWindow: number;
   trail: AuditEntry[];
 }
+
+interface RegisterEntry {
+  fhrsId: string;
+  name: string;
+  address: string;
+  postcode?: string;
+  rating?: string;
+  ratingDate?: string;
+}
+
+const registerUrl = (fhrsId: string) => `https://ratings.food.gov.uk/business/${fhrsId}`;
+
+/** "5", "Pass", or "Awaiting inspection" from the register's "AwaitingInspection". */
+const ratingText = (rating?: string) => (rating ? humanise(rating.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()) : 'No rating');
 
 const TABS = [
   { value: 'overview', label: 'Overview' },
@@ -148,6 +166,57 @@ function ProfileForm({ initial, hoursSource, onSubmit, busy, submitLabel }: { in
   );
 }
 
+/** The register's entries at a postcode or street, for a takeaway it spells differently from us. */
+function RegisterPicker({ id, postcode, current, picked, onPick }: { id: string; postcode: string; current?: string; picked: RegisterEntry | null; onPick: (entry: RegisterEntry | null) => void }) {
+  const [name, setName] = useState('');
+  const [place, setPlace] = useState(postcode);
+  const query = useDebounced(new URLSearchParams({ name: name.trim(), place: place.trim() }).toString(), 500);
+  const { data, error, loading } = useApi<RegisterEntry[]>(`/admin/businesses/${id}/hygiene/search?${query}`);
+  const search = (set: (value: string) => void) => (e: ChangeEvent<HTMLInputElement>) => {
+    set(e.target.value);
+    onPick(null);
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-muted">
+        The rating shows on the takeaway’s public page straight away and is kept up to date every night. Check the address before you confirm: it must be the same shop.
+      </p>
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Postcode or street">
+          <input className={inputClass} value={place} onChange={search(setPlace)} />
+        </Field>
+        <Field label="Name on the register" hint="Leave empty to see every food business there.">
+          <input className={inputClass} value={name} onChange={search(setName)} />
+        </Field>
+      </div>
+      {error ? (
+        <Alert tone="danger">{error}</Alert>
+      ) : loading || !data ? (
+        <Spinner label="Searching the register…" />
+      ) : data.length === 0 ? (
+        <p className="text-sm text-muted">Nothing on the register there. Try the street, or a shorter name.</p>
+      ) : (
+        <ul className="flex flex-col gap-1.5">
+          {data.map((entry) => (
+            <li key={entry.fhrsId} className={`flex items-center gap-3 rounded-2xl pr-4 text-sm ${picked?.fhrsId === entry.fhrsId ? 'bg-tint-blue' : 'bg-surface hover:bg-tint-blue/60'}`}>
+              <button type="button" aria-pressed={picked?.fhrsId === entry.fhrsId} onClick={() => onPick(entry)} className="flex-1 min-w-0 flex items-center gap-3 text-left pl-4 py-2.5 cursor-pointer">
+                <span className="flex-1 min-w-0">
+                  <span className="font-extrabold">{entry.name}</span> {entry.fhrsId === current && <Tag tone="info">Now</Tag>}
+                  <span className="block text-[12.5px] text-muted font-semibold">{[entry.address, entry.postcode].filter(Boolean).join(', ')}</span>
+                </span>
+                <span className="font-extrabold">{ratingText(entry.rating)}</span>
+              </button>
+              <a href={registerUrl(entry.fhrsId)} target="_blank" rel="noopener noreferrer" className="text-primary font-bold" aria-label={`${entry.name} on food.gov.uk (opens in a new tab)`}>
+                View ↗
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Spec: "Create, edit any field, merge duplicates, change owner, set verification level, suspend, impersonate (logged)." */
 export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string; onClose: () => void; onChanged: () => void; onOpen: (id: string) => void }) {
   const { user, impersonate } = useAuth();
@@ -156,12 +225,13 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
   const plans = useApi<Plan[]>(can(user, 'billing.manage') ? '/billing/plans?audience=takeaway' : null);
   const action = useAction();
   const [tab, setTab] = useState<Tab>('overview');
-  const [modal, setModal] = useState<null | 'level' | 'suspend' | 'flag' | 'resolve' | 'owner' | 'merge' | 'plan' | 'archive'>(null);
+  const [modal, setModal] = useState<null | 'level' | 'suspend' | 'flag' | 'resolve' | 'owner' | 'merge' | 'plan' | 'archive' | 'hygiene'>(null);
   const [text, setText] = useState('');
   const [level, setLevel] = useState(2);
   const [keepOwners, setKeepOwners] = useState(false);
   const [mergeQuery, setMergeQuery] = useState('');
   const [mergeInto, setMergeInto] = useState<{ _id: string; name: string } | null>(null);
+  const [registerEntry, setRegisterEntry] = useState<RegisterEntry | null>(null);
   const [planForm, setPlanForm] = useState({ planKey: 'standard', interval: 'monthly', comp: true, months: 1 });
   const mergeSearch = useDebounced(mergeQuery);
   const mergeResults = useApi<{ items: { _id: string; name: string; postcode: string; town?: string }[] }>(modal === 'merge' && mergeSearch.length >= 2 ? `/admin/businesses?q=${encodeURIComponent(mergeSearch)}` : null);
@@ -190,6 +260,11 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
     await impersonate(session.accessToken);
     router.push('/dashboard');
   };
+
+  const automaticHygiene = () =>
+    action
+      .run('/hygiene', () => api<{ entry: RegisterEntry | null }>(`/admin/businesses/${id}/hygiene`, { method: 'DELETE' }), ({ entry }) => (entry ? `Matched to ${entry.name}` : 'No sure match on the register, so no rating shows'))
+      .then(refresh);
 
   const modalBody = () => {
     switch (modal) {
@@ -286,6 +361,23 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
             </Field>
           </div>
         );
+      case 'hygiene':
+        return (
+          b && (
+            <div className="flex flex-col gap-4">
+              <Feedback error={action.error} />
+              <RegisterPicker id={id} postcode={b.postcode} current={b.fhrsId} picked={registerEntry} onPick={setRegisterEntry} />
+              {b.fhrsPickedPostcode && (
+                <p className="text-sm">
+                  This entry was picked by hand.{' '}
+                  <button type="button" className={btn.link} disabled={!!action.busy} onClick={() => void automaticHygiene()}>
+                    Match by name and postcode instead
+                  </button>
+                </p>
+              )}
+            </div>
+          )
+        );
       case 'archive':
         return <p className="text-sm">The listing is hidden everywhere. Use this for closed takeaways; use merge for duplicates.</p>;
       default:
@@ -307,6 +399,8 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
         return post('/owner', { email: text, keepPreviousOwners: keepOwners }, 'Owner changed');
       case 'merge':
         return mergeInto && post('/merge', { intoId: mergeInto._id }, `Merged into ${mergeInto.name}`).then(() => onOpen(mergeInto._id));
+      case 'hygiene':
+        return registerEntry && post('/hygiene', { fhrsId: registerEntry.fhrsId }, `Food hygiene rating taken from ${registerEntry.name}`);
       case 'archive':
         return post('/archive', {}, 'Archived');
       case 'plan':
@@ -329,11 +423,16 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
     (['suspend', 'flag'].includes(modal ?? '') && text.trim().length < 3) ||
     (modal === 'resolve' && text.trim().length < 2) ||
     (modal === 'owner' && !text.includes('@')) ||
-    (modal === 'merge' && !mergeInto);
+    (modal === 'merge' && !mergeInto) ||
+    (modal === 'hygiene' && !registerEntry);
 
   const open = (m: typeof modal) => {
     setText('');
     if (m === 'level' && b) setLevel(b.verificationLevel);
+    if (m === 'hygiene') {
+      setRegisterEntry(null);
+      action.setError(null);
+    }
     setModal(m);
   };
 
@@ -406,7 +505,27 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                 <Detail label="Opening hours">
                   {b.openingHours && Object.values(b.openingHours).some(Boolean) ? `${HOURS_FROM[b.openingHoursSource ?? 'manual']}${b.openingHoursCheckedAt ? ` · checked ${date(b.openingHoursCheckedAt)}` : ''}` : 'Not known'}
                 </Detail>
-                <Detail label="FHRS rating">{b.fhrsRating ?? '—'}</Detail>
+                <Detail label="Food hygiene">
+                  <span className="flex items-center gap-x-3 gap-y-1.5 flex-wrap">
+                    {b.fhrsId ? (
+                      <span>
+                        {ratingText(b.fhrsRating)}
+                        {b.fhrsRatingDate && ` · inspected ${date(b.fhrsRatingDate)}`} ·{' '}
+                        <a href={registerUrl(b.fhrsId)} target="_blank" rel="noopener noreferrer" className="text-primary font-bold">
+                          Register ↗
+                        </a>
+                      </span>
+                    ) : (
+                      'Not matched to the register'
+                    )}
+                    {b.fhrsPickedPostcode && <Tag tone="info">Picked by hand</Tag>}
+                    {can(user, 'business.manage') && (
+                      <button className={btn.small} onClick={() => open('hygiene')}>
+                        {b.fhrsId ? 'Change' : 'Pick from the register'}
+                      </button>
+                    )}
+                  </span>
+                </Detail>
                 <Detail label="Live offers">{b.activeOfferCount}</Detail>
                 <Detail label="Followers">{b.followerCount}</Detail>
                 <Detail label="Strikes (90 days)">{data.strikesInWindow}</Detail>
@@ -650,6 +769,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
             merge: 'Merge duplicate listing',
             plan: 'Set plan',
             archive: `Archive ${b?.name}?`,
+            hygiene: 'Food hygiene rating',
           }[modal ?? 'level']
         }
         footer={

@@ -7,6 +7,6 @@ import { HygieneService } from './hygiene.service';
 @Module({
   imports: [MongooseModule.forFeature([{ name: Business.name, schema: BusinessSchema }])],
   providers: [FhrsService, HygieneService],
-  exports: [FhrsService],
+  exports: [FhrsService, HygieneService],
 })
 export class HygieneModule {}
