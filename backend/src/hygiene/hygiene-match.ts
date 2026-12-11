@@ -11,18 +11,26 @@ export interface TakeawayIdentity {
 const FILLER = new Set(['the', 'and', 'takeaway', 'takeaways', 'take', 'away', 'restaurant', 'cafe', 'co', 'uk']);
 // What a shop sells: "Dominos" and "Dominos Pizza" are one shop, "Pizza Palace" and "Kebab Palace" are not
 const FOOD = new Set([
-  'pizza', 'pizzas', 'pizzeria', 'kebab', 'kebabs', 'grill', 'burger', 'burgers', 'chicken', 'peri', 'fish', 'chips', 'chippy', 'fryer',
+  'pizza', 'pizzas', 'pizzeria', 'kebab', 'kebabs', 'grill', 'burger', 'burgers', 'fried', 'chicken', 'peri', 'fish', 'chips', 'chippy', 'fryer',
   'chinese', 'indian', 'thai', 'turkish', 'italian', 'mexican', 'bangladeshi', 'curry', 'tandoori', 'balti', 'sushi', 'noodle', 'noodles',
   'food', 'foods', 'kitchen', 'bar', 'diner', 'house', 'desserts',
 ]);
 
-/** The register often holds "ABC Foods Ltd T/A Golden Dragon" or "Golden Dragon (Unit 4)". */
+function words(name: string): string[] {
+  return (normaliseBusinessName(name) ?? '').split(' ').filter((word) => word && !FILLER.has(word));
+}
+
+// "Bun N Dough / Adams Pizza" is one kitchen with two names; "24/7" and "c/o" are not two names
+const TWO_NAMES = /\s+\/\s+|(?<=\p{L}{2})\/(?=\p{L}{2})/u;
+
+/** The register often holds "ABC Foods Ltd T/A Golden Dragon", "Wok Inn / Golden Dragon" or "Golden Dragon (Unit 4)". */
 function nameVariants(raw: string): string[][] {
   const plain = raw.replace(/\([^)]*\)/g, ' ');
-  const parts = [plain, ...plain.split(/\s+(?:t\/a|trading as)\s+/i)];
-  return [...new Set(parts.map((part) => normaliseBusinessName(part) ?? ''))]
-    .map((name) => name.split(' ').filter((word) => word && !FILLER.has(word)))
-    .filter((words) => words.length > 0);
+  const trading = plain.split(/\s+(?:t\/a|trading as)\s+/i);
+  // "Dallas Pizza/Kebab" is not also a shop called "Kebab"
+  const joined = trading.flatMap((part) => part.split(TWO_NAMES)).filter((part) => words(part).some((word) => !FOOD.has(word)));
+  const parts = [plain, ...trading, ...joined];
+  return [...new Set(parts.map((part) => words(part).join(' ')))].filter(Boolean).map((name) => name.split(' '));
 }
 
 const anyPair = (a: string, b: string, test: (left: string[], right: string[]) => boolean) =>
@@ -56,6 +64,22 @@ function numbersAgree(a?: string, b?: string): boolean | null {
   return left.some((n) => right.includes(n));
 }
 
+/** "Caspian Pizza Harborne", on the High Street in Harborne, is "Caspian Pizza". */
+function withoutBranch(name: string, address?: string): string {
+  const places = new Set(words(address ?? ''));
+  const kept = words(name);
+  while (kept.length && places.has(kept[kept.length - 1])) kept.pop();
+  return kept.join(' ');
+}
+
+/** Only at the same street number: without its branch, a name says less about which shop it is. */
+function sameShopAtNumber(takeaway: TakeawayIdentity, e: FhrsEstablishment): boolean {
+  if (!numbersAgree(takeaway.address, e.address)) return false;
+  const ours = withoutBranch(takeaway.name, takeaway.address);
+  const theirs = withoutBranch(e.name, e.address);
+  return similarName(ours, e.name) || similarName(takeaway.name, theirs);
+}
+
 /**
  * The one register entry that is this takeaway: same postcode, and the same or a very similar name. Null when
  * there is none, or when several fit equally well: no rating is better than another shop's rating.
@@ -65,7 +89,9 @@ export function pickEstablishment(takeaway: TakeawayIdentity, candidates: FhrsEs
   const same = here.filter((e) => sameName(takeaway.name, e.name));
   const hits = same.length
     ? same
-    : here.filter((e) => similarName(takeaway.name, e.name) && numbersAgree(takeaway.address, e.address) !== false);
+    : here.filter(
+        (e) => (similarName(takeaway.name, e.name) && numbersAgree(takeaway.address, e.address) !== false) || sameShopAtNumber(takeaway, e),
+      );
   if (hits.length <= 1) return hits[0] ?? null;
   const atNumber = hits.filter((e) => numbersAgree(takeaway.address, e.address));
   return atNumber.length === 1 ? atNumber[0] : null;

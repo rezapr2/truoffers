@@ -21,13 +21,19 @@ describe('matching a takeaway to the hygiene register', () => {
     ['Golden Dragon', 'ABC Foods Ltd T/A Golden Dragon'],
     ['Golden Dragon', 'Golden Dragon (Unit 4)'],
     ['Pizza Hut', 'Pizzahut'],
+    ['Adams pizza and grill', 'Bun N Dough / Adams Pizza and Grill'],
+    ['Golden Dragon', 'Wok Inn/Golden Dragon'],
   ])('%s is the same name as %s', (a, b) => expect(sameName(a, b)).toBe(true));
 
   it.each([
     ['Dominos', "Domino's Pizza", true],
     ['Golden Dragon', 'Golden Dragon Chinese', true],
     ['Dallas Pizza', 'Dallas Chicken & Pizza', true],
+    ['Empire Pizza', 'Empire Pizza and Fried Chicken', true],
     ['Pizza Palace', 'Kebab Palace', false],
+    ['Perfect Fried Chicken', 'Tennessee Fried Chicken', false],
+    ['Kebab', 'Dallas Pizza/Kebab', false],
+    ['Adams Pizza', 'Bun N Dough / Caspian Pizza', false],
     ['Pizza Kebab', 'Pizza Kebab House Grill', false],
     ['Dragon', 'Golden Dragon', false],
   ])('%s and %s similar: %s', (a, b, expected) => expect(similarName(a, b)).toBe(expected));
@@ -45,6 +51,15 @@ describe('matching a takeaway to the hygiene register', () => {
     expect(pickEstablishment(takeaway, [other, entry({})])?.fhrsId).toBe('1');
     expect(pickEstablishment({ ...takeaway, address: undefined }, [other, entry({})])).toBeNull();
     expect(pickEstablishment(takeaway, [{ ...similar, address: '99 Matilda Street' }])).toBeNull();
+  });
+
+  it('looks past the area at the end of a name, at the same street number only', () => {
+    const harborne = { name: 'Caspian Pizza Harborne', postcode: 'B17 9PP', address: '180 High Street Harborne, Birmingham' };
+    const caspian = entry({ name: 'Caspian Pizza and Grill', postcode: 'B17 9PP', address: '180 High Street, Harborne, Birmingham' });
+    expect(pickEstablishment(harborne, [caspian])?.fhrsId).toBe('1');
+    expect(pickEstablishment(harborne, [{ ...caspian, address: '182 High Street, Harborne, Birmingham' }])).toBeNull();
+    expect(pickEstablishment({ ...harborne, address: 'High Street Harborne' }, [caspian])).toBeNull();
+    expect(pickEstablishment(harborne, [{ ...caspian, name: 'Harborne Grill' }])).toBeNull();
   });
 
   it('drops a stored entry once the name or postcode is different', () => {
