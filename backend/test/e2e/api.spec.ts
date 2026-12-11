@@ -452,6 +452,37 @@ describe('scraper API, end to end', () => {
     await bulk({ action: 'reject', candidateIds: [three, four] }).expect(201);
   });
 
+  it('lists finds by the UK day they were found, and clears only the days asked for', async () => {
+    const template = await candidates.findById(approvable[3]).lean();
+    const { _id, openKey: _openKey, status: _status, ...fields } = template!;
+    // 00:30 on 10 July in London is still 9 July in UTC
+    const found = { early: '2026-07-09T22:59:00Z', midnight: '2026-07-09T23:30:00Z', evening: '2026-07-10T20:00:00Z', later: '2026-07-11T09:00:00Z' };
+    const made: Record<string, Types.ObjectId> = {};
+    let score = 99;
+    for (const [name, at] of Object.entries(found)) {
+      const c = await candidates.create({ ...fields, title: `Dated find ${name}`, contentFingerprint: `dated-${name}`, status: CandidateStatus.PENDING_REVIEW, confidenceScore: score-- });
+      await candidates.collection.updateOne({ _id: c._id }, { $set: { createdAt: new Date(at) } });
+      made[name] = c._id;
+    }
+    const titles = async (query: object) =>
+      (await request(http).get('/api/admin/scraper/candidates').query({ q: 'dated find', ...query }).set(as('admin')).expect(200)).body.items.map((c: { title: string }) => c.title.replace('Dated find ', ''));
+
+    expect(await titles({})).toEqual(['early', 'midnight', 'evening', 'later']);
+    expect(await titles({ sort: 'newest' })).toEqual(['later', 'evening', 'midnight', 'early']);
+    expect(await titles({ sort: 'newest', foundFrom: '2026-07-10', foundTo: '2026-07-10' })).toEqual(['evening', 'midnight']);
+    expect(await titles({ sort: 'newest', foundFrom: '2026-07-10' })).toEqual(['later', 'evening', 'midnight']);
+    expect(await titles({ foundTo: '2026-07-09' })).toEqual(['early']);
+    for (const bad of [{ foundFrom: '10/07/2026' }, { foundFrom: '2026-02-31' }, { sort: 'title' }]) {
+      await request(http).get('/api/admin/scraper/candidates').query(bad).set(as('admin')).expect(400);
+    }
+
+    const matching = { q: 'dated find', foundFrom: '2026-07-10', foundTo: '2026-07-10', listedAt: new Date().toISOString() };
+    const cleared = await request(http).post('/api/admin/scraper/candidates/bulk').set(as('admin')).send({ action: 'reject', matching }).expect(201);
+    expect(cleared.body).toEqual({ changed: 2 });
+    expect(await titles({ sort: 'newest' })).toEqual(['later', 'early']);
+    await candidates.deleteMany({ _id: { $in: Object.values(made) } });
+  });
+
   it('lets the business confirm an offer found on its website, and only that business', async () => {
     const candidateId = approvable[2];
     await request(http).post(`/api/admin/scraper/candidates/${candidateId}/request-merchant-confirmation`).set(as('admin')).expect(201);

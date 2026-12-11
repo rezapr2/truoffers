@@ -245,6 +245,8 @@ admin UI ─▶ API (review, publish, opt-outs) ─▶ MongoDB ◀─ structured
    - Compare the extracted offer with the source excerpts and the confidence breakdown.
    - Then edit, approve (unverified or admin-verified), reject, merge, or send it to the business
      to confirm.
+   - The newest finds come first, under the day they were found; filter by date (UK time) or sort by
+     confidence instead.
    - Finds that aren't relevant: tick them, or select everything that matches the filters, and **Remove**
      them together. They move to *Rejected* (90 days to put them back) and the robot doesn't bring the same
      offer back.

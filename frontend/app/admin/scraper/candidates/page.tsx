@@ -1,13 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { ukDateInputValue, ukDayMonth } from '@/lib/dates';
+import { date } from '@/lib/format';
 import type { CandidateList, CandidateStatus, ConfidenceBand, PendingBranch } from '@/lib/scraper-types';
 import BranchDecision from '../_components/BranchDecision';
 import { useOverview } from '../_components/overview';
 import { useSelection } from '../../_components/admin-ui';
-import { btn, ConfidenceBadge, EmptyState, ErrorNote, formatDate, inputClass, Pager, StatusPill, Tabs, useAction } from '../_components/ui';
+import { btn, ConfidenceBadge, EmptyState, ErrorNote, inputClass, Pager, StatusPill, Tabs, useAction } from '../_components/ui';
 
 const VIEWS = [
   { value: 'offers', label: 'Offers' },
@@ -32,6 +34,8 @@ const BANDS: { value: '' | ConfidenceBand; label: string }[] = [
   { value: 'manual_investigation', label: 'Investigate (40–69)' },
   { value: 'failed', label: 'Failed (<40)' },
 ];
+
+const FOUND_AT = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } as const;
 
 // Approved and merged finds are part of a live offer: nothing to clear
 const REMOVABLE: CandidateStatus[] = ['pending_review', 'awaiting_merchant_confirmation', 'needs_reextraction', 'failed_extraction'];
@@ -69,6 +73,9 @@ export default function CandidatesPage() {
   const [duplicate, setDuplicate] = useState(false);
   const [websiteId, setWebsiteId] = useState('');
   const [query, setQuery] = useState('');
+  const [foundFrom, setFoundFrom] = useState('');
+  const [foundTo, setFoundTo] = useState('');
+  const [sort, setSort] = useState<'newest' | 'confidence'>('newest');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<CandidateList | null>(null);
   const { overview, refresh } = useOverview();
@@ -92,8 +99,10 @@ export default function CandidatesPage() {
       ...(duplicate && { duplicate }),
       ...(websiteId && { websiteId }),
       ...(query.trim() && { q: query.trim() }),
+      ...(foundFrom && { foundFrom }),
+      ...(foundTo && { foundTo }),
     }),
-    [status, band, duplicate, websiteId, query],
+    [status, band, duplicate, websiteId, query, foundFrom, foundTo],
   );
 
   // The filters of the list on screen: "all matching" must never mean filters typed since
@@ -102,7 +111,7 @@ export default function CandidatesPage() {
 
   const load = useCallback(() => {
     const request = ++latest.current;
-    const params = new URLSearchParams({ page: String(page), limit: '25' });
+    const params = new URLSearchParams({ page: String(page), limit: '25', sort });
     for (const [key, value] of Object.entries(filters)) params.set(key, String(value));
     // Ticks never outlive the list they were made on
     clear();
@@ -117,12 +126,18 @@ export default function CandidatesPage() {
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `clear` only empties the ticks and is new on every render
-  }, [page, filters]);
+  }, [page, filters, sort]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- data fetch when the filters or page change
     if (view === 'offers') void load();
   }, [view, load]);
+
+  const showDays = (from: string, to: string) => {
+    setFoundFrom(from);
+    setFoundTo(to);
+    setPage(1);
+  };
 
   const restoring = status === 'rejected';
   const selectable = (data?.items ?? []).filter((c) => (restoring ? c.status === 'rejected' && !c.excerptsRedactedAt : REMOVABLE.includes(c.status))).map((c) => c._id);
@@ -159,6 +174,25 @@ export default function CandidatesPage() {
             <select value={band} onChange={(e) => { setBand(e.target.value as '' | ConfidenceBand); setPage(1); }} className={inputClass}>
               {BANDS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
             </select>
+            <select aria-label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value as typeof sort); setPage(1); }} className={inputClass}>
+              <option value="newest">Newest first</option>
+              <option value="confidence">Highest confidence first</option>
+            </select>
+            <div className="flex items-center gap-x-3 gap-y-2 flex-wrap text-sm font-bold">
+              <label className="flex items-center gap-2">
+                Found from
+                <input type="date" value={foundFrom} max={foundTo || undefined} onChange={(e) => showDays(e.target.value, foundTo)} className={inputClass} />
+              </label>
+              <label className="flex items-center gap-2">
+                to
+                <input type="date" value={foundTo} min={foundFrom || undefined} onChange={(e) => showDays(foundFrom, e.target.value)} className={inputClass} />
+              </label>
+              {(foundFrom || foundTo) && (
+                <button className="text-primary cursor-pointer" onClick={() => showDays('', '')}>
+                  All dates
+                </button>
+              )}
+            </div>
             <label className="flex items-center gap-2 text-sm font-bold">
               <input type="checkbox" checked={duplicate} onChange={(e) => { setDuplicate(e.target.checked); setPage(1); }} className="accent-primary" />
               Possible duplicates only
@@ -208,35 +242,51 @@ export default function CandidatesPage() {
           )}
 
           <div className="flex flex-col gap-3">
-            {data?.items.map((c) => (
-              <div key={c._id} className="bg-card border border-line rounded-2xl pl-6 flex items-center gap-4 hover:shadow-lg transition-shadow">
-                {selectable.length > 0 && (
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${c.title}`}
-                    checked={selected.has(c._id)}
-                    disabled={!selectable.includes(c._id)}
-                    onChange={() => { toggle(c._id); setAllMatching(false); }}
-                    className="accent-primary w-4 h-4 flex-none cursor-pointer disabled:opacity-30"
-                  />
-                )}
-                <Link href={`/admin/scraper/candidates/${c._id}`} className="flex-1 min-w-0 pr-6 py-4 flex flex-col md:flex-row md:items-center gap-3">
-                  <ConfidenceBadge score={c.confidenceScore} band={c.confidenceBand} />
-                  <div className="flex-1 min-w-0">
-                    <div className="font-extrabold truncate">{c.title}</div>
-                    <div className="text-[13px] font-semibold text-muted">
-                      {c.domain} · {c.offerType.replace(/_/g, ' ')}
-                      {c.branchPaths.length > 1 ? ` · ${c.branchPaths.length} branches` : ''} · found {formatDate(c.createdAt)}
+            {data?.items.map((c, i) => {
+              const day = ukDateInputValue(c.createdAt);
+              const newDay = sort === 'newest' && (i === 0 || ukDateInputValue(data.items[i - 1].createdAt) !== day);
+              return (
+                <Fragment key={c._id}>
+                  {newDay && (
+                    <div className="flex items-baseline gap-3 flex-wrap px-6 mt-3 first:mt-0">
+                      <h2 className="font-display font-extrabold">{date(c.createdAt, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
+                      {!(foundFrom === day && foundTo === day) && (
+                        <button className="text-primary text-[13px] font-bold cursor-pointer" onClick={() => showDays(day, day)}>
+                          Only this day
+                        </button>
+                      )}
                     </div>
+                  )}
+                  <div className="bg-card border border-line rounded-2xl pl-6 flex items-center gap-4 hover:shadow-lg transition-shadow">
+                    {selectable.length > 0 && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${c.title}`}
+                        checked={selected.has(c._id)}
+                        disabled={!selectable.includes(c._id)}
+                        onChange={() => { toggle(c._id); setAllMatching(false); }}
+                        className="accent-primary w-4 h-4 flex-none cursor-pointer disabled:opacity-30"
+                      />
+                    )}
+                    <Link href={`/admin/scraper/candidates/${c._id}`} className="flex-1 min-w-0 pr-6 py-4 flex flex-col md:flex-row md:items-center gap-3">
+                      <ConfidenceBadge score={c.confidenceScore} band={c.confidenceBand} />
+                      <div className="flex-1 min-w-0">
+                        <div className="font-extrabold truncate">{c.title}</div>
+                        <div className="text-[13px] font-semibold text-muted">
+                          {c.domain} · {c.offerType.replace(/_/g, ' ')}
+                          {c.branchPaths.length > 1 ? ` · ${c.branchPaths.length} branches` : ''} · found {ukDayMonth(c.createdAt, FOUND_AT)}
+                        </div>
+                      </div>
+                      <div className="flex gap-2 flex-wrap">
+                        {c.duplicate && <StatusPill status="delayed" label={c.duplicate.kind.replace(/_/g, ' ')} />}
+                        {c.conflicts.length > 0 && <StatusPill status="failed" label="conflict" />}
+                        <StatusPill status={c.status} />
+                      </div>
+                    </Link>
                   </div>
-                  <div className="flex gap-2 flex-wrap">
-                    {c.duplicate && <StatusPill status="delayed" label={c.duplicate.kind.replace(/_/g, ' ')} />}
-                    {c.conflicts.length > 0 && <StatusPill status="failed" label="conflict" />}
-                    <StatusPill status={c.status} />
-                  </div>
-                </Link>
-              </div>
-            ))}
+                </Fragment>
+              );
+            })}
             {data && data.items.length === 0 && <EmptyState>Nothing matches these filters.</EmptyState>}
           </div>
           {data && <Pager page={data.page} pages={data.pages} onChange={setPage} />}

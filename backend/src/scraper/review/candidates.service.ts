@@ -24,6 +24,7 @@ import { AuditService } from '../audit/audit.service';
 import type { ExtractedOffer } from '../extraction/adapter.types';
 import { contentFingerprint } from '../extraction/content-fingerprint';
 import { evidenceFor } from '../extraction/evidence';
+import { londonEndOfDay, londonStartOfDay } from '../extraction/london-time';
 import { OfferLifecycleService } from '../lifecycle/offer-lifecycle.service';
 import { RunsService } from '../queue/runs.service';
 import { RETENTION } from '../scraper.constants';
@@ -63,6 +64,8 @@ export interface CandidateFilter {
   duplicate?: boolean;
   websiteId?: string;
   q?: string;
+  foundFrom?: string;
+  foundTo?: string;
 }
 
 @Injectable()
@@ -85,10 +88,16 @@ export class CandidatesService {
     if (filter.duplicate) query.duplicate = { $exists: true };
     if (filter.websiteId && Types.ObjectId.isValid(filter.websiteId)) query.scrapedWebsiteRef = new Types.ObjectId(filter.websiteId);
     if (filter.q) query.$or = [{ title: new RegExp(escape(filter.q), 'i') }, { domain: new RegExp(escape(filter.q), 'i') }];
+    if (filter.foundFrom || filter.foundTo) {
+      query.createdAt = {
+        ...(filter.foundFrom ? { $gte: londonStartOfDay(filter.foundFrom) } : {}),
+        ...(filter.foundTo ? { $lte: londonEndOfDay(filter.foundTo) } : {}),
+      };
+    }
     return query;
   }
 
-  async list(filter: CandidateFilter & { page?: number; limit?: number }) {
+  async list(filter: CandidateFilter & { sort?: 'confidence' | 'newest'; page?: number; limit?: number }) {
     const listedAt = new Date();
     const query = this.query(filter);
     const limit = Math.min(100, filter.limit ?? 25);
@@ -97,7 +106,7 @@ export class CandidatesService {
       this.candidates
         .find(query)
         .select('title offerType displayLabel discountPercentage discountAmount promotionalPrice promoCode domain branchPaths confidenceScore confidenceBand status duplicate conflicts flags createdAt lastCheckedAt scrapedWebsiteRef excerptsRedactedAt')
-        .sort({ confidenceScore: -1, createdAt: -1 })
+        .sort(filter.sort === 'newest' ? { createdAt: -1, _id: -1 } : { confidenceScore: -1, createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
@@ -212,7 +221,7 @@ export class CandidatesService {
     if (!candidateIds && (action === 'restore' || !matching)) throw new BadRequestException('Select at least one offer');
     const which: Record<string, unknown> = candidateIds
       ? { _id: { $in: candidateIds.map((id) => new Types.ObjectId(id)) } }
-      : { ...this.query(matching!), createdAt: { $lte: new Date(matching!.listedAt) } };
+      : { $and: [this.query(matching!), { createdAt: { $lte: new Date(matching!.listedAt) } }] };
     const changed = action === 'reject' ? await this.rejectMany(which, userId, reason) : await this.restoreMany(which);
     await this.audit.record({
       action: AuditAction.CANDIDATES_BULK_ACTION,

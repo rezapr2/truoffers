@@ -10,6 +10,7 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  IsISO8601,
   IsMongoId,
   IsNumber,
   IsObject,
@@ -111,12 +112,19 @@ export class BranchDecisionDto {
 
 // ---------- candidates ----------
 
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 export class ListCandidatesQuery extends PageQuery {
   @IsOptional() @IsEnum(CandidateStatus) status?: CandidateStatus;
   @IsOptional() @IsEnum(ConfidenceBand) band?: ConfidenceBand;
   @IsOptional() @Transform(toBoolean) @IsBoolean() duplicate?: boolean;
   @IsOptional() @IsMongoId() websiteId?: string;
   @IsOptional() @IsString() @MaxLength(100) q?: string;
+  // The days it was first found, UK time, both included
+  @IsOptional() @Matches(DATE) @IsISO8601({ strict: true }) foundFrom?: string;
+  @IsOptional() @Matches(DATE) @IsISO8601({ strict: true }) foundTo?: string;
+  @IsOptional() @IsIn(['confidence', 'newest']) sort?: 'confidence' | 'newest';
 }
 
 class MatchingCandidatesDto extends ListCandidatesQuery {
@@ -131,9 +139,6 @@ export class BulkCandidatesDto {
   @IsOptional() @ValidateNested() @Type(() => MatchingCandidatesDto) matching?: MatchingCandidatesDto;
   @IsOptional() @IsString() @MaxLength(1000) reason?: string;
 }
-
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export class EditCandidateDto {
   @IsOptional() @IsString() @MinLength(4) @MaxLength(120) title?: string;
