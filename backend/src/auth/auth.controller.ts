@@ -211,4 +211,13 @@ export class AuthController {
   me(@CurrentUser() user: AuthUser) {
     return this.authService.me(user.userId, user.impersonatedBy);
   }
+
+  /**
+   * The Android app keeps customers signed in by swapping a valid session for a fresh one when it opens. Customers
+   * only: staff and business sessions, and "view as business", keep their fixed length.
+   */
+  @Post('session/renew')
+  renew(@CurrentUser() user: AuthUser) {
+    return this.authService.renewCustomerSession(user);
+  }
 }

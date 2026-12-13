@@ -3,6 +3,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import * as webpush from 'web-push';
 import { PushSubscription, PushSubscriptionDocument } from '../schemas/push-subscription.schema';
+import { AppDevice, AppDeviceDocument } from '../schemas/app-device.schema';
+import { FcmService } from './fcm.service';
 
 export interface PushMessage {
   title: string;
@@ -11,12 +13,17 @@ export interface PushMessage {
   url: string;
   /** Notifications with the same tag replace each other on the device. */
   tag?: string;
+  /** For the Android app: what a tap opens, e.g. { type: 'offer', offerId }. The url is added to it. */
+  appData?: Record<string, string>;
 }
 
 /**
  * Web push (the installable app's and the browser's notifications) with VAPID keys from VAPID_PUBLIC_KEY and
  * VAPID_PRIVATE_KEY. Without them push is off: the public key comes back null and the site never asks.
  * Generate a pair with `npx web-push generate-vapid-keys`. iOS delivers these from iOS 16.4 to home-screen apps.
+ *
+ * Messages to a person also go to the Android app on each phone they're signed in on with "takeaways you follow"
+ * alerts on (FcmService, off without FIREBASE_SERVICE_ACCOUNT).
  */
 @Injectable()
 export class PushService {
@@ -24,7 +31,11 @@ export class PushService {
   private readonly publicKey = process.env.VAPID_PUBLIC_KEY?.trim() || null;
   private readonly ready: boolean;
 
-  constructor(@InjectModel(PushSubscription.name) private readonly subs: Model<PushSubscriptionDocument>) {
+  constructor(
+    @InjectModel(PushSubscription.name) private readonly subs: Model<PushSubscriptionDocument>,
+    @InjectModel(AppDevice.name) private readonly appDevices: Model<AppDeviceDocument>,
+    private readonly fcm: FcmService,
+  ) {
     const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
     let ready = false;
     if (this.publicKey && privateKey) {
@@ -57,28 +68,59 @@ export class PushService {
     return { subscribed: false };
   }
 
-  /** Account erasure: every device stops receiving. */
+  /** Account erasure: every device stops receiving, and the person's phones are forgotten with their preferences. */
   async forgetUser(userId: Types.ObjectId) {
     await this.subs.deleteMany({ userId });
+    await this.appDevices.deleteMany({ userId });
   }
 
   async devices(userId: string) {
     return this.subs.find({ userId: new Types.ObjectId(userId) }).select('device createdAt lastSentAt').lean();
   }
 
-  /** Users (of those given) with at least one device subscribed. */
+  /** Users (of those given) with at least one browser subscribed, or a phone with follower alerts on. */
   async usersWithDevices(userIds: Types.ObjectId[]): Promise<Set<string>> {
-    if (!this.ready || userIds.length === 0) return new Set();
-    const ids = await this.subs.distinct('userId', { userId: { $in: userIds } });
-    return new Set(ids.map(String));
+    if (userIds.length === 0) return new Set();
+    const [web, app] = await Promise.all([
+      this.ready ? this.subs.distinct('userId', { userId: { $in: userIds } }) : Promise.resolve([]),
+      this.fcm.enabled ? this.appDevices.distinct('userId', { userId: { $in: userIds }, followAlerts: true }) : Promise.resolve([]),
+    ]);
+    return new Set([...web, ...app].map(String));
   }
 
-  /** Sends to every device of the user. Never throws; drops subscriptions the push service says are gone. */
-  async sendToUser(userId: string | Types.ObjectId, message: PushMessage): Promise<number> {
+  /**
+   * Sends to every device of the user: browsers by web push, phones by the app. Never throws; drops subscriptions the
+   * push service says are gone. Phones (installation IDs) that accepted the message are added to `appPhonesSent`.
+   */
+  async sendToUser(userId: string | Types.ObjectId, message: PushMessage, appPhonesSent?: Set<string>): Promise<number> {
+    const toApp = await this.sendToApp(userId, message);
+    toApp.forEach((id) => appPhonesSent?.add(id));
+    return toApp.length + (await this.sendToBrowsers(userId, message));
+  }
+
+  private async sendToApp(userId: string | Types.ObjectId, message: PushMessage): Promise<string[]> {
+    if (!this.fcm.enabled) return [];
+    try {
+      const ids = await this.appDevices.distinct('installationId', { userId: new Types.ObjectId(String(userId)), followAlerts: true });
+      return await this.fcm.send(ids, {
+        title: message.title,
+        body: message.body,
+        channel: 'followed_takeaways',
+        tag: message.tag,
+        data: { ...message.appData, url: message.url },
+      });
+    } catch (err) {
+      this.logger.warn(`App push to user ${String(userId)} failed: ${(err as Error).message}`);
+      return [];
+    }
+  }
+
+  private async sendToBrowsers(userId: string | Types.ObjectId, message: PushMessage): Promise<number> {
     if (!this.ready || process.env.NODE_ENV === 'test') return 0;
     const subs = await this.subs.find({ userId: new Types.ObjectId(String(userId)) }).lean();
     let sent = 0;
-    const payload = JSON.stringify(message);
+    const { appData: _appData, ...webMessage } = message;
+    const payload = JSON.stringify(webMessage);
     for (const s of subs) {
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, {

@@ -15,6 +15,7 @@ blueprint (MVP scope).
 | Know which `.env` goes where | [Environment files](#environment-files) |
 | See what's built vs not | [What's implemented](#whats-implemented-blueprint--code) · [Not yet built](#not-yet-built) |
 | Import offers from takeaway websites | [Website import robot](#website-import-robot-truoffersbot) |
+| Work on the Android app or turn on its push | [Android app](#android-app) |
 
 ## Stack
 
@@ -478,13 +479,97 @@ Unless provider review is on, it also releases websites held for a provider that
 
 Honest gaps against the blueprint, so nobody plans around something that isn't there:
 
-- **Native mobile apps (§13)**: no iOS or Android app; the blueprint puts them in V2. The site is
-  responsive and installable as an app with web push (see "Site-wide" above).
-- **Push for campaigns**: web push carries only "new offer from a takeaway you follow"; campaigns still go
-  by email and text.
+- **iOS app (§13)**: there is an Android app (see [Android app](#android-app)) but no iPhone app yet. On iPhone the
+  site is installable as an app with web push (see "Site-wide" above).
+- **Push for campaigns**: push (web and Android) carries "new offer from a takeaway you follow" and, in the app,
+  "new offer near you"; campaigns still go by email and text.
+- **Android App Links**: links to truoffers.co.uk open the website, not the app. It needs the release signing key's
+  fingerprint in `frontend/public/.well-known/assetlinks.json` and an intent filter.
 
 The blueprint's `email_domain` and `google_profile_match` claim methods were replaced by the MVP spec's
 evidence list (domain email or website meta tag, FHRS match, documents, shop-front photo).
+
+## Android app
+
+A native app for visitors in `android/`: they choose their area (their phone's approximate position, or a postcode or
+town), their favourite cuisines, distance and delivery or collection, and browse the offers around them. Signing in
+(the same emailed 6-digit code as the website) lets them save offers and follow takeaways. Push notifications tell them
+about new offers near them and from takeaways they follow, without needing an account for the first.
+
+Kotlin, Jetpack Compose and Material 3 (expressive), in the website's green and yellow, light and dark, phone and
+tablet. One `:app` module: `data/` (Retrofit client, DataStore, repositories), `push/`, `analytics/`, `ui/` (theme,
+components, one package per screen, each with a ViewModel). Dependencies are passed in by hand from `AppContainer`.
+Offer wording (open now, ends Friday, valid days) is ported from `frontend/lib/offer-display.ts` and the order links
+carry the same `utm_*` and `tro` click id as the website, so Foodbell orders and Insights count app visits. The cuisine
+pictures in `res/drawable/cuisine_*.xml` are generated from `frontend/components/CuisineArt.tsx`.
+
+### Run it
+
+Needs Android Studio (2026.2 or later; its bundled JDK builds the app) and the SDK platform 37.2
+(`sdkmanager "platforms;android-37.2"`).
+
+```bash
+cd backend && npm run start:dev          # the API on :4000
+cd android && ./gradlew :app:installDebug  # onto the running emulator
+```
+
+Debug builds call `http://10.0.2.2:4000/api/` (the computer running the emulator); change it with
+`-Ptruoffers.apiUrl=...` or in `android/gradle.properties`. For a phone on USB, run `adb reverse tcp:4000 tcp:4000`
+and build with `-Ptruoffers.apiUrl=http://127.0.0.1:4000/api/`. Plain HTTP is allowed only to those local addresses,
+and only in debug and staging builds.
+
+| Build | App id | Talks to | For |
+| --- | --- | --- | --- |
+| `debug` | `uk.co.truoffers.app.debug` | the local API | development: shows the sign-in code, has a Developer section (test notification, test push registration) |
+| `staging` | `uk.co.truoffers.app.staging` | `-Ptruoffers.stagingApiUrl=` | release code (R8, shrunk) against a test API, signed with the debug key |
+| `release` | `uk.co.truoffers.app` | `https://truoffers.co.uk/api/` | Google Play: `./gradlew :app:bundleRelease` |
+
+Release signing reads `android/keystore.properties` (never committed): `storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`. **The app id `uk.co.truoffers.app` can't change once the app is on Google Play.**
+
+Tests and checks: `./gradlew :app:testDebugUnitTest :app:lintDebug`.
+
+### Push notifications (Firebase)
+
+FCM addresses phones by their Firebase **installation ID** (FCM deprecated registration tokens in 2026; the old ones
+stop working from September 2027). The app receives it in `onRegistered()` and sends it, with the visitor's area and
+choices, to `PUT /api/app/devices`; the API sends through FCM's HTTP v1 API (`fid` target) with no Firebase SDK.
+
+Without Firebase set up, the app and API work and simply send no push. To turn it on:
+
+1. Create a Firebase project and add an Android app with the package `uk.co.truoffers.app` (add
+   `uk.co.truoffers.app.debug` and `.staging` too to get push in those builds).
+2. Download `google-services.json` into `android/app/` (it's gitignored; the build applies the Google services plugin
+   only when the file is there) and rebuild.
+3. In Project settings, Service accounts, generate a private key. Put the file in `FIREBASE_SERVICE_ACCOUNT` in the
+   VPS `.env` (one line of JSON, or `base64 -i key.json | tr -d '\n'`) and restart: `docker compose up -d api`.
+4. Check it: in the app, follow a takeaway, then publish an offer for it from the dashboard. The phone gets
+   "New offer from …". A failed send is logged by the API as `App push failed: …`.
+
+What gets sent:
+
+- **Takeaways you follow** (signed in): when an offer first goes live, to every phone of every follower who has these
+  alerts on, alongside the existing email, text and web push.
+- **New offers near you** (no account needed): to phones whose chosen area is within their own distance of the
+  takeaway and whose cuisines (if any were picked) include its cuisine. At most 3 a phone a UK day, none from 22:00 to
+  09:00 UK time (skipped, not queued), and never to a phone that already got the follower alert. Offers the import robot
+  finds send these alerts when an admin approves them, or when the business confirms them and they go live
+  (`src/platform/nearby-alerts.service.ts`).
+- Phones FCM says are gone are deleted, phones not seen for 90 days are deleted nightly, and deleting an account deletes
+  its phones. Positions are stored rounded to about 1 km.
+
+Customers stay signed in on the app: it swaps a day-old session for a fresh one with `POST /api/auth/session/renew`
+(customers only; bans and "sign out everywhere" still apply).
+
+### Before publishing on Google Play
+
+- Create the upload key and `keystore.properties`, then `./gradlew :app:bundleRelease`.
+- Data safety form: approximate location (optional, for nearby offers), email address (accounts), app interactions
+  (anonymous analytics), device or other IDs (the Firebase installation ID, for push). Data is encrypted in transit,
+  and people can delete their account in the app (Account, Delete account) or by emailing support.
+- The privacy policy (`/privacy`) describes the app; have it reviewed before launch.
+- Target SDK is 36, as Google Play currently requires. Moving to 37 needs a test pass for Android 17's behaviour
+  changes.
 
 ## Foodbell integration
 
@@ -592,7 +677,7 @@ gitignored.
 | `.env.build` | build machine (Mac/CI) | `build-and-push.sh` | `SITE_URL`, `PLATFORM`, `REGISTRY`, public client IDs — **no secrets** |
 | `.env` (repo root) | **VPS only** | `docker compose` / `deploy.sh` | `SITE_DOMAIN`, `SITE_URL`, `JWT_SECRET`, Stripe/API keys |
 
-Every optional key (Stripe, Twilio, Amazon SES, reCAPTCHA, S3, OAuth, Google Places, Anthropic, VAPID) degrades
+Every optional key (Stripe, Twilio, Amazon SES, reCAPTCHA, S3, OAuth, Google Places, Anthropic, VAPID, Firebase) degrades
 gracefully when blank: the feature switches to mock or template mode rather than crashing. Stripe,
 Twilio, Amazon SES and reCAPTCHA keys can also be entered in `/admin/settings` after deploying; a key
 saved there wins over the environment. They're encrypted with `SETTINGS_ENCRYPTION_KEY` (or

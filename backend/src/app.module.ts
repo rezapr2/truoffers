@@ -5,6 +5,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
+import { AppDevicesModule } from './app-devices/app-devices.module';
 import { BusinessesModule } from './businesses/businesses.module';
 import { OffersModule } from './offers/offers.module';
 import { SearchModule } from './search/search.module';
@@ -51,6 +52,7 @@ import { ScraperModule } from './scraper/scraper.module';
     PlansModule,
     AuthModule,
     UsersModule,
+    AppDevicesModule,
     BusinessesModule,
     OffersModule,
     ClaimsModule,

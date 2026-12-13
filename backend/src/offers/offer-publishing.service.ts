@@ -17,6 +17,7 @@ import { siteUrl } from '../platform/email.service';
 import { EmailService } from '../platform/email.service';
 import { SettingsService } from '../platform/settings.service';
 import { PushService } from '../platform/push.service';
+import { AnnouncedOffer, NearbyAlertsService } from '../platform/nearby-alerts.service';
 import { SmsService } from '../platform/sms.service';
 import { PlanLean, PlansService } from '../plans/plans.service';
 import { AuditService } from '../scraper/audit/audit.service';
@@ -80,6 +81,7 @@ export class OfferPublishingService {
     private readonly audit: AuditService,
     private readonly sms: SmsService,
     private readonly push: PushService,
+    private readonly nearby: NearbyAlertsService,
   ) {}
 
   /**
@@ -135,9 +137,11 @@ export class OfferPublishingService {
   /**
    * Followers hear when a takeaway they follow posts an offer: by email (offerAlerts, on unless turned off), by
    * text to a confirmed mobile when they chose it (offerAlertsSms), and by push on every device where they allowed
-   * notifications. Sent once per offer, the first time it goes live.
+   * notifications. Sent once per offer, the first time it goes live. Then app users nearby hear about it
+   * (NearbyAlertsService), except on phones that already got it as followers.
    */
-  async alertFollowers(offer: Pick<Offer, 'title' | 'businessId'> & { _id: Types.ObjectId }) {
+  async alertFollowers(offer: AnnouncedOffer) {
+    const appPhonesSent = new Set<string>();
     try {
       const business = await this.businesses.findById(offer.businessId).select('name slug').lean();
       if (!business) return;
@@ -157,17 +161,24 @@ export class OfferPublishingService {
           await this.sms.send(follower.offerAlertPhone, `TruOffers: ${business.name} posted a new offer: ${offer.title}. ${link}`, 'follower_offer_alert');
         }
         if (withDevices.has(String(follower._id))) {
-          await this.push.sendToUser(follower._id, {
-            title: `New offer from ${business.name}`,
-            body: offer.title,
-            url: path,
-            tag: `offer-${String(offer._id)}`,
-          });
+          await this.push.sendToUser(
+            follower._id,
+            {
+              title: `New offer from ${business.name}`,
+              body: offer.title,
+              url: path,
+              tag: `offer-${String(offer._id)}`,
+              appData: { type: 'offer', offerId: String(offer._id), businessSlug: business.slug },
+            },
+            appPhonesSent,
+          );
         }
       }
     } catch (err) {
       this.logger.warn(`Follower alerts for ${String(offer._id)} failed: ${(err as Error).message}`);
     }
+    // In the background: the person publishing doesn't wait for every phone nearby. It never throws.
+    void this.nearby.announce(offer, { skipInstallationIds: appPhonesSent });
   }
 
   /**

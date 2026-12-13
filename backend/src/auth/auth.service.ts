@@ -17,6 +17,7 @@ import { User, UserDocument, UserStatus } from '../schemas/user.schema';
 import { LoginEvent, LoginEventDocument } from '../schemas/login-event.schema';
 import { LoginCode, LoginCodeDocument } from '../schemas/login-code.schema';
 import { Role } from '../common/enums';
+import type { AuthUser } from '../common/decorators';
 import { capabilitiesOf, isStaff } from '../common/permissions';
 import { decryptSecret, encryptSecret, randomDigits, randomToken, sha256 } from '../platform/crypto';
 import { EmailService, siteUrl } from '../platform/email.service';
@@ -521,6 +522,14 @@ export class AuthService {
       { expiresIn: `${IMPERSONATION_MINUTES}m` },
     );
     return { accessToken, user: { ...this.publicUser(target), impersonatedBy: adminId }, expiresInMinutes: IMPERSONATION_MINUTES };
+  }
+
+  /** A fresh session for a signed-in customer. Bans, deletions and "sign out everywhere" were checked with the token. */
+  async renewCustomerSession(current: AuthUser) {
+    if (current.impersonatedBy || current.role !== Role.CUSTOMER) throw new ForbiddenException('Only customer sessions can be renewed');
+    const user = await this.userModel.findById(current.userId);
+    if (!user || user.status !== UserStatus.ACTIVE) throw new UnauthorizedException('Your session has ended. Please log in again.');
+    return this.session(user);
   }
 
   session(user: UserDocument, extra: { mfa?: boolean } = {}) {

@@ -21,6 +21,21 @@ export default function PrivacyPage() {
           <Link href="/cookies" className="text-primary underline underline-offset-2">cookies page</Link>.
         </p>
         <p>
+          <strong className="text-ink">The Android app.</strong> If you turn on notifications, your phone gets a random
+          identifier from Google&apos;s Firebase Cloud Messaging and the app gives it to us, so we can send you alerts.
+          With it we keep the area you chose (its postcode district and a point rounded to about 1 km, never your exact
+          position), how far you&apos;ll travel, the cuisines you picked and which alerts you want. If you&apos;re signed
+          in, it&apos;s linked to your account so takeaways you follow can reach you. You get at most three &ldquo;new
+          offers near you&rdquo; alerts a day, and none between 10pm and 9am. Turn alerts off in the app (Account,
+          Notifications) or in your phone&apos;s settings and we delete that record. It&apos;s also deleted with your
+          account, and automatically if the app isn&apos;t opened for 90 days.
+        </p>
+        <p>
+          The app uses your approximate location only when you tap &ldquo;Use my current location&rdquo;. It sends the same
+          anonymous usage events as the website, with no device or visit identifier. When you use an offer, it sends a
+          random number that changes every time the app opens, so one visit counts once towards the offer&apos;s limit.
+        </p>
+        <p>
           You can request deletion of your account and data at any time via
           support@truoffers.co.uk, in line with UK GDPR.
         </p>

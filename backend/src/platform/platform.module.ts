@@ -7,6 +7,7 @@ import { EmailLog, EmailLogSchema, EmailTemplate, EmailTemplateSchema } from '..
 import { LoginEvent, LoginEventSchema } from '../schemas/login-event.schema';
 import { Notification, NotificationSchema } from '../schemas/notification.schema';
 import { PushSubscription, PushSubscriptionSchema } from '../schemas/push-subscription.schema';
+import { AppDevice, AppDeviceSchema } from '../schemas/app-device.schema';
 import { SiteSettings, SiteSettingsSchema } from '../schemas/site-settings.schema';
 import { User, UserSchema } from '../schemas/user.schema';
 import { AuditService } from '../scraper/audit/audit.service';
@@ -14,6 +15,8 @@ import { EmailService } from './email.service';
 import { NotificationsService } from './notifications.service';
 import { PhoneVerificationService } from './phone-verification.service';
 import { PushService } from './push.service';
+import { FcmService } from './fcm.service';
+import { NearbyAlertsService } from './nearby-alerts.service';
 import { ImageVariantsService } from './image-variants.service';
 import { SmsService } from './sms.service';
 import {
@@ -40,6 +43,7 @@ export const PLATFORM_MODELS = MongooseModule.forFeature([
   { name: AdminAuditLog.name, schema: AdminAuditLogSchema },
   { name: LoginEvent.name, schema: LoginEventSchema },
   { name: PushSubscription.name, schema: PushSubscriptionSchema },
+  { name: AppDevice.name, schema: AppDeviceSchema },
 ]);
 
 const SERVICES = [
@@ -49,6 +53,8 @@ const SERVICES = [
   PhoneVerificationService,
   SmsService,
   PushService,
+  FcmService,
+  NearbyAlertsService,
   RecaptchaService,
   StorageService,
   ImageVariantsService,
@@ -56,7 +62,7 @@ const SERVICES = [
   BusinessAccessService,
 ];
 
-/** Settings, email, notifications, web push, phone checks, file storage, audit log and business access, for every module. */
+/** Settings, email, notifications, web and app push, phone checks, file storage, audit log and business access, for every module. */
 @Global()
 @Module({
   imports: [PLATFORM_MODELS],

@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+build/
+captures/
+.cxx/
+.idea/
+*.iml
+.DS_Store
+
+# Machine-specific and secret
+/local.properties
+/keystore.properties
+*.jks
+*.keystore
+
+# Firebase config differs per environment; see README "Android app"
+/app/google-services.json

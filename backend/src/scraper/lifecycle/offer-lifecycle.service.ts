@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { ActorContext } from '../../common/actor-context';
 import { isVerifiedLevel, LIVE_OFFER_STATUSES, OfferStatus } from '../../common/enums';
 import { isMember } from '../../common/business-access';
 import { recountActiveOffers } from '../../common/offer-counts';
+import { NearbyAlertsService } from '../../platform/nearby-alerts.service';
 import {
   ActorKind,
   AuditAction,
@@ -53,6 +54,8 @@ export class OfferLifecycleService {
     @InjectModel(Business.name) private readonly businesses: Model<BusinessDocument>,
     private readonly audit: AuditService,
     @InjectModel(OfferRevision.name) private readonly revisions: Model<OfferRevisionDocument>,
+    // Optional so the lifecycle can be built without the platform module (integration tests)
+    @Optional() private readonly nearby?: NearbyAlertsService,
   ) {}
 
   private async loadCandidate(id: string) {
@@ -130,6 +133,9 @@ export class OfferLifecycleService {
       });
       published.push(offer._id);
       await recountActiveOffers(this.offers, this.businesses, businessId);
+      // A new imported offer tells app users nearby (not followers: their email and texts stay for the takeaway's
+      // own offers). In the background; it never throws.
+      void this.nearby?.announce(offer);
     }
     if (published.length) await this.checkWithinADay(site._id);
 
@@ -247,6 +253,8 @@ export class OfferLifecycleService {
       managedBy: OfferManagedBy.MERCHANT,
     });
     await recountActiveOffers(this.offers, this.businesses, business._id);
+    // Live now: app users nearby hear about it, as for an admin's approval. A pending one does when a moderator approves it.
+    if (offer.status === OfferStatus.ACTIVE) void this.nearby?.announce(offer);
 
     const approvedOfferRefs = [...candidate.approvedOfferRefs, offer._id];
     const allDone = resolved.length <= approvedOfferRefs.length;

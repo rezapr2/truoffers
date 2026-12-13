@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TruOffers</string>
+    <string name="channel_nearby">Offers near you</string>
+    <string name="channel_nearby_description">New takeaway offers in your area, at most a few a day</string>
+    <string name="channel_followed">Takeaways you follow</string>
+    <string name="channel_followed_description">When a takeaway you follow posts a new offer</string>
+</resources>
