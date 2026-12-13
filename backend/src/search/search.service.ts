@@ -242,6 +242,7 @@ export class SearchService {
           created: (o as { createdAt?: Date }).createdAt?.getTime() ?? 0,
           ends: o.endsAt ? new Date(o.endsAt).getTime() : Number.POSITIVE_INFINITY,
           promoted: promoted ? promotedRank.get(String(o._id))! : Number.POSITIVE_INFINITY,
+          featured: o.featured ? 1 : 0,
           verified: verified ? 1 : 0,
           boost,
           distance: distanceMeters ?? Number.POSITIVE_INFINITY,
@@ -249,7 +250,8 @@ export class SearchService {
         },
       };
     });
-    // Paid "Top of search" slots stay first (labelled Promoted) whatever the sort
+    // Paid "Top of search" slots stay first (labelled Promoted) whatever the sort; on the default order, offers an
+    // admin marked Featured come next.
     const sorts: Record<SearchSort, (a: (typeof enriched)[number], b: (typeof enriched)[number]) => number> = {
       nearest: (a, b) => a.rank.distance - b.rank.distance,
       discount: (a, b) => b.rank.discount - a.rank.discount || a.rank.distance - b.rank.distance,
@@ -260,7 +262,7 @@ export class SearchService {
     enriched.sort(
       (a, b) =>
         a.rank.promoted - b.rank.promoted ||
-        (chosen ? chosen(a, b) : 0) ||
+        (chosen ? chosen(a, b) : b.rank.featured - a.rank.featured) ||
         b.rank.verified - a.rank.verified ||
         b.rank.boost - a.rank.boost ||
         a.rank.distance - b.rank.distance ||

@@ -270,9 +270,9 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
               <div className="bg-surface rounded-3xl p-5 flex flex-col gap-4">
                 <Toggle
                   checked={!!offer.featured}
-                  onChange={(v) => post('/feature', { featured: v }, v ? 'Featured on the homepage' : 'No longer featured')}
+                  onChange={(v) => post('/feature', { featured: v }, v ? 'Featured: shown first in search' : 'No longer featured')}
                   label="Featured"
-                  hint="Shown in the homepage’s featured offers"
+                  hint="Listed first in search results, after paid placements, and in the app’s top picks"
                   disabled={!!action.busy}
                 />
                 <div className="flex gap-3 items-end flex-wrap">

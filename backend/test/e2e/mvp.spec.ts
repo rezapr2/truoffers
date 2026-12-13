@@ -454,6 +454,25 @@ describe('MVP: verification, moderation and permissions', () => {
     await request(http).get(`/api/search/suggest?q=${encodeURIComponent('(.*')}`).expect(200);
   });
 
+  it('lists an offer an admin marks Featured first in search, after paid placements', async () => {
+    const ids = async (query = '') =>
+      (await request(http).get(`/api/search/offers${query}`).expect(200)).body.offers.map((o: { _id: string }) => o._id) as string[];
+    const before = await ids();
+    expect(before.length).toBeGreaterThan(1);
+    const last = before[before.length - 1];
+
+    await request(http).post(`/api/admin/offers/${last}/feature`).set(as('admin')).send({ featured: true }).expect(201);
+    expect((await ids())[0]).toBe(last);
+    // A sort the visitor picks still decides the order
+    const newest = await ids('?sort=newest');
+    const created = await offers.find({ _id: { $in: newest } }).select('createdAt').lean();
+    const at = new Map(created.map((o) => [String(o._id), (o as { createdAt?: Date }).createdAt?.getTime() ?? 0]));
+    expect(newest.map((id) => at.get(id))).toEqual([...newest.map((id) => at.get(id)!)].sort((a, b) => b - a));
+
+    await request(http).post(`/api/admin/offers/${last}/feature`).set(as('admin')).send({ featured: false }).expect(201);
+    expect(await ids()).toEqual(before);
+  });
+
   it("keeps an offer's 'Available for' consistent with its deal type", async () => {
     const post = (body: object) => request(http).post(`/api/businesses/${pro._id}/offers`).set(as('owner')).send({ redemptionType: 'show_in_store', ...body });
     const none = await post({ title: 'Nothing anywhere', discountType: 'free_item', delivery: false, collection: false }).expect(400);
