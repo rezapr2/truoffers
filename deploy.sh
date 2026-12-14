@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # TruOffers deploy — runs on the VPS. Pulls prebuilt images and restarts.
-# Nothing is compiled here, so a 1GB box is plenty.
+# Nothing is compiled here; the render worker's Chromium is what needs the memory (4GB+).
 #
 #   ./deploy.sh                       pull latest code + images, restart, verify
 #   ./deploy.sh --no-git-pull         skip `git pull` (images are still pulled)
@@ -120,6 +120,11 @@ worker_status="$(health_of worker)"
 if [[ "$worker_status" != "healthy" ]]; then
   echo "WARNING: scraper worker is ${worker_status:-starting} (it can take a minute to report)." >&2
   echo "         Check: docker compose logs --tail 50 worker" >&2
+fi
+render_status="$(health_of render-worker)"
+if [[ "$render_status" != "healthy" ]]; then
+  echo "WARNING: render worker is ${render_status:-starting} (it can take a minute to report)." >&2
+  echo "         Check: docker compose logs --tail 50 render-worker" >&2
 fi
 
 echo "==> Verifying the site responds through the proxy"

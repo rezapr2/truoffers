@@ -152,11 +152,9 @@ services:
       start_period: 60s
 
   render-worker:
-    # Chromium rendering for websites whose offers only appear after JavaScript runs (spec §5). It needs about
-    # 1 GB of memory, more than the 1 GB VPS has spare, so it only starts with:
-    #   docker compose --profile render up -d
-    # Without it the robot simply never renders; an admin also has to enable rendering in scraper settings.
-    profiles: [render]
+    # Chromium rendering for websites whose offers only appear after JavaScript runs (spec §5), such as the menus
+    # Foodhub sites load in the browser. It needs up to 2 GB of memory, so the VPS needs 4 GB or more (it has 8).
+    # An admin also has to enable rendering in scraper settings; until then this worker sits idle.
     image: ${REGISTRY:-ghcr.io/rezapr2}/truoffers-render:${IMAGE_TAG:-latest}
     restart: unless-stopped
     command: ["node", "dist/main-worker"]
@@ -168,8 +166,11 @@ services:
       # Consume only the scraper-render queue.
       SCRAPER_QUEUE_ROLE: render
       NODE_OPTIONS: --max-old-space-size=256
-    # The browser is restarted above 512 MB; this is the hard backstop.
-    mem_limit: 1g
+      # The browser is restarted above this. Foodhub's app alone took Chromium to 521–572 MB, over the spec's
+      # 512 MB, and those renders failed after three restarts.
+      SCRAPER_RENDER_MEMORY_MB: 1280
+    # The hard backstop: the browser's ceiling plus Node's heap and headroom.
+    mem_limit: 2g
     pids_limit: 512
     shm_size: 256m
     cap_drop: [ALL]

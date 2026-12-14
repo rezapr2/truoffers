@@ -18,7 +18,8 @@ export const RENDER = {
   maxDataResponses: 40,
   maxDataResponseBytes: 2 * 1024 * 1024,
   maxDataBytesPerPage: 8 * 1024 * 1024,
-  // SCRAPER_RENDER_MEMORY_MB lowers the ceiling for tests; production keeps the spec's 512 MB.
+  // SCRAPER_RENDER_MEMORY_MB sets the ceiling: lower for tests, higher in production (docker-compose.yml), where
+  // Foodhub's app alone goes past the spec's 512 MB.
   memoryCeilingMb: Number(process.env.SCRAPER_RENDER_MEMORY_MB ?? 512),
   memorySampleMs: 2_000,
   pagesPerRun: 3,

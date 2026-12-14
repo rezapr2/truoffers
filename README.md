@@ -380,7 +380,7 @@ the static HTML has none. With **Render JavaScript-only websites** enabled in sc
 a run renders up to 3 pages in Chromium and reads the result with the same adapter. A site on an
 ordering platform whose menu only loads in the browser (Foodhub) gets one render of its homepage even
 when the page already had some offers. Rendering happens in a separate **render worker**
-(`Dockerfile.render`), because the browser needs about 1 GB of memory:
+(`Dockerfile.render`), because the browser needs up to 2 GB of memory:
 
 - Every connection the browser makes, including each redirect hop, goes through a validating proxy
   with the same SSRF and never-crawl checks as normal fetching.
@@ -394,8 +394,8 @@ when the page already had some offers. Rendering happens in a separate **render 
 - The adapters also get the JSON the page's own scripts loaded from the website (an app's store or
   menu, say). Only requests the page made itself and that passed the checks above count; nothing
   extra is requested, and that data is read in memory and never stored.
-- The browser restarts above 512 MB. Cancelling a run or pressing the emergency stop closes its
-  pages at once.
+- The browser restarts above 1280 MB (`SCRAPER_RENDER_MEMORY_MB`; Foodhub's app alone passes 512 MB).
+  Cancelling a run or pressing the emergency stop closes its pages at once.
 
 Without a render worker running, rendering is simply never queued.
 
@@ -899,7 +899,7 @@ docker compose exec -T api tar xzf - -C /app/uploads < /var/backups/truoffers/<u
 | Health            | `curl https://truoffers.co.uk/api/health`            |
 | Robot worker logs | `docker compose logs -f worker` (JSON lines: runId, jobId, domain) |
 | Stop the robot    | Emergency stop in `/admin/scraper/jobs`, or `docker compose stop worker` |
-| Start rendering   | Needs a VPS with at least 2 GB: add `COMPOSE_PROFILES=render` to `.env`, then `./deploy.sh` |
+| Start rendering   | The render worker starts with the stack (needs a VPS with 4 GB or more); turn on **Render JavaScript-only websites** in scraper settings |
 
 ### Troubleshooting
 
