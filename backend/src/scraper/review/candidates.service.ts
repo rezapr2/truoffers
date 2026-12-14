@@ -88,8 +88,9 @@ export class CandidatesService {
     if (filter.duplicate) query.duplicate = { $exists: true };
     if (filter.websiteId && Types.ObjectId.isValid(filter.websiteId)) query.scrapedWebsiteRef = new Types.ObjectId(filter.websiteId);
     if (filter.q) query.$or = [{ title: new RegExp(escape(filter.q), 'i') }, { domain: new RegExp(escape(filter.q), 'i') }];
+    // By when each was last found: a check that finds an offer again moves it to that day, not only new finds.
     if (filter.foundFrom || filter.foundTo) {
-      query.createdAt = {
+      query.lastCheckedAt = {
         ...(filter.foundFrom ? { $gte: londonStartOfDay(filter.foundFrom) } : {}),
         ...(filter.foundTo ? { $lte: londonEndOfDay(filter.foundTo) } : {}),
       };
@@ -106,7 +107,7 @@ export class CandidatesService {
       this.candidates
         .find(query)
         .select('title offerType displayLabel discountPercentage discountAmount promotionalPrice promoCode domain branchPaths confidenceScore confidenceBand status duplicate conflicts flags createdAt lastCheckedAt scrapedWebsiteRef excerptsRedactedAt')
-        .sort(filter.sort === 'newest' ? { createdAt: -1, _id: -1 } : { confidenceScore: -1, createdAt: -1, _id: -1 })
+        .sort(filter.sort === 'newest' ? { lastCheckedAt: -1, _id: -1 } : { confidenceScore: -1, lastCheckedAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),

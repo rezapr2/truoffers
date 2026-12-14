@@ -474,7 +474,7 @@ describe('scraper API, end to end', () => {
     let score = 99;
     for (const [name, at] of Object.entries(found)) {
       const c = await candidates.create({ ...fields, title: `Dated find ${name}`, contentFingerprint: `dated-${name}`, status: CandidateStatus.PENDING_REVIEW, confidenceScore: score-- });
-      await candidates.collection.updateOne({ _id: c._id }, { $set: { createdAt: new Date(at) } });
+      await candidates.collection.updateOne({ _id: c._id }, { $set: { createdAt: new Date(at), lastCheckedAt: new Date(at) } });
       made[name] = c._id;
     }
     const titles = async (query: object) =>
@@ -488,6 +488,12 @@ describe('scraper API, end to end', () => {
     for (const bad of [{ foundFrom: '10/07/2026' }, { foundFrom: '2026-02-31' }, { sort: 'title' }]) {
       await request(http).get('/api/admin/scraper/candidates').query(bad).set(as('admin')).expect(400);
     }
+
+    // Found again by a later check: listed under the day it was last found, not the day it was first found
+    await candidates.updateOne({ _id: made.early }, { $set: { lastCheckedAt: new Date('2026-07-12T08:00:00Z') } });
+    expect(await titles({ sort: 'newest' })).toEqual(['early', 'later', 'evening', 'midnight']);
+    expect(await titles({ sort: 'newest', foundTo: '2026-07-09' })).toEqual([]);
+    await candidates.updateOne({ _id: made.early }, { $set: { lastCheckedAt: new Date(found.early) } });
 
     const matching = { q: 'dated find', foundFrom: '2026-07-10', foundTo: '2026-07-10', listedAt: new Date().toISOString() };
     const cleared = await request(http).post('/api/admin/scraper/candidates/bulk').set(as('admin')).send({ action: 'reject', matching }).expect(201);

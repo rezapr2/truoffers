@@ -37,6 +37,9 @@ const DISCOUNT_HEADING = /(?:\b\d{1,3}\s?%|£\s?\d+(?:\.\d{1,2})?)\s?off\b|\bhal
 const HOURS_KEYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
 // Menu items Foodhub marks as Buy 1 Get 1 offers, with the site's own wording for each.
 const BOGO_WORDING = { BOGOF: 'Buy 1 Get 1 FREE', BOGOH: 'Buy 1 & Get 50% OFF on 2nd' } as const;
+// A menu item whose description opens with a discount on itself ("30% off. Breaded chicken fillet ...").
+const ITEM_DISCOUNT = /^(\d{1,3})\s?%\s?off\b/i;
+const MAX_ITEM_DISCOUNTS = 5;
 
 type Json = Record<string, unknown>;
 type Ctx = Pick<WebsiteContext, 'checkedAt'>;
@@ -124,6 +127,15 @@ function availability(chain: Json[]): { collection: boolean; delivery: boolean; 
 }
 
 const orderable = (a: ReturnType<typeof availability>) => (a.collection || a.delivery) && a.days.length > 0;
+const bogoKind = (item: Json) => {
+  const kind = String(item.offer ?? '').toUpperCase();
+  return kind === 'BOGOF' || kind === 'BOGOH' ? kind : undefined;
+};
+// "30" for an item described "30% off. Breaded chicken ...", if it isn't a Buy 1 Get 1 item (reported as that).
+const itemDiscount = (item: Json) => {
+  const percent = bogoKind(item) ? undefined : ITEM_DISCOUNT.exec(plain(item.description))?.[1];
+  return percent && Number(percent) > 0 && Number(percent) < 100 ? percent : undefined;
+};
 
 /**
  * The order types a discount's `service_type` stands for, as the website words it: 1 "Valid on Delivery orders
@@ -235,7 +247,9 @@ function setOrderTypes(extraction: OfferExtraction, service: { collection: boole
  * - the store's record: the takeaway's name, address, phone and opening hours, and its discounts, from base64
  *   JSON the page embeds for its own script (`#prerender-data`) or the store data its app loaded in a render;
  * - the menu its app loads in the browser: deals in offer categories ("Meal Deals", "Collection Offers"), a
- *   category named as a discount ("30% OFF Munch Box"), and items marked Buy 1 Get 1.
+ *   category named as a discount ("30% OFF Munch Box"), items marked Buy 1 Get 1, and items described as a
+ *   discount on themselves ("30% off. Breaded chicken fillet ..."). The last two are one offer "on select items"
+ *   each, as the website's offers list shows Buy 1 Get 1, never a deal per item at the item's price.
  *
  * Each discount's `service_type` says whether it is for delivery, collection or both, as the website's own
  * offer details do. Its `days` don't say for certain which number is which weekday (Foodhub's own code counts
@@ -245,7 +259,7 @@ function setOrderTypes(extraction: OfferExtraction, service: { collection: boole
 export class FoodhubAdapter extends GenericHtmlAdapter {
   readonly id: string = 'provider-foodhub';
   readonly name: string = 'Foodhub provider';
-  readonly version: string = '1.2.0';
+  readonly version: string = '1.3.0';
   readonly priority: number = PROVIDER_ADAPTER_PRIORITY;
   readonly menuNeedsRendering: boolean = true;
   // The store (with its discounts) is the first thing the app asks for once its script bundles have loaded.
@@ -269,7 +283,13 @@ export class FoodhubAdapter extends GenericHtmlAdapter {
   extractFromPage(page: LoadedPage, roles: PageRole[], ctx: Ctx): PageExtraction {
     const store = foodhubStore(page);
     const discounts = this.discounts(page, roles, ctx);
-    const offers = [...discounts, ...this.menuDeals(page, roles, ctx), ...this.discountCategories(page, roles, ctx), ...this.bogoOffers(page, roles, ctx)];
+    const offers = [
+      ...discounts,
+      ...this.menuDeals(page, roles, ctx),
+      ...this.discountCategories(page, roles, ctx),
+      ...this.bogoOffers(page, roles, ctx),
+      ...this.itemDiscounts(page, roles, ctx),
+    ];
     const known = new Set(offers.map((d) => d.offer.contentFingerprint));
     const unseen = (o: OfferExtraction) => !known.has(o.offer.contentFingerprint) && !restatesDiscount(o, discounts);
 
@@ -365,6 +385,9 @@ export class FoodhubAdapter extends GenericHtmlAdapter {
         const description = plain(item.description);
         const price = Number(item.price);
         const key = String(item.id ?? name);
+        // An offers category can also list dishes on Buy 1 Get 1 or a percentage off, at their usual or reduced
+        // price: those are the offers read below, not deals at that price.
+        if (bogoKind(item) || itemDiscount(item)) continue;
         if (!name || !(price > 0) || seen.has(key) || (singular && !isDealItem(name, description))) continue;
         seen.add(key);
 
@@ -412,38 +435,67 @@ export class FoodhubAdapter extends GenericHtmlAdapter {
   // Items the menu marks "BOGOF" or "BOGOH": the website lists each kind as one offer "on select items".
   private bogoOffers(page: LoadedPage, roles: PageRole[], ctx: Ctx): OfferExtraction[] {
     const prefix = `provider:${this.id}@${this.version}`;
-    const found = { BOGOF: [] as Json[], BOGOH: [] as Json[] };
-    const orderTypes = { BOGOF: { collection: false, delivery: false }, BOGOH: { collection: false, delivery: false } };
-    for (const { category, subcat, items } of subcategories(page)) {
-      for (const item of items) {
-        const kind = String(item.offer ?? '').toUpperCase();
-        if (kind !== 'BOGOF' && kind !== 'BOGOH') continue;
-        const when = availability([category, subcat, item]);
-        if (!orderable(when) || !plain(item.name)) continue;
-        found[kind].push(item);
-        orderTypes[kind].collection ||= when.collection;
-        orderTypes[kind].delivery ||= when.delivery;
-      }
-    }
-
     const out: OfferExtraction[] = [];
-    for (const kind of ['BOGOF', 'BOGOH'] as const) {
-      const products = [...new Set(found[kind].map((item) => plain(item.name)))].slice(0, MAX_PRODUCTS);
-      if (products.length === 0) continue;
-      const sourceText = JSON.stringify(found[kind].slice(0, MAX_PRODUCTS).map((item) => JSON.parse(jsonSnippet(item, ['name', 'offer'])) as unknown));
-      const headline = BOGO_WORDING[kind];
-      const extraction = embeddedOffer({ page, roles, ctx, adapterId: this.id, adapterVersion: this.version, headline, description: 'On select items', sourceText });
-      if (!extraction) continue;
+    for (const [kind, group] of this.itemGroups(page, bogoKind)) {
+      const found = this.selectItemsOffer(page, roles, ctx, BOGO_WORDING[kind], group, ['name', 'offer']);
+      if (!found) continue;
+      const { extraction, sourceText } = found;
       if (kind === 'BOGOH') {
         // Half price on the second item: a multi-buy, not 50% off the order.
         delete extraction.offer.discountPercentage;
         delete extraction.offer.evidence.discountPercentage;
         setEmbeddedField(extraction, 'offerType', 'multi_buy', sourceText, prefix);
       }
-      setEmbeddedField(extraction, 'applicableProducts', products, sourceText, prefix);
-      if (orderTypes[kind].collection !== orderTypes[kind].delivery) setOrderTypes(extraction, orderTypes[kind], sourceText, prefix);
       out.push(extraction);
     }
     return out;
+  }
+
+  // Items described as a discount on themselves ("30% off. Breaded chicken ..."): one offer per percentage.
+  private itemDiscounts(page: LoadedPage, roles: PageRole[], ctx: Ctx): OfferExtraction[] {
+    const out: OfferExtraction[] = [];
+    for (const [percent, group] of [...this.itemGroups(page, itemDiscount)].slice(0, MAX_ITEM_DISCOUNTS)) {
+      const found = this.selectItemsOffer(page, roles, ctx, `${percent}% off select items`, group, ['name', 'description']);
+      if (found) out.push(found.extraction);
+    }
+    return out;
+  }
+
+  // The menu's orderable items, grouped by the offer `kindOf` reads on each, with the order types they allow.
+  private itemGroups<K extends string>(page: LoadedPage, kindOf: (item: Json) => K | undefined) {
+    const groups = new Map<K, { items: Json[]; collection: boolean; delivery: boolean }>();
+    for (const { category, subcat, items } of subcategories(page)) {
+      for (const item of items) {
+        const kind = kindOf(item);
+        const when = availability([category, subcat, item]);
+        if (!kind || !orderable(when) || !plain(item.name)) continue;
+        const group = groups.get(kind) ?? { items: [], collection: false, delivery: false };
+        group.items.push(item);
+        group.collection ||= when.collection;
+        group.delivery ||= when.delivery;
+        groups.set(kind, group);
+      }
+    }
+    return groups;
+  }
+
+  // One offer on the items listed, named as the website names it, with the order types the items allow.
+  private selectItemsOffer(
+    page: LoadedPage,
+    roles: PageRole[],
+    ctx: Ctx,
+    headline: string,
+    group: { items: Json[]; collection: boolean; delivery: boolean },
+    keys: string[],
+  ): { extraction: OfferExtraction; sourceText: string } | undefined {
+    const prefix = `provider:${this.id}@${this.version}`;
+    const products = [...new Set(group.items.map((item) => plain(item.name)))].slice(0, MAX_PRODUCTS);
+    if (products.length === 0) return undefined;
+    const sourceText = JSON.stringify(group.items.slice(0, MAX_PRODUCTS).map((item) => JSON.parse(jsonSnippet(item, keys)) as unknown));
+    const extraction = embeddedOffer({ page, roles, ctx, adapterId: this.id, adapterVersion: this.version, headline, description: 'On select items', sourceText });
+    if (!extraction) return undefined;
+    setEmbeddedField(extraction, 'applicableProducts', products, sourceText, prefix);
+    if (group.collection !== group.delivery) setOrderTypes(extraction, group, sourceText, prefix);
+    return { extraction, sourceText };
   }
 }

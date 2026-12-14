@@ -251,8 +251,9 @@ admin UI ─▶ API (review, publish, opt-outs) ─▶ MongoDB ◀─ structured
    - Compare the extracted offer with the source excerpts and the confidence breakdown.
    - Then edit, approve (unverified or admin-verified), reject, merge, or send it to the business
      to confirm.
-   - The newest finds come first, under the day they were found; filter by date (UK time) or sort by
-     confidence instead.
+   - The newest finds come first, under the day they were last found: a check that finds an offer
+     already in the queue again moves it up to that day (it shows when it was first found too). Filter
+     by date (UK time) or sort by confidence instead.
    - Finds that aren't relevant: tick them, or select everything that matches the filters, and **Remove**
      them together. They move to *Rejected* (90 days to put them back) and the robot doesn't bring the same
      offer back.
@@ -310,7 +311,9 @@ from what the page already shows or carries for its own JavaScript, and never ca
   come from the page data, or from the store data its app loads when the page is rendered. Then the
   menu: the deals in its offer categories (*Meal Deals*, *Collection Offers*, *Double Saver*, and
   deals listed under a singular *… Deal*), a category named as a discount (*30% OFF Munch Box*) with
-  the items it lists, and the items marked *Buy 1 Get 1 FREE* or *Buy 1 & Get 50% OFF on 2nd*.
+  the items it lists, the items marked *Buy 1 Get 1 FREE* or *Buy 1 & Get 50% OFF on 2nd*, and the
+  items whose description starts with a discount on themselves ("30% off. Breaded chicken…"). Each of
+  the last two is one offer *on select items* listing them, never a deal per dish at its price.
   Foodhub's app only loads the menu, and some discounts such as the free gift, in the browser, so
   those need rendering turned on and a render worker running.
 - **Grub24:** the offers list, plus the deals in the menu's offer categories.

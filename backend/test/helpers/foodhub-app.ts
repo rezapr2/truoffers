@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 const EVERY_DAY = { monday: 1, tuesday: 1, wednesday: 1, thursday: 1, friday: 1, saturday: 1, sunday: 1 };
 const AVAILABLE = { show_online: 1, collection: 1, delivery: 1, ...EVERY_DAY };
 
-const item = (id: number, name: string, description: string, price: string, extra: Record<string, unknown> = {}) => ({
+export const item = (id: number, name: string, description: string, price: string, extra: Record<string, unknown> = {}) => ({
   id,
   name,
   description,
@@ -13,7 +13,7 @@ const item = (id: number, name: string, description: string, price: string, extr
   ...AVAILABLE,
   ...extra,
 });
-const category = (id: number, name: string, items: ReturnType<typeof item>[], extra: Record<string, unknown> = {}) => ({
+export const category = (id: number, name: string, items: ReturnType<typeof item>[], extra: Record<string, unknown> = {}) => ({
   id,
   name,
   hidden: '0',

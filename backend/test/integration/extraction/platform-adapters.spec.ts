@@ -9,7 +9,7 @@ import { Grub24Adapter } from '../../../src/scraper/extraction/adapters/grub24.a
 import { JsonLdAdapter } from '../../../src/scraper/extraction/adapters/jsonld.adapter';
 import { OrderNestAdapter } from '../../../src/scraper/extraction/adapters/ordernest.adapter';
 import { validateExtractedOffer } from '../../../src/scraper/extraction/validate-offer';
-import { FOODHUB_DISCOUNT, foodhubMenuResponse, foodhubStoreResponse } from '../../helpers/foodhub-app';
+import { category, FOODHUB_DISCOUNT, foodhubMenuResponse, foodhubStoreResponse, item } from '../../helpers/foodhub-app';
 
 const SITES = path.join(__dirname, '..', '..', 'fixtures', 'sites');
 const checkedAt = new Date('2026-09-18T12:00:00Z');
@@ -61,7 +61,7 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
       const [ten, thirtyFive, gift, five] = offers.map((o) => o.offer);
       expect(ten).toMatchObject({ discountPercentage: 10, minimumOrder: 20, terms: 'Up to £25 off', adapterId: 'provider-foodhub' });
       expect(thirtyFive).toMatchObject({ discountPercentage: 35, endDate: '2031-03-31' });
-      expect(thirtyFive.evidence.discountPercentage.method).toBe('provider:provider-foodhub@1.2.0:discountPercentage');
+      expect(thirtyFive.evidence.discountPercentage.method).toBe('provider:provider-foodhub@1.3.0:discountPercentage');
       expect(thirtyFive.evidence.discountPercentage.text).toContain('"value":35');
       expect(thirtyFive.sources[0].excerpt).toContain('"min_order":"20.00"');
       // "Get a Free Gift": Foodhub's ITEM discount, an item of the customer's choice over a minimum spend.
@@ -105,7 +105,7 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
           sunday: '16:00–23:00',
         },
       });
-      expect(businesses[0].evidence.openingHours.method).toBe('provider:provider-foodhub@1.2.0:openingHours');
+      expect(businesses[0].evidence.openingHours.method).toBe('provider:provider-foodhub@1.3.0:openingHours');
       expect(businesses[0].evidence.address.text).toContain('"street":"Fixture Road"');
     });
 
@@ -225,8 +225,30 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
         expect(byTitle['Offer 1: Any 8" pizza']).toMatchObject({ promotionalPrice: 4.99, collectionEligible: true, deliveryEligible: false });
         expect(byTitle['Weekday Saver: Any 12" Pizza'].eligibleWeekdays).toEqual(['mon', 'tue', 'wed', 'thu', 'fri']);
         const deal = byTitle['Meal Deal 1: Any 10" Pizza, Fries & Can of Drink'];
-        expect(deal.evidence.promotionalPrice.method).toBe('provider:provider-foodhub@1.2.0:promotionalPrice');
+        expect(deal.evidence.promotionalPrice.method).toBe('provider:provider-foodhub@1.3.0:promotionalPrice');
         expect(deal.sources[0].excerpt).toContain('"price":"11.99"');
+        for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
+      });
+
+      it('reads an "Offers" category of Buy 1 Get 1 and "30% off" dishes as two offers, not a deal per dish', () => {
+        // Shaped like a live Foodhub menu, whose website lists "Get 10% OFF" and "Buy 1 Get 1 FREE".
+        const offersMenu = foodhubMenuResponse([
+          category(1, 'Offers', [
+            item(11, 'Zinger Burger', 'Southern fried style chicken fillet', '13.25', { offer: 'BOGOF' }),
+            item(12, 'Mango Milkshake', 'Creamy mango milkshake', '6.95', { offer: 'BOGOF' }),
+            item(13, 'Chicken Parmesan', '30% off. Breaded chicken fillet topped with tomato sauce', '13.48'),
+            item(14, 'Chicken Chilli Dry', '30% off.', '10.85', { delivery: 0 }),
+            item(15, 'Old Pasta', '30% off.', '9.99', { show_online: 0 }),
+          ]),
+          category(2, 'Burgers', [item(21, 'Zinger Burger', 'Southern fried style chicken fillet', '13.25', { offer: 'BOGOF' })]),
+          category(3, 'Mains', [item(31, 'Chicken Biryani', 'Served with raita', '12.50')]),
+        ]);
+        const { offers } = adapter.extractFromPage(renderedPage([store, { ...menu, json: offersMenu }]), ['offers'], { checkedAt });
+        expect(offers.map((o) => o.offer.title)).toEqual(['10% off orders over £15', 'Buy 1 Get 1 FREE', '30% off select items']);
+        expect(offers[1].offer).toMatchObject({ offerType: 'buy_one_get_one_free', applicableProducts: ['Zinger Burger', 'Mango Milkshake'] });
+        expect(offers[2].offer).toMatchObject({ offerType: 'percentage_discount', discountPercentage: 30, applicableProducts: ['Chicken Parmesan', 'Chicken Chilli Dry'] });
+        expect(offers[2].offer.minimumOrder).toBeUndefined();
+        expect(offers[2].offer.evidence.discountPercentage.text).toContain('30% off. Breaded chicken');
         for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
       });
 

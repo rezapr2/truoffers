@@ -243,13 +243,15 @@ export default function CandidatesPage() {
 
           <div className="flex flex-col gap-3">
             {data?.items.map((c, i) => {
-              const day = ukDateInputValue(c.createdAt);
-              const newDay = sort === 'newest' && (i === 0 || ukDateInputValue(data.items[i - 1].createdAt) !== day);
+              // Listed by when each was last found: a check that finds an offer again brings it up to that day.
+              const day = ukDateInputValue(c.lastCheckedAt);
+              const newDay = sort === 'newest' && (i === 0 || ukDateInputValue(data.items[i - 1].lastCheckedAt) !== day);
+              const foundBefore = ukDateInputValue(c.createdAt) !== day;
               return (
                 <Fragment key={c._id}>
                   {newDay && (
                     <div className="flex items-baseline gap-3 flex-wrap px-6 mt-3 first:mt-0">
-                      <h2 className="font-display font-extrabold">{date(c.createdAt, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
+                      <h2 className="font-display font-extrabold">{date(c.lastCheckedAt, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h2>
                       {!(foundFrom === day && foundTo === day) && (
                         <button className="text-primary text-[13px] font-bold cursor-pointer" onClick={() => showDays(day, day)}>
                           Only this day
@@ -274,7 +276,8 @@ export default function CandidatesPage() {
                         <div className="font-extrabold truncate">{c.title}</div>
                         <div className="text-[13px] font-semibold text-muted">
                           {c.domain} · {c.offerType.replace(/_/g, ' ')}
-                          {c.branchPaths.length > 1 ? ` · ${c.branchPaths.length} branches` : ''} · found {ukDayMonth(c.createdAt, FOUND_AT)}
+                          {c.branchPaths.length > 1 ? ` · ${c.branchPaths.length} branches` : ''} · found {ukDayMonth(c.lastCheckedAt, FOUND_AT)}
+                          {foundBefore ? ` · first found ${ukDayMonth(c.createdAt, FOUND_AT)}` : ''}
                         </div>
                       </div>
                       <div className="flex gap-2 flex-wrap">

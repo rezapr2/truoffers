@@ -200,6 +200,7 @@ ExtractedOfferCandidateSchema.index(
   { unique: true, partialFilterExpression: { openKey: { $type: 'string' } } },
 );
 ExtractedOfferCandidateSchema.index({ status: 1, confidenceBand: 1, createdAt: -1 });
+ExtractedOfferCandidateSchema.index({ status: 1, lastCheckedAt: -1 });
 ExtractedOfferCandidateSchema.index({ scrapedWebsiteRef: 1, contentFingerprint: 1 });
 ExtractedOfferCandidateSchema.index({ excerptsRedactAfter: 1 });
 
