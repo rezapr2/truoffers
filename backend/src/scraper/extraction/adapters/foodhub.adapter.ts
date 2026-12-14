@@ -218,11 +218,13 @@ function linksOnly(business: ExtractedBusiness, branchPath: string): ExtractedBu
   return { branchPath, sourceUrl, website, orderUrl, evidence };
 }
 
-// The page's structured data or text restating a store discount more loosely ("Get 35% Off" for the store's
-// "35% off orders over £20") is the same promotion, not another one.
-function restatesDiscount(other: OfferExtraction, discounts: OfferExtraction[]): boolean {
+// The page's structured data or text restating an offer read above more loosely is the same promotion, not another
+// one: "Get 35% Off" for the store's "35% off orders over £20", or the "Buy 1 Get 1 FREE" Foodhub's app tags one
+// dish with in a rendered page's structured data, for the menu's Buy 1 Get 1 offer on select items.
+function restatesFound(other: OfferExtraction, discounts: OfferExtraction[], bogos: OfferExtraction[]): boolean {
   const a = other.offer;
   if (a.promoCode) return false;
+  if (bogos.some(({ offer: b }) => b.offerType === a.offerType)) return true;
   return discounts.some(({ offer: d }) => {
     const sameBenefit =
       a.discountPercentage !== undefined ? a.discountPercentage === d.discountPercentage : a.discountAmount !== undefined && a.discountAmount === d.discountAmount;
@@ -259,7 +261,7 @@ function setOrderTypes(extraction: OfferExtraction, service: { collection: boole
 export class FoodhubAdapter extends GenericHtmlAdapter {
   readonly id: string = 'provider-foodhub';
   readonly name: string = 'Foodhub provider';
-  readonly version: string = '1.3.0';
+  readonly version: string = '1.3.1';
   readonly priority: number = PROVIDER_ADAPTER_PRIORITY;
   readonly menuNeedsRendering: boolean = true;
   // The store (with its discounts) is the first thing the app asks for once its script bundles have loaded.
@@ -283,15 +285,16 @@ export class FoodhubAdapter extends GenericHtmlAdapter {
   extractFromPage(page: LoadedPage, roles: PageRole[], ctx: Ctx): PageExtraction {
     const store = foodhubStore(page);
     const discounts = this.discounts(page, roles, ctx);
+    const bogos = this.bogoOffers(page, roles, ctx);
     const offers = [
       ...discounts,
       ...this.menuDeals(page, roles, ctx),
       ...this.discountCategories(page, roles, ctx),
-      ...this.bogoOffers(page, roles, ctx),
+      ...bogos,
       ...this.itemDiscounts(page, roles, ctx),
     ];
     const known = new Set(offers.map((d) => d.offer.contentFingerprint));
-    const unseen = (o: OfferExtraction) => !known.has(o.offer.contentFingerprint) && !restatesDiscount(o, discounts);
+    const unseen = (o: OfferExtraction) => !known.has(o.offer.contentFingerprint) && !restatesFound(o, discounts, bogos);
 
     // Without the store's record, the page is read like any other: its structured data, then its text.
     if (!store) {

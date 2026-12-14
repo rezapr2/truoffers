@@ -61,7 +61,7 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
       const [ten, thirtyFive, gift, five] = offers.map((o) => o.offer);
       expect(ten).toMatchObject({ discountPercentage: 10, minimumOrder: 20, terms: 'Up to £25 off', adapterId: 'provider-foodhub' });
       expect(thirtyFive).toMatchObject({ discountPercentage: 35, endDate: '2031-03-31' });
-      expect(thirtyFive.evidence.discountPercentage.method).toBe('provider:provider-foodhub@1.3.0:discountPercentage');
+      expect(thirtyFive.evidence.discountPercentage.method).toBe('provider:provider-foodhub@1.3.1:discountPercentage');
       expect(thirtyFive.evidence.discountPercentage.text).toContain('"value":35');
       expect(thirtyFive.sources[0].excerpt).toContain('"min_order":"20.00"');
       // "Get a Free Gift": Foodhub's ITEM discount, an item of the customer's choice over a minimum spend.
@@ -105,7 +105,7 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
           sunday: '16:00–23:00',
         },
       });
-      expect(businesses[0].evidence.openingHours.method).toBe('provider:provider-foodhub@1.3.0:openingHours');
+      expect(businesses[0].evidence.openingHours.method).toBe('provider:provider-foodhub@1.3.1:openingHours');
       expect(businesses[0].evidence.address.text).toContain('"street":"Fixture Road"');
     });
 
@@ -225,7 +225,7 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
         expect(byTitle['Offer 1: Any 8" pizza']).toMatchObject({ promotionalPrice: 4.99, collectionEligible: true, deliveryEligible: false });
         expect(byTitle['Weekday Saver: Any 12" Pizza'].eligibleWeekdays).toEqual(['mon', 'tue', 'wed', 'thu', 'fri']);
         const deal = byTitle['Meal Deal 1: Any 10" Pizza, Fries & Can of Drink'];
-        expect(deal.evidence.promotionalPrice.method).toBe('provider:provider-foodhub@1.3.0:promotionalPrice');
+        expect(deal.evidence.promotionalPrice.method).toBe('provider:provider-foodhub@1.3.1:promotionalPrice');
         expect(deal.sources[0].excerpt).toContain('"price":"11.99"');
         for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
       });
@@ -250,6 +250,39 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
         expect(offers[2].offer.minimumOrder).toBeUndefined();
         expect(offers[2].offer.evidence.discountPercentage.text).toContain('30% off. Breaded chicken');
         for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
+      });
+
+      it('reads the "Buy 1 Get 1 FREE" the app tags a dish with in structured data as the menu offer, not another', () => {
+        // A rendered Foodhub page carries a Product whose offer is described "Buy 1 Get 1 FREE", for one of the dishes
+        // the menu marks BOGOF.
+        const ld = JSON.stringify({
+          '@context': 'https://schema.org',
+          '@type': 'ItemList',
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              item: {
+                '@type': 'Product',
+                name: 'Zinger Burger',
+                offers: { '@type': 'Offer', description: 'Buy 1 Get 1 FREE', price: '13.25', priceCurrency: 'GBP' },
+                url: 'https://fh-app.test/order-now/burgers/burgers/zinger-burger/164018504',
+              },
+            },
+          ],
+        });
+        const empty = Buffer.from(JSON.stringify({ initConfig: '{}', store: {} })).toString('base64');
+        const html = `<html><head><link rel="preconnect" href="https://assets.foodhub.com"><script type="application/ld+json">${ld}</script></head><body><input type="hidden" id="prerender-data" value="${empty}"></body></html>`;
+        const page = (dataResponses: LoadedPage['dataResponses']): LoadedPage => ({ ...renderedPage(dataResponses), html, $: cheerio.load(html) });
+        const bogofMenu = { ...menu, json: foodhubMenuResponse([category(1, 'Burgers', [item(11, 'Zinger Burger', 'Southern fried style chicken fillet', '13.25', { offer: 'BOGOF' })])]) };
+
+        const { offers } = adapter.extractFromPage(page([store, bogofMenu]), ['offers'], { checkedAt });
+        expect(offers.map((o) => o.offer.title)).toEqual(['10% off orders over £15', 'Buy 1 Get 1 FREE']);
+        expect(offers[1].offer.applicableProducts).toEqual(['Zinger Burger']);
+
+        // Without the menu, the structured data is all there is to say so.
+        const alone = adapter.extractFromPage(page([store]), ['offers'], { checkedAt }).offers;
+        expect(alone.map((o) => o.offer.offerType)).toEqual(['percentage_discount', 'buy_one_get_one_free']);
       });
 
       it('ignores a menu that would expand past its size limit, and categories outside a menu response', () => {
