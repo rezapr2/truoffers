@@ -10,6 +10,7 @@ import { offerHref } from '@/lib/offer-url';
 import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Offer } from '@/lib/types';
 import BusinessLogo from './BusinessLogo';
+import FollowButton from './FollowButton';
 import VerifiedBadge from './VerifiedBadge';
 import { Modal } from './ui';
 import { CheckIcon, CopyIcon, PhoneIcon } from './icons';
@@ -54,17 +55,24 @@ export default function RedeemSheet({ offer, open, onClose }: { offer: Offer; op
 
   return createPortal(
     <div onClick={(e) => e.stopPropagation()}>
-      <Modal open onClose={onClose} title={<span className="text-[26px] leading-tight text-brand-deep">{offer.displayLabel}</span>}>
+      <Modal
+        open
+        onClose={onClose}
+        title={
+          <>
+            <span className="block text-[26px] leading-tight text-brand-deep">{offer.displayLabel}</span>
+            {offer.title && <span className="block mt-1 font-sans text-[14px] font-semibold leading-snug text-muted">{offer.title}</span>}
+          </>
+        }
+      >
         <div className="flex flex-col gap-5">
           <div className="flex items-center gap-3">
             <BusinessLogo business={business} size="sm" className="ring-0" />
-            <div className="min-w-0">
-              <div className="font-extrabold truncate flex items-center gap-2">
-                {business.name}
-                <VerifiedBadge level={business.verificationLevel} className="text-[11px]" quiet />
-              </div>
-              <div className="text-[13px] text-muted truncate">{offer.title}</div>
+            <div className="min-w-0 flex-1 font-extrabold flex items-center gap-2">
+              <span className="truncate">{business.name}</span>
+              <VerifiedBadge level={business.verificationLevel} className="text-[11px]" quiet />
             </div>
+            {businessId && <FollowButton businessId={businessId} businessName={business.name} />}
           </div>
 
           <div className="bg-brand-deep text-white rounded-2xl p-5">
