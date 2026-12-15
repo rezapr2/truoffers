@@ -91,23 +91,19 @@ export default function OfferCard({
             {offer.displayLabel}
           </div>
         </ViewTransition>
-        {onProfile ? (
-          <div className="mt-1.5 text-[14.5px] font-bold text-ink-soft line-clamp-2">{offer.title}</div>
-        ) : (
-          <>
-            <div className="mt-2 flex items-center gap-2 min-w-0">
-              <Link
-                href={business.slug ? `/takeaway/${business.slug}` : '#'}
-                onClick={(e) => e.stopPropagation()}
-                className="font-extrabold text-[15.5px] truncate hover:text-primary transition-colors"
-              >
-                {business.name}
-              </Link>
-              <VerifiedBadge level={business.verificationLevel} className="text-[11px] flex-none" quiet />
-              <FoodbellTag show={business.isFoodbellClient} />
-            </div>
-            <div className="text-[13px] text-muted line-clamp-1">{offer.title}</div>
-          </>
+        <div className="mt-1.5 text-[14.5px] font-bold text-ink-soft line-clamp-2">{offer.title}</div>
+        {!onProfile && (
+          <div className="mt-2.5 flex items-center gap-2 min-w-0">
+            <Link
+              href={business.slug ? `/takeaway/${business.slug}` : '#'}
+              onClick={(e) => e.stopPropagation()}
+              className="font-extrabold text-[15.5px] truncate hover:text-primary transition-colors"
+            >
+              {business.name}
+            </Link>
+            <VerifiedBadge level={business.verificationLevel} className="text-[11px] flex-none" quiet />
+            <FoodbellTag show={business.isFoodbellClient} />
+          </div>
         )}
 
         {!onProfile && (distance || status) && (

@@ -61,7 +61,7 @@ export default function RedeemSheet({ offer, open, onClose }: { offer: Offer; op
         title={
           <>
             <span className="block text-[26px] leading-tight text-brand-deep">{offer.displayLabel}</span>
-            {offer.title && <span className="block mt-1 font-sans text-[14px] font-semibold leading-snug text-muted">{offer.title}</span>}
+            {offer.title && <span className="block mt-1.5 font-sans text-[14.5px] font-bold leading-snug text-ink-soft">{offer.title}</span>}
           </>
         }
       >
