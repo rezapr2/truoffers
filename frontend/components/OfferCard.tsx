@@ -65,8 +65,13 @@ export default function OfferCard({
   return (
     <article ref={card} onClick={redeem} className="group min-w-0 bg-card border border-line rounded-3xl p-3 flex flex-col cursor-pointer hover:shadow-lg transition-shadow">
       <OfferVisual offer={offer} business={business} className="h-32">
-        {offer.promoted && (
-          <span className="absolute top-2.5 left-2.5 bg-ink/75 text-white rounded-full px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide">Promoted</span>
+        {(offer.featured || offer.promoted) && (
+          <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+            {offer.featured && <span className="bg-primary text-cream rounded-full px-3 py-1 text-[12px] font-extrabold shadow-sm">Featured</span>}
+            {offer.promoted && (
+              <span className="bg-ink/75 text-white rounded-full px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide">Promoted</span>
+            )}
+          </div>
         )}
         <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
           {!onProfile && rating != null && rating > 0 && (
