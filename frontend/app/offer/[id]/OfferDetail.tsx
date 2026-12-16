@@ -135,7 +135,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
 
   function callClicked() {
     track('call_click', { offerId: offer._id, businessId: business._id });
-    if (offer.redemptionType === 'phone') redeemed('call');
+    redeemed('call');
   }
 
   const validity = validityNow(offer, now);
@@ -147,6 +147,9 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
   // A countdown when the end is close; a date otherwise
   const endsSoon = !!offer.endsAt && new Date(offer.endsAt).getTime() - now.getTime() < 3 * 24 * 3600_000;
   const canOrder = !!orderUrl && offer.redemptionType !== 'phone';
+  // Offers are online: Call is only offered when calling is how the offer is redeemed
+  const canCall = !!business.phone && offer.redemptionType === 'phone';
+  const hasBarAction = (offer.redemptionType === 'code' && !!offer.code) || offer.redemptionType === 'show_in_store' || canOrder || canCall;
 
 
   return (
@@ -195,7 +198,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
                 {offer.code}
                 <span className="text-xs font-sans font-bold opacity-70">{copied ? 'Copied!' : 'tap to copy'}</span>
               </button>
-              <p className="text-sm text-muted mt-2">Copy the code, then order online or call.</p>
+              <p className="text-sm text-muted mt-2">Copy the code, then order online.</p>
             </div>
           )}
           {offer.redemptionType === 'show_in_store' && (
@@ -251,9 +254,9 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
                 Order online
               </a>
             )}
-            {business.phone && (
+            {canCall && (
               <a
-                href={`tel:${business.phone.replace(/\s+/g, '')}`}
+                href={`tel:${business.phone!.replace(/\s+/g, '')}`}
                 onClick={callClicked}
                 className="border border-line bg-card font-bold px-7 py-3.5 rounded-full hover:border-primary hover:text-primary transition-colors"
               >
@@ -333,63 +336,55 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
       )}
 
       {/* Phones: the ways to redeem stay at hand while scrolling (in place of the tab bar on offer pages) */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-card/95 backdrop-blur border-t border-line px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
-        <div className="flex gap-2">
-          {offer.redemptionType === 'code' && offer.code && (
-            <button
-              type="button"
-              onClick={copyCode}
-              className="flex-1 min-w-0 h-11 inline-flex items-center justify-center gap-2 bg-brand-deep text-white rounded-full text-[14px] font-extrabold cursor-pointer"
-            >
-              {copied ? <CheckIcon key="copied" className="w-4 h-4 flex-none pop-in" /> : <CopyIcon key="copy" className="w-4 h-4 flex-none" />}
-              <span className="truncate" aria-live="polite">{copied ? 'Copied' : `Copy ${offer.code}`}</span>
-            </button>
-          )}
-          {offer.redemptionType === 'show_in_store' && (
-            <button
-              type="button"
-              onClick={() => {
-                redeemed('show_in_store');
-                setShowScreen(true);
-              }}
-              className="flex-1 min-w-0 h-11 bg-brand-deep text-white rounded-full text-[14px] font-extrabold cursor-pointer"
-            >
-              Show in store
-            </button>
-          )}
-          {canOrder && (
-            <a
-              href={referralUrl(orderUrl!, offer._id)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={orderClicked}
-              className="btn-sun flex-1 min-w-0 h-11 inline-flex items-center justify-center rounded-full text-[14px] font-extrabold"
-            >
-              Order online
-            </a>
-          )}
-          {business.phone &&
-            (offer.redemptionType === 'phone' || (!canOrder && offer.redemptionType !== 'code' && offer.redemptionType !== 'show_in_store') ? (
+      {hasBarAction && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-card/95 backdrop-blur border-t border-line px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
+          <div className="flex gap-2">
+            {offer.redemptionType === 'code' && offer.code && (
+              <button
+                type="button"
+                onClick={copyCode}
+                className="flex-1 min-w-0 h-11 inline-flex items-center justify-center gap-2 bg-brand-deep text-white rounded-full text-[14px] font-extrabold cursor-pointer"
+              >
+                {copied ? <CheckIcon key="copied" className="w-4 h-4 flex-none pop-in" /> : <CopyIcon key="copy" className="w-4 h-4 flex-none" />}
+                <span className="truncate" aria-live="polite">{copied ? 'Copied' : `Copy ${offer.code}`}</span>
+              </button>
+            )}
+            {offer.redemptionType === 'show_in_store' && (
+              <button
+                type="button"
+                onClick={() => {
+                  redeemed('show_in_store');
+                  setShowScreen(true);
+                }}
+                className="flex-1 min-w-0 h-11 bg-brand-deep text-white rounded-full text-[14px] font-extrabold cursor-pointer"
+              >
+                Show in store
+              </button>
+            )}
+            {canOrder && (
               <a
-                href={`tel:${business.phone.replace(/\s+/g, '')}`}
+                href={referralUrl(orderUrl!, offer._id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={orderClicked}
+                className="btn-sun flex-1 min-w-0 h-11 inline-flex items-center justify-center rounded-full text-[14px] font-extrabold"
+              >
+                Order online
+              </a>
+            )}
+            {canCall && (
+              <a
+                href={`tel:${business.phone!.replace(/\s+/g, '')}`}
                 onClick={callClicked}
                 className="flex-1 h-11 inline-flex items-center justify-center gap-2 bg-brand-deep text-white rounded-full text-[14px] font-extrabold"
               >
                 <PhoneIcon className="w-4 h-4" />
                 Call {business.name}
               </a>
-            ) : (
-              <a
-                href={`tel:${business.phone.replace(/\s+/g, '')}`}
-                onClick={callClicked}
-                aria-label={`Call ${business.name}`}
-                className="w-11 h-11 flex-none inline-flex items-center justify-center rounded-full border-[1.5px] border-line text-ink"
-              >
-                <PhoneIcon className="w-5 h-5" />
-              </a>
-            ))}
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* After copying the code: the next step is ordering */}
       {toast && (

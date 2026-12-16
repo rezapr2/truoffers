@@ -25,7 +25,7 @@ function sessionId() {
 
 /**
  * How to use an offer: the code (tap to copy), what to show in store, or the number to call, then the terms and
- * the Order online / Call buttons. A bottom sheet on phones and a dialog on larger screens (Modal), so the card grid
+ * the Order online button (or Call, for offers redeemed by phone). A bottom sheet on phones and a dialog on larger screens (Modal), so the card grid
  * underneath never moves. Every step is logged and shows in the business's Insights.
  */
 export default function RedeemSheet({ offer, open, onClose }: { offer: Offer; open: boolean; onClose: () => void }) {
@@ -150,12 +150,12 @@ export default function RedeemSheet({ offer, open, onClose }: { offer: Offer; op
                 Order online
               </a>
             )}
-            {business.phone && (
+            {business.phone && offer.redemptionType === 'phone' && (
               <a
                 href={`tel:${business.phone.replace(/\s+/g, '')}`}
                 onClick={() => {
                   track('call_click', { offerId: offer._id, businessId });
-                  if (offer.redemptionType === 'phone') redeemed('call');
+                  redeemed('call');
                 }}
                 className="flex-1 inline-flex items-center justify-center gap-2 border-[1.5px] border-line text-[15px] font-extrabold px-5 py-3.5 rounded-full hover:border-primary hover:text-primary transition-colors"
               >
