@@ -159,6 +159,28 @@ export interface ExtractedBusiness {
   evidence: Record<string, FieldEvidence>;
 }
 
+// Where on a website a cuisine was named, strongest first: its structured data, its name or title, its
+// description, its main heading, a heading on its menu.
+export type CuisineSource = 'jsonld' | 'name' | 'description' | 'h1' | 'menu';
+
+// One mention of a cuisine on one page. `key` is the slug the cuisine (Category) usually has.
+export interface CuisineHint {
+  key: string;
+  label: string;
+  source: CuisineSource;
+  evidence: FieldEvidence;
+}
+
+// A cuisine the website as a whole points to, for the admin to confirm when creating a listing from it.
+export interface CuisineSuggestion {
+  key: string;
+  label: string;
+  score: number;
+  // Strong enough to pre-select
+  likely: boolean;
+  evidence: FieldEvidence[];
+}
+
 export interface OfferValidationResult {
   valid: boolean;
   errors: string[];

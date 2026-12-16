@@ -9,7 +9,7 @@ import {
   RobotsStatus,
 } from '../common/scraper.enums';
 import type { WeekHours } from '../opening-hours/opening-hours';
-import type { FieldEvidence } from '../scraper/extraction/adapter.types';
+import type { CuisineSuggestion, FieldEvidence } from '../scraper/extraction/adapter.types';
 import { RobotsOverride, RobotsOverrideSchema } from './robots-override.schema';
 
 export type ScrapedWebsiteDocument = HydratedDocument<ScrapedWebsite>;
@@ -30,6 +30,10 @@ export class ExtractedBusinessSnapshot {
 
   @Prop({ type: Object, default: {} })
   evidence: Record<string, FieldEvidence>;
+
+  // Cuisines the website points to, strongest first: pre-selected when an admin creates a listing from it
+  @Prop({ type: [Object], default: undefined })
+  cuisines?: CuisineSuggestion[];
 }
 export const ExtractedBusinessSnapshotSchema = SchemaFactory.createForClass(ExtractedBusinessSnapshot);
 

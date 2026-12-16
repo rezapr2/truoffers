@@ -25,6 +25,7 @@ import type { ImportJobDocument } from '../../schemas/import-job.schema';
 import { Offer, OfferDocument } from '../../schemas/offer.schema';
 import { ScrapedWebsite, ScrapedWebsiteDocument, WebsiteBranch } from '../../schemas/scraped-website.schema';
 import type {
+  CuisineHint,
   DiscoveredPage,
   ExtractedBusiness,
   LoadedPage,
@@ -34,6 +35,7 @@ import type {
 } from '../extraction/adapter.types';
 import { AdapterRegistry } from '../extraction/adapter-registry.service';
 import { BuiltinAdapter, mergeBusinesses } from '../extraction/adapters/builtin-adapter';
+import { cuisineHintsFromPage, rankCuisines } from '../extraction/cuisine';
 import type { AiOfferExtractor } from '../extraction/ai/ai-offer-extractor';
 import { promotionalTextBlocks } from '../extraction/html-blocks';
 import { LogoCandidate, logoCandidates } from '../extraction/logo';
@@ -101,6 +103,8 @@ interface PageExtractionOutput {
   gonePages: string[];
   businesses: ExtractedBusiness[];
   offers: OfferExtraction[];
+  // Where the pages name a cuisine: ranked for the whole site when matching
+  cuisineHints?: CuisineHint[];
   aiPages?: { url: string; title?: string; blocks: string[] }[];
 }
 
@@ -119,6 +123,7 @@ const BUSINESS_PAGE_ROLES: PageRole[] = ['business', 'branch'];
 const OFFER_PAGE_ROLES: PageRole[] = ['offers', 'menu', 'branch', 'home'];
 const MAX_DISCOVERED_DOMAINS_PER_RUN = 50;
 const MAX_SOURCES_PER_OFFER = 10;
+const MAX_CUISINE_HINTS_PER_STAGE = 300;
 
 /**
  * The Phase 1 stages. Each stage fetches what it needs through one PageLoader, runs every extractor
@@ -347,6 +352,12 @@ export class PipelineService {
     const result = adapter.extractFromPage(page, roles, wctx);
     out.businesses.push(...result.businesses);
     out.offers.push(...result.offers);
+    const hints = (out.cuisineHints ??= []);
+    for (const hint of cuisineHintsFromPage(page.$, page.finalUrl, roles)) {
+      if (hints.length >= MAX_CUISINE_HINTS_PER_STAGE) break;
+      // Every page repeats the site's name and description: keep each mention once
+      if (!hints.some((h) => h.key === hint.key && h.source === hint.source && h.evidence.text === hint.evidence.text)) hints.push(hint);
+    }
     if (wantAi && out.aiPages && roles.some((r) => r === 'offers' || r === 'home' || r === 'menu')) {
       const blocks = promotionalTextBlocks(page.$);
       if (blocks.length) out.aiPages.push({ url: page.finalUrl, title: page.title, blocks });
@@ -424,6 +435,7 @@ export class PipelineService {
       gonePages: partial.gonePages ?? [],
       businesses: partial.businesses ?? [],
       offers: partial.offers ?? [],
+      cuisineHints: partial.cuisineHints ?? [],
       aiPages: wantAi ? (partial.aiPages ?? []) : undefined,
     };
 
@@ -606,6 +618,12 @@ export class PipelineService {
         (type) => (outputs[type]?.businesses as ExtractedBusiness[] | undefined) ?? [],
       ),
     ).slice(0, INTAKE_LIMITS.maxBranchesPerSite);
+    // A cuisine is the takeaway's, not one branch's: every branch gets the whole site's suggestions
+    const cuisines = rankCuisines(
+      [ImportJobType.ANALYSE_SEED_WEBSITE, ImportJobType.EXTRACT_BUSINESS, ImportJobType.EXTRACT_OFFERS, ImportJobType.RENDER_PAGES].flatMap(
+        (type) => (outputs[type]?.cuisineHints as CuisineHint[] | undefined) ?? [],
+      ),
+    );
 
     const counts = { branches: found.length, autoMatched: 0, needsReview: 0, newProposed: 0, keptDecisions: 0, hoursUpdated: 0, logosUpdated: 0 };
     // Listings this website is matched to: they get its hours and logo
@@ -625,6 +643,7 @@ export class PipelineService {
         openingHours: business.openingHours,
         sourceUrl: business.sourceUrl,
         evidence: business.evidence,
+        cuisines: cuisines.length ? cuisines : undefined,
       };
       const existing = site.businesses.find((b) => b.branchPath === business.branchPath);
       if (existing && (existing.matchStatus === BranchMatchStatus.CONFIRMED || existing.matchStatus === BranchMatchStatus.REJECTED)) {

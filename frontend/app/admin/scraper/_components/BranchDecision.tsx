@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api } from '@/lib/api';
-import type { Business } from '@/lib/types';
+import { useApi } from '@/lib/hooks';
+import type { Business, Category } from '@/lib/types';
 import type { BusinessRef, WebsiteBranch } from '@/lib/scraper-types';
+import CuisinePicker, { matchCuisines } from './CuisinePicker';
 import { btn, ErrorNote, inputClass, StatusPill, useAction } from './ui';
 
 function asBusiness(ref: BusinessRef | string | null | undefined): BusinessRef | null {
@@ -42,6 +44,11 @@ export default function BranchDecision({
   });
   const [note, setNote] = useState('');
   const { busy, error, run } = useAction();
+  // Cuisines for a new listing: what the website points to, until the admin picks
+  const { data: categories } = useApi<Category[]>(mode === 'create' ? '/categories' : null);
+  const cuisines = useMemo(() => matchCuisines(extracted.cuisines ?? [], categories ?? []), [extracted.cuisines, categories]);
+  const [pickedCuisines, setPickedCuisines] = useState<string[] | null>(null);
+  const selectedCuisines = pickedCuisines ?? cuisines.likely;
 
   async function decide(body: Record<string, unknown>) {
     const done = await run(() =>
@@ -158,7 +165,7 @@ export default function BranchDecision({
           onSubmit={(e) => {
             e.preventDefault();
             const business = Object.fromEntries(Object.entries(draft).filter(([, v]) => v.trim()));
-            void decide({ action: 'create', business });
+            void decide({ action: 'create', business: { ...business, categories: selectedCuisines } });
           }}
           className="grid md:grid-cols-2 gap-3"
         >
@@ -183,6 +190,7 @@ export default function BranchDecision({
               />
             </label>
           ))}
+          <CuisinePicker categories={categories} matches={cuisines} selected={selectedCuisines} onChange={setPickedCuisines} />
           <div className="md:col-span-2 flex items-center gap-3 flex-wrap">
             <button disabled={busy} className={btn.dark}>Create unclaimed listing and link it</button>
             <span className="text-[12px] font-semibold text-muted">Pre-filled from the website. Check the details first.</span>

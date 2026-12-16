@@ -167,6 +167,9 @@ describe('scraping pipeline, end to end', () => {
       matchStatus: BranchMatchStatus.AUTO_MATCHED,
       businessRef: listing._id,
     });
+    // servesCuisine, the title and the menu's "Pizzas" heading
+    expect(stored!.businesses[0].extracted?.cuisines?.[0]).toMatchObject({ key: 'pizza', label: 'Pizza', likely: true });
+    expect(stored!.businesses[0].extracted!.cuisines![0].evidence.map((e) => e.method)).toContain('jsonld:servesCuisine');
 
     const discovered = await sites.findOne({ domain: 'pizza-palace-friends.test' }).lean();
     expect(discovered?.authorisationStatus).toBe(DomainAuthorisationStatus.PENDING_AUTHORISATION);

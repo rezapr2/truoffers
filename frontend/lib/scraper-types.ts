@@ -27,6 +27,15 @@ export interface FieldEvidence {
   method: string;
 }
 
+// A cuisine the website points to. `key` is the slug the cuisine usually has; `likely` ones are pre-selected.
+export interface CuisineSuggestion {
+  key: string;
+  label: string;
+  score: number;
+  likely: boolean;
+  evidence: FieldEvidence[];
+}
+
 export interface SourceExcerpt {
   url: string;
   pageTitle?: string;
@@ -69,6 +78,7 @@ export interface WebsiteBranch {
     orderUrl?: string;
     sourceUrl?: string;
     evidence?: Record<string, FieldEvidence>;
+    cuisines?: CuisineSuggestion[];
   };
   decidedAt?: string;
 }
