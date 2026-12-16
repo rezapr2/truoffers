@@ -85,6 +85,8 @@ export interface Business {
   coverUrl?: string;
   photos: string[];
   reviews: ReviewsCache;
+  // Found by the Google review sync; links straight to the takeaway on Google Maps
+  googlePlaceId?: string;
   followerCount: number;
   activeOfferCount: number;
   featured: boolean;

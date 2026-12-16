@@ -17,7 +17,8 @@ import CoverArt from '@/components/CoverArt';
 import TakeawayLocation from '@/components/TakeawayLocation';
 import FollowAlerts from '@/components/FollowAlerts';
 import { useAuth } from '@/lib/auth-context';
-import { directionsUrl } from '@/lib/directions';
+import { directionsUrl, googleReviewsUrl } from '@/lib/directions';
+import GoogleReviewsLink from '@/components/GoogleReviewsLink';
 import { deliveryLabel, mainCuisine, openStatus, ukWeekday } from '@/lib/offer-display';
 import OwnerLink from './OwnerLink';
 import { PhoneIcon, PinIcon } from '@/components/icons';
@@ -84,9 +85,6 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
     business.collection !== false ? 'Collection' : null,
     business.minOrder ? `Min order £${business.minOrder}` : null,
   ].filter(Boolean) as string[];
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    `${business.name} ${business.address ?? ''} ${business.postcode}`,
-  )}`;
 
   return (
     <div className="mx-auto max-w-5xl px-5 md:px-10 py-8">
@@ -121,6 +119,7 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
             <FoodbellTag show={business.isFoodbellClient} />
             {business.followerCount > 0 && <span className="text-muted">{business.followerCount} follower{business.followerCount === 1 ? '' : 's'}</span>}
           </div>
+          <GoogleReviewsLink business={business} className="mt-3" />
 
           {(status || chips.length > 0) && (
             <div className="flex gap-2 mt-4 flex-wrap text-[13px] font-bold">
@@ -266,9 +265,10 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
                 Based on {business.reviews.count} Google reviews
               </div>
               <a
-                href={mapsUrl}
+                href={googleReviewsUrl(business)}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => track('google_reviews_click', { businessId: business._id })}
                 className="inline-block mt-5 border border-line bg-card font-bold px-6 py-3 rounded-full hover:border-primary hover:text-primary transition-colors"
               >
                 Read reviews on Google

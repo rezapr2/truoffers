@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { Business } from '@/lib/types';
 import { responsiveImage } from '@/lib/images';
 import FollowButton from './FollowButton';
+import GoogleReviewsLink from './GoogleReviewsLink';
 import VerifiedBadge, { FoodbellTag } from './VerifiedBadge';
 
 export default function BusinessCard({ business }: { business: Business }) {
@@ -45,6 +46,7 @@ export default function BusinessCard({ business }: { business: Business }) {
             </span>
           )}
         </div>
+        <GoogleReviewsLink business={business} size="sm" className="mt-2.5" />
       </div>
       <div className="flex-none self-start pt-1">
         <FollowButton businessId={business._id} businessName={business.name} />

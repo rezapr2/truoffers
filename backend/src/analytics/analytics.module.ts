@@ -50,6 +50,8 @@ export const EVENT_NAMES = [
   'push_permission',
   'report_offer',
   'ai_offer_writer',
+  // The "Google reviews" link on a takeaway's card or page
+  'google_reviews_click',
 ] as const;
 
 // Crawlers, link previews and headless browsers don't count (spec T5.4: bot traffic filtered).
