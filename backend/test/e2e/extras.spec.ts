@@ -98,6 +98,38 @@ describe('Blog, support, campaigns and account', () => {
     await request(http).post('/api/admin/blog').set(as('admin')).send({ title: 'Best curry deals this month' }).expect(409);
   });
 
+  it('schedules blog posts, lists them all for the sitemap and redirects renamed addresses', async () => {
+    const later = new Date(Date.now() + 2 * 24 * 3600_000).toISOString();
+    const scheduled = await request(http)
+      .post('/api/admin/blog')
+      .set(as('admin'))
+      .send({ title: 'Pizza week is coming', status: 'published', publishedAt: later, coverAlt: '  A margherita fresh from the oven  ', tags: ['Coming soon'] })
+      .expect(201);
+    expect(scheduled.body.coverAlt).toBe('A margherita fresh from the oven');
+    // Scheduled: not public yet, and its tag isn't offered as a filter
+    await request(http).get('/api/blog/pizza-week-is-coming').expect(404);
+    expect((await request(http).get('/api/blog').expect(200)).body.tags).not.toContain('Coming soon');
+    expect((await request(http).get('/api/blog/feed/all').expect(200)).body.map((p: { slug: string }) => p.slug)).not.toContain('pizza-week-is-coming');
+
+    // Clearing the date publishes it now
+    await request(http).patch(`/api/admin/blog/${scheduled.body._id}`).set(as('admin')).send({ publishedAt: null }).expect(200);
+    const all = await request(http).get('/api/blog/feed/all').expect(200);
+    expect(all.body.map((p: { slug: string }) => p.slug)).toContain('pizza-week-is-coming');
+    expect(all.body[0].body).toBeUndefined();
+    expect(all.body[0].previousSlugs).toBeUndefined();
+
+    // Renaming a published post keeps the old address as a redirect
+    await request(http).patch(`/api/admin/blog/${scheduled.body._id}`).set(as('admin')).send({ slug: 'pizza-week-2027' }).expect(200);
+    expect((await request(http).get('/api/blog/pizza-week-is-coming').expect(200)).body).toEqual({ redirect: 'pizza-week-2027' });
+    expect((await request(http).get('/api/blog/pizza-week-2027').expect(200)).body.post.coverAlt).toBe('A margherita fresh from the oven');
+
+    // A new post taking the old address wins over the redirect
+    await request(http).post('/api/admin/blog').set(as('admin')).send({ title: 'Pizza week is coming', status: 'published' }).expect(201);
+    expect((await request(http).get('/api/blog/pizza-week-is-coming').expect(200)).body.post.title).toBe('Pizza week is coming');
+
+    await request(http).post('/api/admin/blog').set(as('admin')).send({ title: 'Bad date', publishedAt: 'next tuesday' }).expect(400);
+  });
+
   it('runs a support conversation for a guest through the link in their email', async () => {
     const created = await request(http)
       .post('/api/support/tickets')

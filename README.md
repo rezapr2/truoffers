@@ -144,8 +144,12 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
   recipient count, a test send, scheduling and per-channel results. Marketing campaigns only reach
   people who opted in (a tick box at sign-up, toggles on the account page) and carry a one-click
   unsubscribe link; service campaigns reach everyone. Texts need a Twilio Messaging Service SID.
-- **Blog**: posts are written in `/admin/blog` (cover image, tags, search title and description,
-  draft or published) and shown on `/blog` with article structured data and sitemap entries.
+- **Blog**: posts are written in `/admin/blog` (cover image and alt text, tags, search title and
+  description, draft, published or scheduled for a date) with a live Google preview and SEO checklist.
+  Bodies take light markup (`##`/`###` headings, lists, quotes, `**bold**`, `[links](/offers)`).
+  `/blog` and `/blog/<slug>` carry BlogPosting and breadcrumb structured data, Open Graph and Twitter
+  cards (a branded `/blog/<slug>/card.png` when there's no cover), and an RSS feed at `/blog/feed.xml`.
+  Every post and topic is in the sitemap; renaming a published post's address redirects the old one.
 - **Account page**: `/account` for every signed-in person: details, alert and marketing preferences,
   followed takeaways, saved offers, support requests, and "delete my account" (GDPR).
 - **File storage**: uploads stay on the `api-uploads` volume by default. `STORAGE_DRIVER=s3` moves them

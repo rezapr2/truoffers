@@ -11,6 +11,7 @@ const TONES = [
 /** A blog post's cover image, or a branded panel showing its tag when it has none. */
 export default function BlogCover({
   url,
+  alt = '',
   title,
   label,
   className = 'aspect-[16/9]',
@@ -18,6 +19,8 @@ export default function BlogCover({
   priority = false,
 }: {
   url?: string;
+  /** Describes the image; leave empty where it only decorates a link that already names the post. */
+  alt?: string;
   title: string;
   label?: string;
   className?: string;
@@ -30,7 +33,7 @@ export default function BlogCover({
       // eslint-disable-next-line @next/next/no-img-element -- covers are uploads (resized by the API) or external https images
       <img
         {...responsiveImage(url, sizes)}
-        alt=""
+        alt={alt}
         className={`w-full object-cover bg-surface ${className}`}
         loading={priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : 'auto'}

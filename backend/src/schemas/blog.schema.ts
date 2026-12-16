@@ -3,7 +3,10 @@ import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
 export type BlogPostDocument = HydratedDocument<BlogPost>;
 
-/** Blog posts written in the admin panel (Content → Blog). The body is plain text like help pages. */
+/**
+ * Blog posts written in the admin panel (Content → Blog). The body is plain text with a little markup (headings,
+ * lists, quotes, **bold** and [links](/offers)), rendered as text by frontend/components/BlogBody.tsx.
+ */
 @Schema({ timestamps: true, collection: 'blogposts' })
 export class BlogPost {
   @Prop({ required: true, unique: true, lowercase: true, trim: true })
@@ -22,6 +25,14 @@ export class BlogPost {
   @Prop()
   coverUrl?: string;
 
+  // Describes the cover for screen readers and image search
+  @Prop()
+  coverAlt?: string;
+
+  // Addresses the post had before it was renamed; they redirect to the current one so links and rankings carry over
+  @Prop({ type: [String], default: [], index: true })
+  previousSlugs: string[];
+
   // e.g. "City guides", "For owners"
   @Prop({ type: [String], default: [] })
   tags: string[];
@@ -30,6 +41,7 @@ export class BlogPost {
   @Prop({ default: 'draft', index: true })
   status: string;
 
+  // A published post with a date in the future is scheduled: it stays hidden until then
   @Prop({ type: Date, index: true })
   publishedAt?: Date;
 

@@ -30,9 +30,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     serverApi<{ town: string }[]>('/businesses/towns'),
     serverApi<{ slug: string }[]>('/content/help'),
     serverApi<{ _id: string; slug?: string }[]>('/offers?limit=100'),
-    serverApi<{ items: { slug: string; publishedAt: string }[] }>('/blog'),
+    // Every live post (the paged /blog list stops at 12)
+    serverApi<{ slug: string; updatedAt: string; tags: string[] }[]>('/blog/feed/all'),
   ]);
-  const blogPages: MetadataRoute.Sitemap = (blog?.items || []).map((p) => ({ url: `${SITE_URL}/blog/${p.slug}`, lastModified: p.publishedAt, changeFrequency: 'monthly', priority: 0.5 }));
+  const posts = Array.isArray(blog) ? blog : [];
+  const blogPages: MetadataRoute.Sitemap = [
+    ...posts.map((p) => ({ url: `${SITE_URL}/blog/${p.slug}`, lastModified: p.updatedAt, changeFrequency: 'monthly' as const, priority: 0.6 })),
+    ...[...new Set(posts.flatMap((p) => p.tags))].map((t) => ({ url: `${SITE_URL}/blog?tag=${encodeURIComponent(t)}`, changeFrequency: 'weekly' as const, priority: 0.4 })),
+  ];
 
   const helpPages: MetadataRoute.Sitemap = (help || []).map((p) => ({ url: `${SITE_URL}/help/${p.slug}`, changeFrequency: 'weekly', priority: 0.5 }));
   // Shareable offer pages, /offer/{id}-{slug}
