@@ -8,6 +8,7 @@ import { useAction, useApi } from '@/lib/hooks';
 import { money } from '@/lib/format';
 import type { Plan, PlanFlags, PlanLimits } from '@/lib/types';
 import { AdminPage, RequireCapability } from '../_components/admin-ui';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 type PlanForm = Partial<Omit<Plan, 'features'>> & { features?: string[]; migrateExisting?: boolean };
 
@@ -94,7 +95,7 @@ function PlanEditor({ plan, onClose, onSaved }: { plan: Plan | null; onClose: ()
             <Field label="For">
               <select className={inputClass} value={form.audience} onChange={(e) => set({ audience: e.target.value })}>
                 <option value="takeaway">Takeaways</option>
-                <option value="supplier">Suppliers</option>
+                {SUPPLIERS_ENABLED && <option value="supplier">Suppliers</option>}
               </select>
             </Field>
           </div>
@@ -209,7 +210,7 @@ function Plans() {
   const archive = (plan: Plan, archived: boolean) =>
     action.run(plan.key, () => api(`/admin/plans/${plan.key}/archive`, { method: 'POST', body: JSON.stringify({ archived }) }), archived ? `${plan.name} archived` : `${plan.name} restored`).then(() => reload());
 
-  const groups = ['takeaway', 'supplier'].map((audience) => ({ audience, plans: data?.plans.filter((p) => p.audience === audience) ?? [] }));
+  const groups = (SUPPLIERS_ENABLED ? ['takeaway', 'supplier'] : ['takeaway']).map((audience) => ({ audience, plans: data?.plans.filter((p) => p.audience === audience) ?? [] }));
 
   return (
     <AdminPage

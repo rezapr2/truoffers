@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import Logo from './Logo';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 // The footer's link columns. Everything for takeaway owners and suppliers sits under one "For business"
 // heading, so customers' links and businesses' links never mix in a single row.
@@ -25,8 +26,12 @@ const GROUPS: { heading: string; links: { href: string; label: string; highlight
     links: [
       { href: '/business', label: 'Add your business', highlight: true },
       { href: '/business/pricing', label: 'Pricing' },
-      { href: '/business/suppliers', label: 'Suppliers' },
-      { href: '/business/suppliers/join', label: 'Become a supplier' },
+      ...(SUPPLIERS_ENABLED
+        ? [
+            { href: '/business/suppliers', label: 'Suppliers' },
+            { href: '/business/suppliers/join', label: 'Become a supplier' },
+          ]
+        : []),
     ],
   },
 ];

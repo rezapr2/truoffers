@@ -8,11 +8,12 @@ import { MailIcon } from '@/components/icons';
 import SocialLogin from '@/components/SocialLogin';
 import { Spinner } from '@/components/ui';
 import type { User } from '@/lib/types';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 // Business sign-up only: customers sign up at /login (Google, Apple or an emailed code)
 const ROLES = [
   { value: 'business_owner', label: 'Takeaway owner', hint: 'Claim your listing and post offers' },
-  { value: 'supplier', label: 'Supplier', hint: 'Reach thousands of takeaways' },
+  ...(SUPPLIERS_ENABLED ? [{ value: 'supplier', label: 'Supplier', hint: 'Reach thousands of takeaways' }] : []),
 ];
 const isBusinessRole = (role: string | null) => ROLES.some((r) => r.value === role);
 
@@ -100,7 +101,7 @@ function RegisterInner() {
   return (
     <div className="mx-auto max-w-md px-5 py-16">
       <h1 className="font-display text-3xl font-extrabold tracking-tight mb-2">Create your business account</h1>
-      <p className="text-muted font-semibold mb-8">Free listings for takeaways and suppliers.</p>
+      <p className="text-muted font-semibold mb-8">{SUPPLIERS_ENABLED ? 'Free listings for takeaways and suppliers.' : 'Free listings for takeaways.'}</p>
       <form onSubmit={submit} className="bg-card border border-line rounded-3xl p-7 flex flex-col gap-4">
         {error && (
           <div className="bg-danger/10 border border-danger/25 text-danger-dark text-sm font-bold rounded-xl px-4 py-3">

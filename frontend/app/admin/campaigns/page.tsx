@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { dateTime, humanise } from '@/lib/format';
 import { useAction, useApi, useDebounced } from '@/lib/hooks';
 import { AdminPage, qs, RequireCapability, Table, Td, Th } from '../_components/admin-ui';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 interface Stats {
   sent: number;
@@ -322,7 +323,7 @@ function Editor({ campaign, onClose, onChanged }: { campaign: Campaign | null; o
           <div className="bg-surface rounded-3xl p-5 flex flex-col gap-4">
             <div className="font-extrabold">Who gets it</div>
             <div className="flex gap-2 flex-wrap">
-              {ROLES.map((r) => (
+              {ROLES.filter((r) => SUPPLIERS_ENABLED || r.value !== 'supplier').map((r) => (
                 <button type="button" key={r.value} className={form.roles.includes(r.value) ? btn.smallPrimary : btn.small} onClick={() => set({ roles: toggle(form.roles, r.value) })}>
                   {r.label}
                 </button>

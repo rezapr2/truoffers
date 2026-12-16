@@ -4,6 +4,7 @@ import PlanPricing from '@/components/business/PlanPricing';
 import { monthsFree, vatRate } from '@/lib/pricing';
 import { serverApi } from '@/lib/server-api';
 import type { Plan } from '@/lib/types';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 export const metadata = {
   title: { absolute: 'Pricing for takeaways | TruOffers for Business' },
@@ -95,12 +96,14 @@ export default async function BusinessPricingPage() {
         </Link>
       </div>
 
-      <p className="text-sm text-muted text-center mt-8">
-        Selling to takeaways?{' '}
-        <Link href="/business/suppliers/pricing" className="font-bold text-primary">
-          See supplier pricing →
-        </Link>
-      </p>
+      {SUPPLIERS_ENABLED && (
+        <p className="text-sm text-muted text-center mt-8">
+          Selling to takeaways?{' '}
+          <Link href="/business/suppliers/pricing" className="font-bold text-primary">
+            See supplier pricing →
+          </Link>
+        </p>
+      )}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import Logo from './Logo';
 import { DashboardIcon, HeartIcon, HelpIcon, LoginIcon, LogoutIcon, ShieldIcon } from './icons';
 import { NAV, isNavActive, type NavItem } from './nav';
 import ThemeSwitch from './ThemeSwitch';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 const itemClass = (active: boolean) =>
   `flex items-center gap-3.5 px-3.5 py-2.5 rounded-2xl text-[15px] transition-colors cursor-pointer w-full text-left ${
@@ -20,8 +21,12 @@ const itemClass = (active: boolean) =>
 const BUSINESS_LINKS: [string, string][] = [
   ['/claim-your-business', 'Claim your takeaway'],
   ['/business/pricing', 'Pricing'],
-  ['/business/suppliers', 'Supplier marketplace'],
-  ['/business/suppliers/join', 'For suppliers'],
+  ...(SUPPLIERS_ENABLED
+    ? ([
+        ['/business/suppliers', 'Supplier marketplace'],
+        ['/business/suppliers/join', 'For suppliers'],
+      ] as [string, string][])
+    : []),
   ['/business/login', 'Business login'],
 ];
 

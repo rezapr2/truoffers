@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { serverApi } from '@/lib/server-api';
 import type { Business } from '@/lib/types';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
 
@@ -12,9 +13,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/categories',
     '/business',
     '/business/pricing',
-    '/business/suppliers',
-    '/business/suppliers/join',
-    '/business/suppliers/pricing',
+    ...(SUPPLIERS_ENABLED ? ['/business/suppliers', '/business/suppliers/join', '/business/suppliers/pricing'] : []),
     '/claim-your-business',
     '/about',
     '/blog',

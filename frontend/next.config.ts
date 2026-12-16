@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { SUPPLIERS_ENABLED } from "./lib/features";
 
 const nextConfig: NextConfig = {
   // Emits .next/standalone with a minimal server.js so the production image
@@ -27,6 +28,13 @@ const nextConfig: NextConfig = {
       { source: "/pricing", destination: "/business/pricing", permanent: true },
       { source: "/suppliers", destination: "/business/suppliers", permanent: true },
       { source: "/suppliers/:slug", destination: "/business/suppliers/:slug", permanent: true },
+      // The supplier side is on hold (lib/features.ts): its pages send people to For business, temporarily
+      ...(SUPPLIERS_ENABLED
+        ? []
+        : [
+            { source: "/business/suppliers", destination: "/business", permanent: false },
+            { source: "/business/suppliers/:path*", destination: "/business", permanent: false },
+          ]),
     ];
   },
 };

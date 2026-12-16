@@ -5,6 +5,7 @@ import { ArrowRightIcon, BadgeCheckIcon, ChartIcon, CheckIcon, ExternalIcon, Off
 import { money, yearlySavingLabel } from '@/lib/pricing';
 import { serverApi } from '@/lib/server-api';
 import type { Plan, Testimonial } from '@/lib/types';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 export const metadata = {
   title: { absolute: 'TruOffers for Business – 0% commission, orders straight to your own site' },
@@ -252,22 +253,24 @@ export default async function BusinessPage() {
           </Link>
         </section>
 
-        <section className="grid md:grid-cols-2 gap-4 -mt-6">
-          <Link href="/business/suppliers" className="group border border-line rounded-3xl p-7 hover:border-primary hover:shadow-lg transition-all">
-            <TruckIcon className="w-7 h-7 text-primary" />
-            <div className="font-display text-xl font-extrabold mt-4 flex items-center gap-2">
-              Supplier marketplace <ArrowRightIcon className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
-            </div>
-            <p className="text-[14px] text-muted mt-1.5">Packaging, EPOS, ingredients and services for your takeaway. Request quotes direct.</p>
-          </Link>
-          <Link href="/business/suppliers/join" className="group border border-line rounded-3xl p-7 hover:border-primary hover:shadow-lg transition-all">
-            <PricingIcon className="w-7 h-7 text-primary" />
-            <div className="font-display text-xl font-extrabold mt-4 flex items-center gap-2">
-              Are you a supplier? <ArrowRightIcon className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
-            </div>
-            <p className="text-[14px] text-muted mt-1.5">List your business free and reach takeaway owners across the UK.</p>
-          </Link>
-        </section>
+        {SUPPLIERS_ENABLED && (
+          <section className="grid md:grid-cols-2 gap-4 -mt-6">
+            <Link href="/business/suppliers" className="group border border-line rounded-3xl p-7 hover:border-primary hover:shadow-lg transition-all">
+              <TruckIcon className="w-7 h-7 text-primary" />
+              <div className="font-display text-xl font-extrabold mt-4 flex items-center gap-2">
+                Supplier marketplace <ArrowRightIcon className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+              </div>
+              <p className="text-[14px] text-muted mt-1.5">Packaging, EPOS, ingredients and services for your takeaway. Request quotes direct.</p>
+            </Link>
+            <Link href="/business/suppliers/join" className="group border border-line rounded-3xl p-7 hover:border-primary hover:shadow-lg transition-all">
+              <PricingIcon className="w-7 h-7 text-primary" />
+              <div className="font-display text-xl font-extrabold mt-4 flex items-center gap-2">
+                Are you a supplier? <ArrowRightIcon className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" />
+              </div>
+              <p className="text-[14px] text-muted mt-1.5">List your business free and reach takeaway owners across the UK.</p>
+            </Link>
+          </section>
+        )}
 
         <p className="text-sm text-muted text-center">
           Already on TruOffers?{' '}

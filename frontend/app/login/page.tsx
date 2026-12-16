@@ -5,6 +5,7 @@ import { Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { homeFor } from '@/lib/auth-context';
 import CustomerSignIn from '@/components/CustomerSignIn';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 /** A path on this site to come back to after signing in. */
 function safeNext(next: string | null): string | undefined {
@@ -43,7 +44,7 @@ function CustomerLoginInner() {
         .
       </p>
       <p className="text-[13px] font-semibold text-muted text-center mt-8 pt-6 border-t border-line">
-        Own a takeaway or supplier?{' '}
+        {SUPPLIERS_ENABLED ? 'Own a takeaway or supplier?' : 'Own a takeaway?'}{' '}
         <Link href="/business/login" className="text-primary font-bold">
           Business login →
         </Link>

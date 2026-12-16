@@ -30,6 +30,7 @@ import {
   UserIcon,
   UsersIcon,
 } from './icons';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 interface Item {
   href: string;
@@ -53,7 +54,7 @@ const ITEMS: Item[] = [
   { href: '/dashboard/team', label: 'Team', icon: UsersIcon },
   { href: '/dashboard/branches', label: 'Branches', icon: BranchIcon },
   // Packaging, EPOS and other suppliers for the shop; opens the marketplace in the For business area
-  { href: '/business/suppliers', label: 'Supplier marketplace', icon: LayersIcon },
+  ...(SUPPLIERS_ENABLED ? [{ href: '/business/suppliers', label: 'Supplier marketplace', icon: LayersIcon }] : []),
   { href: '/dashboard/reports', label: 'Customer reports', icon: FlagIcon },
   { href: '/dashboard/notifications', label: 'Notifications', icon: BellIcon },
   { href: '/dashboard/security', label: 'Sign-in security', icon: ShieldIcon },

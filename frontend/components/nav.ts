@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { HomeIcon, OffersIcon, StoreIcon } from './icons';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 export interface NavItem {
   href: string;
@@ -30,8 +31,12 @@ export interface BusinessNavItem {
 export const BUSINESS_NAV: BusinessNavItem[] = [
   { href: '/business', label: 'For takeaways', match: ['/business', '/claim-your-business'] },
   { href: '/business/pricing', label: 'Pricing', match: ['/business/pricing'] },
-  { href: '/business/suppliers', label: 'Supplier marketplace', match: ['/business/suppliers'] },
-  { href: '/business/suppliers/join', label: 'For suppliers', match: ['/business/suppliers/join', '/business/suppliers/pricing'] },
+  ...(SUPPLIERS_ENABLED
+    ? [
+        { href: '/business/suppliers', label: 'Supplier marketplace', match: ['/business/suppliers'] },
+        { href: '/business/suppliers/join', label: 'For suppliers', match: ['/business/suppliers/join', '/business/suppliers/pricing'] },
+      ]
+    : []),
 ];
 
 const matches = (prefix: string, pathname: string, exact: boolean) => pathname === prefix || (!exact && pathname.startsWith(`${prefix}/`));

@@ -10,6 +10,7 @@ import Logo from '@/components/Logo';
 import SocialLogin from '@/components/SocialLogin';
 import { Alert, btn, Field, inputClass } from '@/components/ui';
 import { BadgeCheckIcon, ChartIcon, OffersIcon } from '@/components/icons';
+import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 type Step = Exclude<LoginStep, { kind: 'session' }>;
 
@@ -210,13 +211,13 @@ function BusinessLoginInner() {
             ))}
           </ul>
         </div>
-        <p className="hidden lg:block text-[13px] text-leaf-soft/70">For takeaways and suppliers. 0% commission on every order.</p>
+        <p className="hidden lg:block text-[13px] text-leaf-soft/70">{SUPPLIERS_ENABLED ? 'For takeaways and suppliers.' : 'For takeaways.'} 0% commission on every order.</p>
       </aside>
 
       <main className="px-5 py-10 lg:py-12 flex flex-col items-center justify-center">
         <div className="w-full max-w-md">
           <h1 className="font-display text-3xl font-extrabold tracking-tight">TruOffers for Business</h1>
-          <p className="text-muted font-semibold mt-1.5 mb-7">Sign in to manage your takeaway or supplier account.</p>
+          <p className="text-muted font-semibold mt-1.5 mb-7">{SUPPLIERS_ENABLED ? 'Sign in to manage your takeaway or supplier account.' : 'Sign in to manage your takeaway.'}</p>
 
           <div className="bg-card border border-line rounded-3xl p-7 shadow-sm">
             {step?.kind === 'two_factor_sms' ? (
