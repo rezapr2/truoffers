@@ -538,39 +538,31 @@ private fun Terms(terms: String) {
     }
 }
 
-/** Pinned to the bottom: a round call button and the big green pill. */
+/**
+ * Pinned to the bottom: the big green pill. Offers are online, so it only calls the takeaway when calling is how
+ * the offer is redeemed.
+ */
 @Composable
 private fun OrderBar(offer: Offer, onOrder: () -> Unit, onCall: () -> Unit, onShowInStore: () -> Unit, modifier: Modifier = Modifier) {
-    val phone = offer.takeaway?.phone
-    val hasOrder = offer.orderLink != null
+    val isPhone = offer.redemptionType == RedemptionType.PHONE
+    val canCall = isPhone && offer.takeaway?.phone != null
+    val canOrder = !isPhone && offer.orderLink != null
     val inStore = offer.redemptionType == RedemptionType.SHOW_IN_STORE
-    if (!hasOrder && phone == null && !inStore) return
+    val (label, action, icon) = when {
+        inStore -> Triple("Show in store", onShowInStore, Icons.AutoMirrored.Rounded.ArrowForward)
+        canOrder -> Triple("Order now", onOrder, Icons.AutoMirrored.Rounded.ArrowForward)
+        canCall -> Triple("Call to order", onCall, Icons.Rounded.Phone)
+        else -> return
+    }
     Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 16.dp) {
         Row(
             Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (phone != null && (hasOrder || inStore)) {
-                Surface(
-                    onClick = onCall,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, LocalTruColors.current.line),
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Phone, contentDescription = "Call ${offer.takeaway.name}", tint = MaterialTheme.colorScheme.primary) }
-                }
-            }
-            val (label, action) = when {
-                inStore -> "Show in store" to onShowInStore
-                hasOrder -> "Order now" to onOrder
-                else -> "Call to order" to onCall
-            }
             Button(onClick = action, modifier = Modifier.weight(1f).height(56.dp)) {
                 Text(label, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.width(8.dp))
-                Icon(if (!inStore && !hasOrder) Icons.Rounded.Phone else Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(20.dp))
+                Icon(icon, null, Modifier.size(20.dp))
             }
         }
     }
