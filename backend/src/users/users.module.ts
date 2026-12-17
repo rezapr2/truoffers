@@ -197,7 +197,7 @@ export class UsersService {
     const businessIds = user.followedBusinesses.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
     const businesses = await this.businessModel
       .find({ _id: { $in: businessIds }, status: BusinessStatus.ACTIVE })
-      .select('name slug town postcodeArea verificationLevel isFoodbellClient reviews activeOfferCount followerCount categories')
+      .select('name slug town postcodeArea logoUrl verificationLevel isFoodbellClient reviews activeOfferCount followerCount categories')
       .populate('categories', 'name slug emoji')
       .lean();
     const offers = await this.offerModel
