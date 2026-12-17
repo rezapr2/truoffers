@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import * as Icons from '@/components/icons';
-import CuisineArt from '@/components/CuisineArt';
+import CuisineArt, { CUISINE_ART_KEYS } from '@/components/CuisineArt';
 import VerifiedBadge, { FoodbellTag } from '@/components/VerifiedBadge';
 import { Alert, btn, Card, Field, inputClass, StatusPill } from '@/components/ui';
 import { TabsDemo, ThemeDemo, ToggleDemo } from './Demos';
@@ -83,8 +83,6 @@ const SPACING: [string, string][] = [
   ['10', '40px'],
   ['16', '64px'],
 ];
-
-const CUISINES = ['pizza', 'burger', 'curry', 'chicken', 'fish', 'kebab', 'noodles', 'pasta', 'dessert', 'dish'];
 
 function Section({ id, title, note, children }: { id: string; title: string; note?: ReactNode; children: ReactNode }) {
   return (
@@ -284,9 +282,9 @@ export default function DesignSystemPage() {
 
       <Section id="ds-cuisine" title="Cuisine illustrations" note="components/CuisineArt.tsx, matched by keywords in the cuisine's slug or name; anything else gets the covered dish.">
         <ul className="grid grid-cols-3 sm:grid-cols-5 gap-3">
-          {CUISINES.map((c) => (
+          {CUISINE_ART_KEYS.map((c) => (
             <li key={c} className="flex flex-col items-center gap-2 bg-leaf-soft rounded-2xl py-5">
-              <CuisineArt slug={c} className="w-14 h-14" />
+              <CuisineArt art={c} className="w-14 h-14" />
               <span className="text-[12px] font-bold text-ink-soft">{c}</span>
             </li>
           ))}

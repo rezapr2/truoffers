@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from frontend/components/CuisineArt.tsx (pretzel); regenerate rather than editing by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:pathData="M40 46 C34 38 28 30 24 22 C20 14 10 16 10 28 C10 42 20 52 32 52 C44 52 54 42 54 28 C54 16 44 14 40 22 C36 30 30 38 24 46"
+        android:strokeColor="#10462F"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M40 46 C34 38 28 30 24 22 C20 14 10 16 10 28 C10 42 20 52 32 52 C44 52 54 42 54 28 C54 16 44 14 40 22 C36 30 30 38 24 46"
+        android:strokeColor="#E3A55C"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M11.8,33 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0 Z"
+        android:fillColor="#FFF7E6" />
+    <path
+        android:pathData="M18.8,47 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0 Z"
+        android:fillColor="#FFF7E6" />
+    <path
+        android:pathData="M43.8,47 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0 Z"
+        android:fillColor="#FFF7E6" />
+    <path
+        android:pathData="M49.8,24 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0 Z"
+        android:fillColor="#FFF7E6" />
+    <path
+        android:pathData="M30.8,52 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0 Z"
+        android:fillColor="#FFF7E6" />
+</vector>

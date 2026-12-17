@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from frontend/components/CuisineArt.tsx (croissant); regenerate rather than editing by hand. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <group android:rotation="-58" android:pivotX="11.5" android:pivotY="44">
+        <path
+            android:pathData="M7,44 a4.5,7 0 1,0 9,0 a4.5,7 0 1,0 -9,0 Z"
+            android:fillColor="#E3A55C"
+            android:strokeColor="#10462F"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group android:rotation="58" android:pivotX="52.5" android:pivotY="44">
+        <path
+            android:pathData="M48,44 a4.5,7 0 1,0 9,0 a4.5,7 0 1,0 -9,0 Z"
+            android:fillColor="#E3A55C"
+            android:strokeColor="#10462F"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group android:rotation="-38" android:pivotX="20.5" android:pivotY="37">
+        <path
+            android:pathData="M13.5,37 a7,10.5 0 1,0 14,0 a7,10.5 0 1,0 -14,0 Z"
+            android:fillColor="#F3C141"
+            android:strokeColor="#10462F"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <group android:rotation="38" android:pivotX="43.5" android:pivotY="37">
+        <path
+            android:pathData="M36.5,37 a7,10.5 0 1,0 14,0 a7,10.5 0 1,0 -14,0 Z"
+            android:fillColor="#F3C141"
+            android:strokeColor="#10462F"
+            android:strokeWidth="2.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+    <path
+        android:pathData="M23,33 a9,13.5 0 1,0 18,0 a9,13.5 0 1,0 -18,0 Z"
+        android:fillColor="#E3A55C"
+        android:strokeColor="#10462F"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M28 25 C29 22.5 31 21 33.5 21"
+        android:strokeColor="#FFF7E6"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

@@ -62,17 +62,38 @@ import kotlin.math.abs
 
 // ---- Cuisine illustrations (res/drawable/cuisine_*.xml, generated from the website's CuisineArt.tsx) ----
 
+// First match wins: the same list, in the same order, as the website's CuisineArt.tsx.
 private val CUISINE_KEYWORDS: List<Pair<Regex, Int>> = listOf(
-    Regex("pizza") to R.drawable.cuisine_pizza,
+    Regex("breakfast") to R.drawable.cuisine_breakfast,
+    Regex("pizza|calzone") to R.drawable.cuisine_pizza,
     Regex("burger|american|grill|bbq") to R.drawable.cuisine_burger,
-    Regex("indian|curry|bangla|nepal|pakistan|biryani") to R.drawable.cuisine_curry,
+    Regex("indian|curry|bangla|nepal|pakistan|biryani|tandoori") to R.drawable.cuisine_curry,
     Regex("chinese|cantonese|sichuan|dim.?sum") to R.drawable.cuisine_box,
+    Regex("duck") to R.drawable.cuisine_duck,
     Regex("fish|chip|chippy|seafood") to R.drawable.cuisine_fish,
-    Regex("kebab|doner|shawarma|turkish|greek|lebanese|middle.?east|gyro") to R.drawable.cuisine_kebab,
-    Regex("thai|noodle|ramen|japan|sushi|vietnam|korea|malay|asian") to R.drawable.cuisine_noodles,
+    Regex("kebab|doner|shawarma|turkish|greek|lebanese|middle.?east|arab|gyro") to R.drawable.cuisine_kebab,
+    Regex("thai|noodle|ramen|japan|sushi|vietnam|korea|malay|asian|chow.?mein") to R.drawable.cuisine_noodles,
     Regex("chicken|wing|peri") to R.drawable.cuisine_chicken,
+    Regex("milkshake|shake|smoothie|juice|drink|bubble.?tea") to R.drawable.cuisine_drink,
     Regex("dessert|cake|sweet|ice.?cream|bakery|waffle|donut|doughnut") to R.drawable.cuisine_dessert,
     Regex("italian|pasta|spaghetti") to R.drawable.cuisine_pasta,
+    Regex("mexican|taco") to R.drawable.cuisine_taco,
+    Regex("wrap|burrito") to R.drawable.cuisine_wrap,
+    Regex("sandwich|panini|\\bdeli\\b") to R.drawable.cuisine_sandwich,
+    Regex("\\bbread\\b") to R.drawable.cuisine_bread,
+    Regex("\\bfries\\b") to R.drawable.cuisine_fries,
+    Regex("coffee|cafe|café") to R.drawable.cuisine_coffee,
+    Regex("salad|vegan|vegetarian|veggie") to R.drawable.cuisine_salad,
+    Regex("steak|pork|halal|meat|butcher") to R.drawable.cuisine_steak,
+    Regex("\\bpies?\\b") to R.drawable.cuisine_pie,
+    Regex("\\brice\\b") to R.drawable.cuisine_rice,
+    Regex("soup") to R.drawable.cuisine_soup,
+    Regex("grocer|supermarket|convenience") to R.drawable.cuisine_grocery,
+    Regex("spanish|paella|tapas") to R.drawable.cuisine_paella,
+    Regex("french|croissant") to R.drawable.cuisine_croissant,
+    Regex("german|pretzel") to R.drawable.cuisine_pretzel,
+    Regex("caribbean|jamaica|jerk") to R.drawable.cuisine_pepper,
+    Regex("africa|nigeria|ghana|ethiopia|jollof") to R.drawable.cuisine_pot,
 )
 
 /** The illustration for a cuisine, matched on its slug and name like the website; the covered dish otherwise. */

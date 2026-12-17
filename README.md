@@ -508,7 +508,9 @@ tablet. One `:app` module: `data/` (Retrofit client, DataStore, repositories), `
 components, one package per screen, each with a ViewModel). Dependencies are passed in by hand from `AppContainer`.
 Offer wording (open now, ends Friday, valid days) is ported from `frontend/lib/offer-display.ts` and the order links
 carry the same `utm_*` and `tro` click id as the website, so Foodbell orders and Insights count app visits. The cuisine
-pictures in `res/drawable/cuisine_*.xml` are generated from `frontend/components/CuisineArt.tsx`.
+pictures in `res/drawable/cuisine_*.xml` are generated from `frontend/components/CuisineArt.tsx`: after changing an
+illustration there, run `npm run cuisine-art:android` in `frontend/` (add `-- --preview sheet.html` for a sheet of
+them all), and keep the keyword list in `ui/components/Basics.kt` in step with the component's.
 
 ### Run it
 
