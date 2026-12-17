@@ -104,6 +104,7 @@ import uk.co.truoffers.app.ui.components.OfferTile
 import uk.co.truoffers.app.ui.components.OfferTileSkeleton
 import uk.co.truoffers.app.ui.components.PageDots
 import uk.co.truoffers.app.ui.components.RemoteImage
+import uk.co.truoffers.app.ui.components.SaveHeart
 import uk.co.truoffers.app.ui.components.SectionHeader
 import uk.co.truoffers.app.ui.components.bleed
 import uk.co.truoffers.app.ui.components.rememberNow
@@ -163,7 +164,7 @@ fun HomeScreen(navigator: AppNavigator) {
                     }
                     if (!searching && !state.loading && featured.isNotEmpty()) {
                         item(key = "banner", span = { GridItemSpan(maxLineSpan) }) {
-                            SpecialOffers(featured, now, onOpen = { navigator.offer(it.id, "banner") })
+                            SpecialOffers(featured, saved, now, onOpen = { navigator.offer(it.id, "banner") }, onToggleSave = saveOffer)
                         }
                     }
                     if (!searching) {
@@ -339,20 +340,21 @@ private fun SearchRow(query: String, onQuery: (String) -> Unit, filterCount: Int
     }
 }
 
-/** The light green banner of the design: one featured offer a page, with a black "Get deal" pill. */
+/** The light green banner of the design: one featured offer a page, with a black "Get deal" pill and the save heart. */
 @Composable
-private fun SpecialOffers(offers: List<Offer>, now: Instant, onOpen: (Offer) -> Unit) {
+private fun SpecialOffers(offers: List<Offer>, saved: Set<String>, now: Instant, onOpen: (Offer) -> Unit, onToggleSave: (Offer) -> Unit) {
     val pager = rememberPagerState { offers.size }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HorizontalPager(state = pager, pageSpacing = 12.dp, modifier = Modifier.fillMaxWidth()) { page ->
-            Banner(offers[page], now, onOpen = { onOpen(offers[page]) })
+            val offer = offers[page]
+            Banner(offer, offer.id in saved, now, onOpen = { onOpen(offer) }, onToggleSave = { onToggleSave(offer) })
         }
         PageDots(offers.size, pager.currentPage)
     }
 }
 
 @Composable
-private fun Banner(offer: Offer, now: Instant, onOpen: () -> Unit) {
+private fun Banner(offer: Offer, saved: Boolean, now: Instant, onOpen: () -> Unit, onToggleSave: () -> Unit) {
     val tru = LocalTruColors.current
     val kicker = when {
         offer.promoted -> "Featured"
@@ -393,6 +395,7 @@ private fun Banner(offer: Offer, now: Instant, onOpen: () -> Unit) {
                         }
                     }
                 }
+                SaveHeart(saved, onToggleSave, Modifier.align(Alignment.TopEnd).padding(10.dp), size = 34.dp)
             }
         }
     }
