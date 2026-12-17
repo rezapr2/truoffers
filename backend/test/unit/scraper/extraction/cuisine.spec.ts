@@ -51,6 +51,13 @@ describe('cuisine suggestions from a takeaway website', () => {
     expect(summary('<title>Raj</title><h2>Chicken Dishes</h2><h2>Chicken Tikka</h2>', ['menu']).map((c) => c.key)).toEqual(['indian']);
   });
 
+  it('knows African takeaways by their country or their dishes', () => {
+    expect(summary('<title>Mama Africa – Nigerian Kitchen</title>').map((c) => c.key)).toEqual(['african']);
+    expect(summary('<title>Lagos Grill</title><h2>Jollof Rice</h2><h2>Suya</h2><h2>Egusi &amp; Fufu</h2>', ['menu'])).toEqual([
+      { key: 'african', score: 3, likely: true },
+    ]);
+  });
+
   it('counts the same source once however many pages repeat it', () => {
     const page = '<title>Pizza Palace</title><meta name="description" content="Pizza delivered">';
     const found = rankCuisines([...hints(page, ['home'], `${PAGE}a`), ...hints(page, ['home'], `${PAGE}b`)]);

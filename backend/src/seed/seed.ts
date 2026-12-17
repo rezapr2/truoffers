@@ -85,6 +85,7 @@ async function main() {
     { name: 'Chicken', slug: 'chicken', emoji: '🍗' },
     { name: 'Desserts', slug: 'desserts', emoji: '🍰' },
     { name: 'Italian', slug: 'italian', emoji: '🍝' },
+    { name: 'African', slug: 'african', emoji: '🍲' },
   ];
   const catResult = await db.collection('categories').insertMany(
     categoryDefs.map((c, i) => withTimestamps({ ...c, businessCount: 0, sortOrder: i, active: true, seoText: `The best ${c.name.toLowerCase()} takeaway offers near you.` })),

@@ -51,6 +51,12 @@ const CUISINES: Cuisine[] = [
   { key: 'japanese', label: 'Japanese', terms: /\b(?:japanese|sushi|ramen|teriyaki|katsu|bento|yakitori|tempura)\b/i },
   { key: 'mexican', label: 'Mexican', terms: /\b(?:mexican|burritos?|tacos?|quesadillas?|fajitas?|enchiladas?)\b/i },
   { key: 'caribbean', label: 'Caribbean', terms: /\b(?:caribbean|jamaican|jerk)\b/i },
+  {
+    key: 'african',
+    label: 'African',
+    terms:
+      /\b(?:african|afro|nigerian|ghanaian|senegalese|sierra leonean|cameroonian|congolese|ethiopian|eritrean|somali|kenyan|ugandan|zimbabwean|jollof|suya|egusi|fufu|injera|ugali|nyama choma)\b/i,
+  },
   { key: 'greek', label: 'Greek', terms: /\b(?:greek|souvlaki|gyros)\b/i },
   { key: 'lebanese', label: 'Lebanese', terms: /\b(?:lebanese|manakish)\b/i },
   { key: 'persian', label: 'Persian', terms: /\b(?:persian|iranian)\b/i },
