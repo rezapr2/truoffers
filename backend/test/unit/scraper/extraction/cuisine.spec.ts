@@ -52,10 +52,30 @@ describe('cuisine suggestions from a takeaway website', () => {
   });
 
   it('knows African takeaways by their country or their dishes', () => {
-    expect(summary('<title>Mama Africa – Nigerian Kitchen</title>').map((c) => c.key)).toEqual(['african']);
+    expect(summary('<title>Mama Africa – Ethiopian Kitchen</title>').map((c) => c.key)).toEqual(['african']);
     expect(summary('<title>Lagos Grill</title><h2>Jollof Rice</h2><h2>Suya</h2><h2>Egusi &amp; Fufu</h2>', ['menu'])).toEqual([
       { key: 'african', score: 3, likely: true },
+      { key: 'nigerian', score: 3, likely: true },
     ]);
+  });
+
+  it('suggests a cuisine and the region it belongs to', () => {
+    expect(summary('<title>Yard Kitchen – Jamaican Takeaway</title>').map((c) => c.key)).toEqual(['caribbean', 'jamaican']);
+    expect(summary('<title>Lagos Grill – Nigerian Food</title>').map((c) => c.key)).toEqual(['african', 'nigerian']);
+  });
+
+  it('does not read French fries or French toast as French cuisine', () => {
+    expect(summary('<title>Le Petit Bistro – French Takeaway</title>').map((c) => c.key)).toEqual(['french']);
+    expect(summary('<h2>French Fries</h2><h2>French Toast</h2>', ['menu']).map((c) => c.key)).not.toContain('french');
+  });
+
+  it('knows a halal takeaway, but adds little for halal menu headings', () => {
+    expect(summary('<title>Cluck Shack | Halal Fried Chicken</title>')).toEqual([
+      { key: 'chicken', score: 3, likely: true },
+      { key: 'halal', score: 3, likely: true },
+    ]);
+    expect(summary('<meta name="description" content="All our meat is HMC certified">')).toEqual([{ key: 'halal', score: 2, likely: false }]);
+    expect(summary('<title>Raj</title><h2>Halal Grill</h2><h2>Zabiha Lamb</h2>', ['menu'])).toEqual([{ key: 'halal', score: 1, likely: false }]);
   });
 
   it('counts the same source once however many pages repeat it', () => {

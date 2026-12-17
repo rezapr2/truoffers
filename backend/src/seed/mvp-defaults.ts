@@ -197,6 +197,101 @@ export const STARTER_AREAS = [
   { name: 'Whitby', slug: 'whitby', sortOrder: 4, postcodeDistricts: ['YO21'], seoText: 'Fish and chips and more by the harbour in Whitby.' },
 ].map((a) => ({ ...a, active: true }));
 
+/**
+ * The cuisines TruOffers starts with, in tile order: the first ten, then the rest of the list UK takeaway
+ * customers browse by (dishes, diets and drinks as well as cuisines of origin).
+ */
+export const STARTER_CUISINES: { name: string; slug: string; emoji: string }[] = [
+  { name: 'Pizza', slug: 'pizza', emoji: '🍕' },
+  { name: 'Indian', slug: 'indian', emoji: '🍛' },
+  { name: 'Chinese', slug: 'chinese', emoji: '🥡' },
+  { name: 'Fish & Chips', slug: 'fish-and-chips', emoji: '🐟' },
+  { name: 'Kebab', slug: 'kebab', emoji: '🥙' },
+  { name: 'Burgers', slug: 'burgers', emoji: '🍔' },
+  { name: 'Thai', slug: 'thai', emoji: '🍜' },
+  { name: 'Chicken', slug: 'chicken', emoji: '🍗' },
+  { name: 'Desserts', slug: 'desserts', emoji: '🍰' },
+  { name: 'Italian', slug: 'italian', emoji: '🍝' },
+  { name: 'African', slug: 'african', emoji: '🍲' },
+  { name: 'Halal', slug: 'halal', emoji: '🥩' },
+  { name: 'Groceries', slug: 'groceries', emoji: '🛒' },
+  { name: 'Wraps', slug: 'wraps', emoji: '🌯' },
+  { name: 'Grill', slug: 'grill', emoji: '🔥' },
+  { name: 'Rice', slug: 'rice', emoji: '🍚' },
+  { name: 'Salad', slug: 'salad', emoji: '🥗' },
+  { name: 'Bread', slug: 'bread', emoji: '🍞' },
+  { name: 'BBQ', slug: 'bbq', emoji: '🍖' },
+  { name: 'Tandoori', slug: 'tandoori', emoji: '🍢' },
+  { name: 'Milkshake', slug: 'milkshake', emoji: '🥤' },
+  { name: 'Curry', slug: 'curry', emoji: '🍛' },
+  { name: 'Cakes', slug: 'cakes', emoji: '🎂' },
+  { name: 'Biryani', slug: 'biryani', emoji: '🥘' },
+  { name: 'Ice Cream', slug: 'ice-cream', emoji: '🍨' },
+  { name: 'Mexican', slug: 'mexican', emoji: '🌮' },
+  { name: 'Fresh Seafood', slug: 'fresh-seafood', emoji: '🦐' },
+  { name: 'Fried Chicken', slug: 'fried-chicken', emoji: '🍗' },
+  { name: 'Fries', slug: 'fries', emoji: '🍟' },
+  { name: 'Pasta', slug: 'pasta', emoji: '🍝' },
+  { name: 'Waffles', slug: 'waffles', emoji: '🧇' },
+  { name: 'Panini', slug: 'panini', emoji: '🥪' },
+  { name: 'Wings', slug: 'wings', emoji: '🍗' },
+  { name: 'Sandwich', slug: 'sandwich', emoji: '🥪' },
+  { name: 'Calzone', slug: 'calzone', emoji: '🍕' },
+  { name: 'English Breakfast', slug: 'english-breakfast', emoji: '🍳' },
+  { name: 'Noodles', slug: 'noodles', emoji: '🍜' },
+  { name: 'Southern Fried Chicken', slug: 'southern-fried-chicken', emoji: '🍗' },
+  { name: 'Turkish', slug: 'turkish', emoji: '🥙' },
+  { name: 'Steak', slug: 'steak', emoji: '🥩' },
+  { name: 'Chow Mein', slug: 'chow-mein', emoji: '🍜' },
+  { name: 'Vegan', slug: 'vegan', emoji: '🌱' },
+  { name: 'Arabian', slug: 'arabian', emoji: '🧆' },
+  { name: 'Coffee', slug: 'coffee', emoji: '☕' },
+  { name: 'American', slug: 'american', emoji: '🌭' },
+  { name: 'Vegetarian', slug: 'vegetarian', emoji: '🥦' },
+  { name: 'Duck', slug: 'duck', emoji: '🦆' },
+  { name: 'Pork', slug: 'pork', emoji: '🥓' },
+  { name: 'Lebanese', slug: 'lebanese', emoji: '🧆' },
+  { name: 'French', slug: 'french', emoji: '🥐' },
+  { name: 'Malaysian', slug: 'malaysian', emoji: '🍛' },
+  { name: 'Pies', slug: 'pies', emoji: '🥧' },
+  { name: 'Chargrill', slug: 'chargrill', emoji: '🔥' },
+  { name: 'Caribbean', slug: 'caribbean', emoji: '🌴' },
+  { name: 'Smoothies', slug: 'smoothies', emoji: '🍹' },
+  { name: 'Peri Peri', slug: 'peri-peri', emoji: '🌶️' },
+  { name: 'Nigerian', slug: 'nigerian', emoji: '🍲' },
+  { name: 'Soup', slug: 'soup', emoji: '🥣' },
+  { name: 'Cafe', slug: 'cafe', emoji: '☕' },
+  { name: 'Jamaican', slug: 'jamaican', emoji: '🌴' },
+  { name: 'Pakistani', slug: 'pakistani', emoji: '🍛' },
+  { name: 'Japanese', slug: 'japanese', emoji: '🍣' },
+  { name: 'Spanish', slug: 'spanish', emoji: '🥘' },
+  { name: 'Burrito', slug: 'burrito', emoji: '🌯' },
+  { name: 'Asian', slug: 'asian', emoji: '🥢' },
+  { name: 'Cantonese', slug: 'cantonese', emoji: '🥡' },
+  { name: 'Greek', slug: 'greek', emoji: '🫒' },
+  { name: 'Breakfast', slug: 'breakfast', emoji: '🥞' },
+  { name: 'Fresh Fish', slug: 'fresh-fish', emoji: '🐟' },
+  { name: 'German', slug: 'german', emoji: '🥨' },
+];
+
+export const cuisineSeoText = (name: string) => `The best ${name.toLowerCase()} takeaway offers near you.`;
+
+/**
+ * "Fish & Chips", "fish-and-chips" and "fish-chips" are one cuisine; so are "Burger" and "Burgers" (as the admin's
+ * cuisine picker compares them).
+ */
+export function comparableCuisine(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-and-/g, '-')
+    .replace(/s$/, '');
+}
+
 /** Scripts run outside Nest, so they read backend/.env themselves (the settings encryption key depends on it). */
 export function loadDotEnv(file = path.join(process.cwd(), '.env')) {
   if (!existsSync(file)) return;

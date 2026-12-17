@@ -18,7 +18,7 @@ import { encryptSecret, sha256 } from '../platform/crypto';
 import { otpauthUrl } from '../auth/totp';
 import { DEFAULT_OFFER_TYPES } from '../content/content.service';
 import { DEFAULT_PROMOTION_PRODUCTS } from '../promotions/promotions.service';
-import { loadDotEnv, MVP_PLANS, STARTER_AREAS, STARTER_BLOG_POSTS, STARTER_FAQS, STARTER_HELP_PAGES, SUPPLIER_PLANS } from './mvp-defaults';
+import { cuisineSeoText, loadDotEnv, MVP_PLANS, STARTER_AREAS, STARTER_CUISINES, STARTER_BLOG_POSTS, STARTER_FAQS, STARTER_HELP_PAGES, SUPPLIER_PLANS } from './mvp-defaults';
 
 loadDotEnv();
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/truoffers';
@@ -74,21 +74,9 @@ async function main() {
   );
 
   // ---- Cuisines and areas ----
-  const categoryDefs = [
-    { name: 'Pizza', slug: 'pizza', emoji: '🍕' },
-    { name: 'Indian', slug: 'indian', emoji: '🍛' },
-    { name: 'Chinese', slug: 'chinese', emoji: '🥡' },
-    { name: 'Fish & Chips', slug: 'fish-and-chips', emoji: '🐟' },
-    { name: 'Kebab', slug: 'kebab', emoji: '🥙' },
-    { name: 'Burgers', slug: 'burgers', emoji: '🍔' },
-    { name: 'Thai', slug: 'thai', emoji: '🍜' },
-    { name: 'Chicken', slug: 'chicken', emoji: '🍗' },
-    { name: 'Desserts', slug: 'desserts', emoji: '🍰' },
-    { name: 'Italian', slug: 'italian', emoji: '🍝' },
-    { name: 'African', slug: 'african', emoji: '🍲' },
-  ];
+  const categoryDefs = STARTER_CUISINES;
   const catResult = await db.collection('categories').insertMany(
-    categoryDefs.map((c, i) => withTimestamps({ ...c, businessCount: 0, sortOrder: i, active: true, seoText: `The best ${c.name.toLowerCase()} takeaway offers near you.` })),
+    categoryDefs.map((c, i) => withTimestamps({ ...c, businessCount: 0, sortOrder: i, active: true, seoText: cuisineSeoText(c.name) })),
   );
   const cats: Record<string, Types.ObjectId> = {};
   categoryDefs.forEach((c, i) => (cats[c.slug] = catResult.insertedIds[i] as Types.ObjectId));
@@ -195,7 +183,7 @@ async function main() {
     },
     {
       name: "Cluck 'n' Roll", slug: 'cluck-n-roll', town: 'Birmingham', postcode: 'B12 0XS', postcodeArea: 'B12',
-      coords: [-1.8817, 52.4632], categories: [cats['chicken'], cats['burgers']],
+      coords: [-1.8817, 52.4632], categories: [cats['chicken'], cats['burgers'], cats['halal']],
       description: 'Buttermilk fried chicken burgers, wings and waffles. Halal certified.',
       phone: '0121 446 0108', verificationLevel: 0, source: 'admin', trustScore: 30,
       reviews: { provider: 'google', rating: 4.3, count: 145 }, address: '55 Ladypool Road',

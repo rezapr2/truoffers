@@ -15,7 +15,7 @@
  * 6. Promotion products, offer types, site settings, starter content and blog posts (once); missing settings
  *    get defaults.
  * 7. Wallet-funded daily promotions end (their wallet balances are reported, not touched).
- * 8. Cuisines get the taxonomy fields.
+ * 8. Cuisines get the taxonomy fields; the starter cuisines the database doesn't have are added (once).
  * 9. Websites waiting for a weekly import check move to the daily schedule (once).
  * 9a. Offer labels reading "2 for 1" become "Buy 1 Get 1 Free" (once).
  * 9b. Websites feeding a listing that was merged into another feed the kept listing, and imported offers link to
@@ -49,7 +49,7 @@ import { Area, AreaSchema, HelpPage, HelpPageSchema, OfferTypeConfig, OfferTypeC
 import { User, UserSchema } from '../schemas/user.schema';
 import { registrableDomain } from '../common/order-link';
 import { offerLinkFor } from '../scraper/lifecycle/offer-mapping';
-import { loadDotEnv, MVP_PLANS, STARTER_AREAS, STARTER_BLOG_POSTS, STARTER_FAQS, STARTER_HELP_PAGES, SUPPLIER_PLANS } from '../seed/mvp-defaults';
+import { comparableCuisine, cuisineSeoText, loadDotEnv, MVP_PLANS, STARTER_AREAS, STARTER_CUISINES, STARTER_BLOG_POSTS, STARTER_FAQS, STARTER_HELP_PAGES, SUPPLIER_PLANS } from '../seed/mvp-defaults';
 
 loadDotEnv();
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/truoffers';
@@ -225,6 +225,22 @@ async function main() {
     await db.collection('categories').updateOne({ _id: category._id }, { $set: { sortOrder: sort++, active: true } });
   }
   console.log(`  cuisines: ${sort} given sort order`);
+
+  // 8a. The starter cuisines a database doesn't have yet, after its own (once, so a cuisine an admin deleted stays
+  // deleted). One already there under a similar name or slug ("Fish and Chips", "burger") is left as it is.
+  await once(db, 'starter-cuisines-v1', async () => {
+    const existing = await db.collection('categories').find({}, { projection: { name: 1, slug: 1, sortOrder: 1 } }).toArray();
+    const known = new Set(existing.flatMap((c) => [comparableCuisine(String(c.slug)), comparableCuisine(String(c.name))]));
+    let next = Math.max(-1, ...existing.map((c) => Number(c.sortOrder) || 0)) + 1;
+    const now = new Date();
+    const missing = STARTER_CUISINES.filter((c) => !known.has(comparableCuisine(c.slug)) && !known.has(comparableCuisine(c.name)));
+    if (missing.length) {
+      await db.collection('categories').insertMany(
+        missing.map((c) => ({ ...c, businessCount: 0, sortOrder: next++, active: true, seoText: cuisineSeoText(c.name), createdAt: now, updatedAt: now })),
+      );
+    }
+    return `${missing.length} cuisine(s) added${missing.length ? `: ${missing.map((c) => c.name).join(', ')}` : ''}`;
+  });
 
   // 9. Websites with nothing published used to be checked weekly. Those already waiting up to a week come due a
   // day after their last check. Left alone: failing or blocked websites (backing off), and configured intervals.

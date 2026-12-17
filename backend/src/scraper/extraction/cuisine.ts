@@ -57,7 +57,18 @@ const CUISINES: Cuisine[] = [
     terms:
       /\b(?:african|afro|nigerian|ghanaian|senegalese|sierra leonean|cameroonian|congolese|ethiopian|eritrean|somali|kenyan|ugandan|zimbabwean|jollof|suya|egusi|fufu|injera|ugali|nyama choma)\b/i,
   },
+  // Also Caribbean, Nigerian also African, Cantonese also Chinese: a takeaway can have both
+  { key: 'jamaican', label: 'Jamaican', terms: /\b(?:jamaican|ackee|saltfish)\b/i },
+  { key: 'nigerian', label: 'Nigerian', terms: /\b(?:nigerian|jollof|suya|egusi)\b/i },
+  { key: 'cantonese', label: 'Cantonese', terms: /\b(?:cantonese|hong kong)\b/i },
   { key: 'greek', label: 'Greek', terms: /\b(?:greek|souvlaki|gyros)\b/i },
+  { key: 'arabian', label: 'Arabian', terms: /\b(?:arabian|arabic|mandi|kabsa)\b/i },
+  { key: 'malaysian', label: 'Malaysian', terms: /\b(?:malaysian|nasi lemak|rendang|laksa)\b/i },
+  { key: 'spanish', label: 'Spanish', terms: /\b(?:spanish|tapas|paella)\b/i, menuCap: 1 },
+  // Not "French fries" or "French toast"
+  { key: 'french', label: 'French', terms: /\b(?:french(?!\s+(?:fries|fry|toast|dressing|bread|stick))|bistro|brasserie)\b/i },
+  { key: 'german', label: 'German', terms: /\b(?:german|bratwurst|schnitzel|currywurst)\b/i },
+  { key: 'asian', label: 'Asian', terms: /\b(?:asian|pan[\s-]asian)\b/i, menuCap: 1 },
   { key: 'lebanese', label: 'Lebanese', terms: /\b(?:lebanese|manakish)\b/i },
   { key: 'persian', label: 'Persian', terms: /\b(?:persian|iranian)\b/i },
   { key: 'vietnamese', label: 'Vietnamese', terms: /\b(?:vietnamese|pho|banh mi)\b/i },
@@ -66,6 +77,7 @@ const CUISINES: Cuisine[] = [
   { key: 'bangladeshi', label: 'Bangladeshi', terms: /\bbangladeshi\b/i },
   { key: 'pakistani', label: 'Pakistani', terms: /\bpakistani\b/i },
   { key: 'vegan', label: 'Vegan', terms: /\b(?:vegan|plant[\s-]based)\b/i, menuCap: 1 },
+  { key: 'halal', label: 'Halal', terms: /\b(?:halal|zabihah?|HMC[\s-]certified|halal monitoring committee|halal food authority)\b/i, menuCap: 1 },
   { key: 'breakfast', label: 'Breakfast', terms: /\b(?:breakfasts?|full english)\b/i, menuCap: 1 },
 ];
 
