@@ -52,7 +52,7 @@ export const EMAIL_TEMPLATES: TemplateDefinition[] = [
     audience: 'staff',
     variables: ['name', 'role', 'link'],
     subject: 'You have been added to the {{siteName}} admin team',
-    body: 'Hi {{name}},\n\nYou now have {{role}} access to {{siteName}}. Set your password here, then set up two-factor sign-in when you first log in:\n\n{{link}}',
+    body: 'Hi {{name}},\n\nYou now have {{role}} access to {{siteName}}. Set your password here (if you already have an account, you can sign in with your current password instead), then set up two-factor sign-in when you first log in:\n\n{{link}}\n\nThe link works for 7 days. If it has run out, ask the person who added you to send it again.',
   },
   {
     key: 'claim_submitted',

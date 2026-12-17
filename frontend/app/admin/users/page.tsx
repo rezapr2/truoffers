@@ -99,8 +99,14 @@ function UserDrawer({ id, onClose, onChanged }: { id: string; onClose: () => voi
               className={btn.secondary}
               disabled={!!action.busy}
               onClick={async () => {
-                const r = await action.run('reset', () => api<{ link: string }>(`/admin/users/${id}/reset-password`, { method: 'POST', body: JSON.stringify({ send: true }) }), 'Password reset link emailed');
-                if (r) setResetLink(r.link);
+                const r = await action.run('reset', () => api<{ link: string; emailStatus?: string }>(`/admin/users/${id}/reset-password`, { method: 'POST', body: JSON.stringify({ send: true }) }), 'Password reset link emailed');
+                if (r) {
+                  setResetLink(r.link);
+                  if (r.emailStatus !== 'sent') {
+                    action.setNotice(null);
+                    action.setError(`The email was not sent (${r.emailStatus ?? 'unknown'}). The reason is in the email log under Notifications. You can send them the link below yourself.`);
+                  }
+                }
               }}
             >
               Send reset link

@@ -18,6 +18,8 @@ import { User, UserDocument, UserStatus } from '../schemas/user.schema';
 import { PushService } from '../platform/push.service';
 
 const PAGE_SIZE = 30;
+// A staff invite's set-password link works for 7 days; a normal password reset link for 1 hour.
+const STAFF_INVITE_MINUTES = 7 * 24 * 60;
 const CUSTOMER_ROLES = [Role.CUSTOMER, Role.BUSINESS_OWNER, Role.BUSINESS_STAFF, Role.SUPPLIER];
 
 /** Spec T6.2 "Users" and the admin team (/admin/team). */
@@ -122,9 +124,9 @@ export class AdminUsersService {
   async resetPasswordLink(id: string, admin: AuthUser, send = true) {
     const user = await this.load(id);
     this.assertCanManage(user, admin);
-    const link = await this.auth.createResetLink(user, send);
-    await this.audit.record({ action: 'user.password_reset_link', targetType: 'User', targetId: user._id, after: { emailed: send } });
-    return { link, emailed: send };
+    const { link, emailStatus } = await this.auth.createResetLink(user, send);
+    await this.audit.record({ action: 'user.password_reset_link', targetType: 'User', targetId: user._id, after: { emailed: send, emailStatus } });
+    return { link, emailed: emailStatus === 'sent', emailStatus };
   }
 
   async verifyEmail(id: string) {
@@ -225,12 +227,14 @@ export class AdminUsersService {
       .lean();
   }
 
-  /** Adds a moderator or admin. An existing account is promoted; a new one gets a set-password link. */
+  /**
+   * Adds a moderator or admin. An existing account (e.g. one removed from the team earlier) is promoted, a new one
+   * is created; either way the invite email goes out with a set-password link.
+   */
   async addStaff(input: { email: string; name?: string; role: Role }) {
     if (![Role.MODERATOR, Role.ADMIN, Role.SUPER_ADMIN].includes(input.role)) throw new BadRequestException('Choose moderator, admin or super admin');
     const email = input.email.toLowerCase().trim();
     let user = await this.users.findOne({ email });
-    let link: string | undefined;
     if (user) {
       if (user.status !== UserStatus.ACTIVE) throw new BadRequestException('That account is not active');
       const before = user.role;
@@ -246,11 +250,26 @@ export class AdminUsersService {
         passwordHash: await bcrypt.hash(randomToken(), 10),
         emailVerifiedAt: new Date(),
       });
-      link = await this.auth.createResetLink(user, false);
-      await this.email.send({ to: email, template: 'staff_invite', vars: { name: user.name, role: input.role.replace('_', ' '), link } });
       await this.audit.record({ action: 'team.staff_added', targetType: 'User', targetId: user._id, after: { email, role: input.role } });
     }
-    return { user: { _id: user._id, name: user.name, email: user.email, role: user.role }, ...(link && process.env.NODE_ENV !== 'production' ? { devSetPasswordUrl: link } : {}) };
+    const { link, emailStatus } = await this.sendStaffInvite(user);
+    return { user: { _id: user._id, name: user.name, email: user.email, role: user.role }, emailStatus, ...(process.env.NODE_ENV !== 'production' ? { devSetPasswordUrl: link } : {}) };
+  }
+
+  /** Sends a staff member the invite again with a fresh link; the link is returned so it can be passed on by hand. */
+  async resendStaffInvite(id: string, admin: AuthUser) {
+    const user = await this.load(id);
+    if (user.id === admin.userId) throw new BadRequestException('Use your own account settings for this');
+    if (!isStaff(user)) throw new BadRequestException('That account is not on the admin team');
+    const { link, emailStatus } = await this.sendStaffInvite(user);
+    await this.audit.record({ action: 'team.invite_resent', targetType: 'User', targetId: user._id, after: { emailStatus } });
+    return { link, emailStatus };
+  }
+
+  private async sendStaffInvite(user: UserDocument) {
+    const { link } = await this.auth.createResetLink(user, false, STAFF_INVITE_MINUTES);
+    const { status } = await this.email.send({ to: user.email, template: 'staff_invite', vars: { name: user.name.split(' ')[0], role: user.role.replace('_', ' '), link } });
+    return { link, emailStatus: status };
   }
 
   async setStaffRole(id: string, role: Role, admin: AuthUser) {

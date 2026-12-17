@@ -26,21 +26,48 @@ const ROLES = [
   { value: 'super_admin', label: 'Super admin', hint: 'Everything, including plans, money, settings and this team.' },
 ];
 
+// Why an invite email did not go out, or null when it did.
+function emailProblem(status?: string): string | null {
+  if (status === 'sent') return null;
+  if (status === 'failed') return 'The invite email could not be sent. The reason is in the email log under Notifications.';
+  if (status === 'logged') return 'Email sending is not set up, so the invite was only written to the email log.';
+  if (status === 'disabled') return 'The “Invitation to the admin team” email is turned off in Notifications, so no invite went out.';
+  return 'The invite email was not sent.';
+}
+
 function Team() {
   const { user } = useAuth();
   const { data, error, reload } = useApi<Staff[]>('/admin/team');
   const action = useAction();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ email: '', name: '', role: 'moderator' });
-  const [devLink, setDevLink] = useState<string | null>(null);
+  const [inviteLink, setInviteLink] = useState<{ email: string; link: string } | null>(null);
 
   const add = async () => {
-    const result = await action.run('add', () => api<{ devSetPasswordUrl?: string }>('/admin/team', { method: 'POST', body: JSON.stringify(form) }), `${form.email} added as ${humanise(form.role)}`);
+    const email = form.email;
+    const result = await action.run('add', () => api<{ emailStatus?: string; devSetPasswordUrl?: string }>('/admin/team', { method: 'POST', body: JSON.stringify(form) }), `${email} added as ${humanise(form.role)}. Invite email sent.`);
     if (result) {
-      setDevLink(result.devSetPasswordUrl ?? null);
+      const problem = emailProblem(result.emailStatus);
+      if (problem) {
+        action.setNotice(null);
+        action.setError(`${email} was added as ${humanise(form.role)}, but: ${problem} Use “Send invite” to try again.`);
+      }
+      setInviteLink(result.devSetPasswordUrl ? { email, link: result.devSetPasswordUrl } : null);
       setAdding(false);
       setForm({ email: '', name: '', role: 'moderator' });
       await reload();
+    }
+  };
+
+  const resendInvite = async (s: Staff) => {
+    const result = await action.run(s._id, () => api<{ link: string; emailStatus?: string }>(`/admin/team/${s._id}/invite`, { method: 'POST' }), `Invite email sent to ${s.email}`);
+    if (result) {
+      const problem = emailProblem(result.emailStatus);
+      if (problem) {
+        action.setNotice(null);
+        action.setError(`${problem} You can send them the link below yourself.`);
+      }
+      setInviteLink({ email: s.email, link: result.link });
     }
   };
 
@@ -65,8 +92,8 @@ function Team() {
       }
     >
       <Feedback error={action.error ?? error} notice={action.notice} className="mb-4" />
-      {devLink && (
-        <Feedback notice={`Development only: set-password link ${devLink}`} className="mb-4" />
+      {inviteLink && (
+        <Feedback notice={`Set-password link for ${inviteLink.email} (works for 7 days): ${inviteLink.link}`} className="mb-4 break-all" />
       )}
       {!data ? (
         <Spinner />
@@ -116,6 +143,9 @@ function Team() {
                   <Td>
                     {!self && (
                       <div className="flex gap-2 justify-end">
+                        <button className={btn.small} disabled={!!action.busy} onClick={() => void resendInvite(s)}>
+                          Send invite
+                        </button>
                         {s.twoFactor?.enabled && (
                           <button className={btn.small} disabled={!!action.busy} onClick={() => reset2fa(s)}>
                             Reset 2FA
@@ -150,7 +180,7 @@ function Team() {
         }
       >
         <div className="flex flex-col gap-4">
-          <Field label="Email" hint="An existing account is promoted. A new person gets an email to set a password." required>
+          <Field label="Email" hint="An existing account is promoted, or a new one is made. Either way they get an email with a link to set a password." required>
             <input type="email" className={inputClass} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </Field>
           <Field label="Name">

@@ -470,18 +470,23 @@ export class AuthService {
   async forgotPassword(email: string) {
     const user = await this.userModel.findOne({ email: email.toLowerCase(), status: UserStatus.ACTIVE });
     let devResetUrl: string | undefined;
-    if (user) devResetUrl = await this.createResetLink(user, true);
+    if (user) devResetUrl = (await this.createResetLink(user, true)).link;
     return { sent: true, ...(devResetUrl && notInProduction() ? { devResetUrl } : {}) };
   }
 
-  /** A reset link (emailed unless `send` is false, e.g. when an admin copies it for the user). */
-  async createResetLink(user: UserDocument, send: boolean): Promise<string> {
+  /**
+   * A reset link (emailed unless `send` is false, e.g. when an admin copies it for the user). `emailStatus` is the
+   * email's outcome (sent, logged, disabled or failed) when it was emailed. `minutes` is how long the link works
+   * (staff invites last longer than a password reset).
+   */
+  async createResetLink(user: UserDocument, send: boolean, minutes = RESET_TOKEN_MINUTES): Promise<{ link: string; emailStatus?: string }> {
     const token = randomToken();
-    user.set({ passwordResetTokenHash: sha256(token), passwordResetExpires: new Date(Date.now() + RESET_TOKEN_MINUTES * 60_000) });
+    user.set({ passwordResetTokenHash: sha256(token), passwordResetExpires: new Date(Date.now() + minutes * 60_000) });
     await user.save();
     const link = siteUrl(`/reset-password?token=${token}`);
-    if (send) await this.email.send({ to: user.email, template: 'password_reset', vars: { name: user.name.split(' ')[0], link } });
-    return link;
+    if (!send) return { link };
+    const { status } = await this.email.send({ to: user.email, template: 'password_reset', vars: { name: user.name.split(' ')[0], link } });
+    return { link, emailStatus: status };
   }
 
   async resetPassword(token: string, password: string, meta: RequestMeta = {}) {

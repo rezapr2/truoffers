@@ -356,6 +356,11 @@ export class AdminTeamController {
     return this.service.removeStaff(id, user);
   }
 
+  @Post(':id/invite')
+  resendInvite(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.resendStaffInvite(id, user);
+  }
+
   @Post(':id/reset-2fa')
   resetTwoFactor(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.service.resetTwoFactor(id, user);
