@@ -5,14 +5,15 @@ import type { Offer } from '@/lib/types';
 import { track } from '@/lib/analytics';
 import { offerHref } from '@/lib/offer-url';
 import { ReportOfferDialog } from './ReportOffer';
-import { FlagIcon, MoreIcon, ShareIcon } from './icons';
+import { useSaveOffer } from './SaveOfferButton';
+import { FlagIcon, HeartIcon, MoreIcon, ShareIcon } from './icons';
 
 const MENU_WIDTH = 288;
 const GAP = 6;
 const EDGE = 8;
 
 /**
- * The ⋯ button in the corner of an offer card: report a problem and share, kept out of the card itself.
+ * The ⋯ button in the corner of an offer card: save, report a problem and share, kept out of the card itself.
  *
  * The menu is a native popover, so it sits in the browser's top layer: the card's clipped tile, the 3D flip and
  * the cards after it can't cover it, and Esc or a tap outside closes it. Clicks are stopped at the root so the
@@ -35,6 +36,7 @@ export default function OfferMenu({
   const [open, setOpen] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const save = useSaveOffer(offer._id, offer.title);
 
   // Place the menu under the button, right edges aligned, flipping above when there's no room below
   useEffect(() => {
@@ -73,6 +75,11 @@ export default function OfferMenu({
       window.removeEventListener('resize', close);
     };
   }, []);
+
+  function toggleSave() {
+    menuRef.current?.hidePopover();
+    void save.toggle();
+  }
 
   function report() {
     menuRef.current?.hidePopover();
@@ -127,6 +134,10 @@ export default function OfferMenu({
         style={{ width: MENU_WIDTH }}
         className="fixed inset-auto m-0 p-1.5 bg-card text-ink border border-line rounded-2xl shadow-lg"
       >
+        <button type="button" role="menuitem" onClick={toggleSave} className={item}>
+          <HeartIcon className={`w-4 h-4 flex-none ${save.saved ? 'text-tomato fill-current' : 'text-muted'}`} />
+          {save.saved ? 'Remove from saved' : 'Save offer'}
+        </button>
         <button type="button" role="menuitem" onClick={report} className={item}>
           <FlagIcon className="w-4 h-4 flex-none text-muted" />
           Report a problem with this offer
@@ -137,6 +148,7 @@ export default function OfferMenu({
         </button>
       </div>
       <ReportOfferDialog offerId={offer._id} offerTitle={offer.title} open={reporting} onClose={() => setReporting(false)} />
+      {save.signIn}
     </span>
   );
 }

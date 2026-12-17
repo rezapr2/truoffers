@@ -352,7 +352,24 @@ function useEscape(onClose: () => void, open: boolean) {
   }, [onClose, open]);
 }
 
-export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  wide,
+  actions,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+  /** Buttons shown beside the close button, such as save. */
+  actions?: ReactNode;
+}) {
   useEscape(onClose, open);
   if (!open) return null;
   return (
@@ -361,9 +378,12 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
       <div className={`relative bg-card w-full ${wide ? 'sm:max-w-3xl' : 'sm:max-w-lg'} max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-lg`}>
         <div className="flex items-start gap-4 px-6 pt-6 pb-3">
           <h2 className="flex-1 font-display text-xl font-extrabold leading-snug">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-xl bg-surface flex items-center justify-center cursor-pointer flex-none">
-            <CloseIcon className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 flex-none">
+            {actions}
+            <button onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-xl bg-surface flex items-center justify-center cursor-pointer flex-none">
+              <CloseIcon className="w-4 h-4" />
+            </button>
+          </div>
         </div>
         <div className="px-6 pb-6 overflow-y-auto">{children}</div>
         {footer && <div className="px-6 py-4 border-t border-line flex gap-3 justify-end flex-wrap">{footer}</div>}

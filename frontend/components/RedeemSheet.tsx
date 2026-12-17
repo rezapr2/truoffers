@@ -11,6 +11,7 @@ import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Offer } from '@/lib/types';
 import BusinessLogo from './BusinessLogo';
 import FollowButton from './FollowButton';
+import { SaveOfferHeart } from './SaveOfferButton';
 import VerifiedBadge from './VerifiedBadge';
 import { Modal } from './ui';
 import { CheckIcon, CopyIcon, PhoneIcon } from './icons';
@@ -58,6 +59,7 @@ export default function RedeemSheet({ offer, open, onClose }: { offer: Offer; op
       <Modal
         open
         onClose={onClose}
+        actions={<SaveOfferHeart offerId={offer._id} offerTitle={offer.title} className="w-9 h-9 rounded-xl bg-surface" />}
         title={
           <>
             <span className="block text-[26px] leading-tight text-brand-deep">{offer.displayLabel}</span>
