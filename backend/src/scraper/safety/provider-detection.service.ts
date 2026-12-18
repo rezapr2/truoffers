@@ -130,9 +130,10 @@ export class ProviderDetectionService {
     // A platform the robot knows, with no policy recorded yet: held until an admin decides (spec §2.3).
     for (const platform of KNOWN_ORDERING_PLATFORMS) {
       const host = assetHosts.find((h) => platform.assetHosts.some((known) => hostMatchesDomain(h, known)));
-      if (!host) continue;
+      const footer = platform.footerPatterns?.find((pattern) => footerLower.includes(pattern.toLowerCase()));
+      if (!host && !footer) continue;
       const policy = await this.recordKnownPlatform(platform);
-      return this.match(policy, [`assets from ${host}`]);
+      return this.match(policy, [...(footer ? [`footer "${footer}"`] : []), ...(host ? [`assets from ${host}`] : [])]);
     }
 
     const name = this.orderingAttribution(footerText);

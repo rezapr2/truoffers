@@ -1,0 +1,1 @@
+# Mealzo sites' robots.txt holds only comments about content signals: nothing is disallowed.

@@ -92,6 +92,115 @@ export function jsonObjectsStartingWith(text: string, firstKey: string): Record<
   return objects;
 }
 
+const ROUTER_DATA = /\$_TSR\.router\s*=\s*\(\s*\$R\s*=>\s*(?=\$R\[)/;
+
+/**
+ * TanStack Start: the page's data, left for the site's own JavaScript in a script that starts
+ * `$_TSR.router=($R=>$R[0]={...`. Undefined when the page has none.
+ */
+export function tanstackRouterData($: CheerioAPI): unknown {
+  for (const el of $('script:not([src])').toArray()) {
+    const source = $(el).html() ?? '';
+    if (source.length > MAX_EMBEDDED_CHARS) continue;
+    const start = ROUTER_DATA.exec(source);
+    if (start) return javascriptLiteralAt(source, start.index + start[0].length);
+  }
+  return undefined;
+}
+
+const MAX_LITERAL_DEPTH = 200;
+
+class NotPlainData extends Error {}
+
+/**
+ * A value written as a JavaScript literal, read as data and never run. A value used more than once is numbered where
+ * it first appears (`$R[30]={...}`) and is that number alone from then on (`$R[30]`). Reading stops at the first thing
+ * that isn't plain data, such as a function, and keeps what came before it.
+ */
+export function javascriptLiteralAt(text: string, start = 0): unknown {
+  const numbered = new Map<string, unknown>();
+  let at = start;
+  const token = (pattern: RegExp): RegExpExecArray | null => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(text);
+    if (match) at += match[0].length;
+    return match;
+  };
+  const expect = (char: string) => {
+    if (text[at] !== char) throw new NotPlainData();
+    at++;
+  };
+  const string = (): string | undefined => {
+    const raw = token(/"[^"\\]*(?:\\[\s\S][^"\\]*)*"/y)?.[0];
+    if (raw === undefined) return undefined;
+    try {
+      // JSON's string syntax, plus the \x3C that keeps "</script>" out of a script.
+      return JSON.parse(raw.replace(/\\(?:x([0-9a-f]{2})|[\s\S])/gi, (escape: string, hex?: string) => (hex ? `\\u00${hex}` : escape))) as string;
+    } catch {
+      throw new NotPlainData();
+    }
+  };
+  const primitive = (): unknown => {
+    const text = string();
+    if (text !== undefined) return text;
+    const constant = token(/!0|!1|null|void 0/y)?.[0];
+    if (constant) return constant === '!0' ? true : constant === '!1' ? false : constant === 'null' ? null : undefined;
+    const number = token(/-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?/iy)?.[0];
+    if (number) return Number(number);
+    const date = token(/new Date\("([^"\\]*)"\)/y);
+    if (date) return date[1];
+    throw new NotPlainData();
+  };
+  // Each object and list is stored before it is filled, so that what was read survives a stop part-way through it.
+  const read = (store: (value: unknown) => void, depth: number): void => {
+    if (depth > MAX_LITERAL_DEPTH) throw new NotPlainData();
+    const number = token(/\$R\[(\d+)\]/y)?.[1];
+    if (number !== undefined) {
+      if (text[at] !== '=') return store(numbered.get(number));
+      at++;
+      return read((value) => {
+        numbered.set(number, value);
+        store(value);
+      }, depth + 1);
+    }
+    if (text[at] === '{') {
+      at++;
+      const object: Record<string, unknown> = {};
+      store(object);
+      while (text[at] !== '}') {
+        const key = token(/[a-z_$][\w$]*|\d+/iy)?.[0] ?? string();
+        if (key === undefined) throw new NotPlainData();
+        expect(':');
+        read((value) => {
+          if (key !== '__proto__') object[key] = value;
+        }, depth + 1);
+        if (text[at] !== '}') expect(',');
+      }
+      return expect('}');
+    }
+    if (text[at] === '[') {
+      at++;
+      const list: unknown[] = [];
+      store(list);
+      while (text[at] !== ']') {
+        const index = list.length;
+        read((value) => (list[index] = value), depth + 1);
+        if (text[at] !== ']') expect(',');
+      }
+      return expect(']');
+    }
+    return store(primitive());
+  };
+
+  let result: unknown;
+  try {
+    read((value) => (result = value), 0);
+  } catch (error) {
+    if (!(error instanceof NotPlainData)) throw error;
+  }
+  return result;
+}
+
 // Short, verbatim JSON for evidence: only the named keys of an embedded record.
 export function jsonSnippet(record: Record<string, unknown>, keys: string[]): string {
   return JSON.stringify(Object.fromEntries(keys.filter((k) => record[k] !== undefined && record[k] !== null).map((k) => [k, record[k]])));
@@ -102,8 +211,9 @@ const S3_PATH_STYLE_HOST = /^s3(?:[.-][a-z0-9-]+)*\.amazonaws\.com$/;
 const DOMAIN_LIKE_BUCKET = /^\/((?:[a-z0-9-]+\.)+[a-z]{2,})\//;
 
 /**
- * Every host a page references: asset tags, and absolute URLs inside structured data and inline scripts. A bucket
- * named after a domain and read path-style counts as that domain, since platforms serve their assets that way too.
+ * Every host a page references: asset tags, images in inline styles, and absolute URLs inside structured data and
+ * inline scripts. A bucket named after a domain and read path-style counts as that domain, since platforms serve
+ * their assets that way too.
  */
 export function referencedHosts($: CheerioAPI, limit = 500): string[] {
   const hosts = new Set<string>();
@@ -120,6 +230,9 @@ export function referencedHosts($: CheerioAPI, limit = 500): string[] {
     }
   };
   $('script[src], link[href], img[src], source[src]').each((_, el) => add($(el).attr('src') ?? $(el).attr('href')));
+  $('[style*="url("]').each((_, el) => {
+    for (const match of ($(el).attr('style') ?? '').matchAll(/url\(\s*["']?([^"')\s]+)/gi)) add(match[1]);
+  });
   $('script:not([src])').each((_, el) => {
     const source = ($(el).html() ?? '').slice(0, MAX_EMBEDDED_CHARS);
     for (const match of source.matchAll(/https?:(?:\\?\/){2}([a-z0-9.-]+\.[a-z]{2,})/gi)) {

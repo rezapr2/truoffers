@@ -96,11 +96,42 @@ export interface MergedExtraction extends OfferExtraction {
   conflicts: string[];
 }
 
+// A badge or banner that names a discount without its conditions ("10% off online orders"), flagged by the adapter.
+const isBanner = (e: OfferExtraction) => e.flags.includes('conditions_unconfirmed');
+
+// Whether an extraction gives the same store-wide discount as a banner. One on named products is a different offer.
+function statesDiscountOf(banner: OfferExtraction, other: OfferExtraction): boolean {
+  const { discountPercentage, discountAmount } = banner.offer;
+  return (
+    (discountPercentage !== undefined || discountAmount !== undefined) &&
+    other.offer.discountPercentage === discountPercentage &&
+    other.offer.discountAmount === discountAmount &&
+    !other.offer.applicableProducts?.length &&
+    other.branchPath === banner.branchPath
+  );
+}
+
+/**
+ * Drops the banners that only repeat a discount the run found stated in full, and all but the first of several
+ * banners for one discount: a takeaway announces the same "10% off" on its homepage, its menu and its deals page.
+ */
+function withoutRepeatedBanners(extractions: OfferExtraction[]): OfferExtraction[] {
+  const kept: OfferExtraction[] = extractions.filter((e) => !isBanner(e));
+  const repeated = new Set<OfferExtraction>();
+  for (const banner of extractions.filter(isBanner)) {
+    // The same wording on another page is the same offer, folded below with both pages as its sources.
+    if (kept.some((k) => k.offer.contentFingerprint !== banner.offer.contentFingerprint && statesDiscountOf(banner, k))) repeated.add(banner);
+    else kept.push(banner);
+  }
+  return extractions.filter((e) => !repeated.has(e));
+}
+
 /**
  * Folds a run's extractions: the same offer found on several pages becomes one (consistency across
  * pages), and offers that look the same but disagree on key values are flagged as conflicts.
  */
-export function mergeRunExtractions(extractions: OfferExtraction[]): MergedExtraction[] {
+export function mergeRunExtractions(found: OfferExtraction[]): MergedExtraction[] {
+  const extractions = withoutRepeatedBanners(found);
   const byFingerprint = new Map<string, MergedExtraction>();
   for (const extraction of extractions) {
     const key = extraction.offer.contentFingerprint;

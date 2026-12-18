@@ -67,7 +67,7 @@ async function main() {
       maintenanceMessage: 'TruOffers is down for maintenance. We will be back shortly.',
       reports: { autoHideThreshold: 3, windowDays: 7, strikeThreshold: 3, strikeWindowDays: 90 },
       moderation: { bannedWords: ['guaranteed', 'free money'], maxDiscountPercent: 70, checkLinkDomain: true },
-      knownOrderingDomains: ['foodbell.co.uk', 'foodhub.co.uk', 'foodhub.com', 'grub24.co.uk', 'just-eat.co.uk', 'deliveroo.co.uk', 'ubereats.com'],
+      knownOrderingDomains: ['foodbell.co.uk', 'foodhub.co.uk', 'foodhub.com', 'grub24.co.uk', 'mealzo.co.uk', 'just-eat.co.uk', 'deliveroo.co.uk', 'ubereats.com'],
       emailFrom: 'TruOffers <hello@truoffers.co.uk>',
       secrets: {},
     }),

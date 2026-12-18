@@ -11,7 +11,9 @@ import { JsonLdAdapter } from './adapters/jsonld.adapter';
 import { FeedMeAdapter } from './adapters/feedme.adapter';
 import { FoodhubAdapter } from './adapters/foodhub.adapter';
 import { Grub24Adapter } from './adapters/grub24.adapter';
+import { MealzoAdapter } from './adapters/mealzo.adapter';
 import { OrderNestAdapter } from './adapters/ordernest.adapter';
+import { OrderYoyoAdapter } from './adapters/orderyoyo.adapter';
 import { SelectorAdapter } from './adapters/selector-adapter';
 import { parseSelectorConfig } from './selector-config';
 
@@ -36,6 +38,8 @@ const CODE_ADAPTER_TYPES: Record<string, { type: ScraperAdapterType; provider?: 
   'provider-foodhub': { type: ScraperAdapterType.PROVIDER, provider: 'Foodhub' },
   'provider-grub24': { type: ScraperAdapterType.PROVIDER, provider: 'Grub24' },
   'provider-feedme': { type: ScraperAdapterType.PROVIDER, provider: 'FeedMeOnline' },
+  'provider-mealzo': { type: ScraperAdapterType.PROVIDER, provider: 'Mealzo' },
+  'provider-orderyoyo': { type: ScraperAdapterType.PROVIDER, provider: 'OrderYoyo' },
   'generic-jsonld': { type: ScraperAdapterType.BUILTIN_JSONLD },
   'generic-html': { type: ScraperAdapterType.BUILTIN_HTML },
 };
@@ -55,6 +59,8 @@ export class AdapterRegistry implements OnModuleInit {
     new FoodhubAdapter(),
     new Grub24Adapter(),
     new FeedMeAdapter(),
+    new MealzoAdapter(),
+    new OrderYoyoAdapter(),
     new JsonLdAdapter(),
     new GenericHtmlAdapter(),
   ];

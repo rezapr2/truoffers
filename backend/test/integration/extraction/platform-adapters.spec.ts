@@ -7,7 +7,10 @@ import { FeedMeAdapter } from '../../../src/scraper/extraction/adapters/feedme.a
 import { FoodhubAdapter } from '../../../src/scraper/extraction/adapters/foodhub.adapter';
 import { Grub24Adapter } from '../../../src/scraper/extraction/adapters/grub24.adapter';
 import { JsonLdAdapter } from '../../../src/scraper/extraction/adapters/jsonld.adapter';
+import { MealzoAdapter } from '../../../src/scraper/extraction/adapters/mealzo.adapter';
+import { mergeBusinesses } from '../../../src/scraper/extraction/adapters/builtin-adapter';
 import { OrderNestAdapter } from '../../../src/scraper/extraction/adapters/ordernest.adapter';
+import { OrderYoyoAdapter } from '../../../src/scraper/extraction/adapters/orderyoyo.adapter';
 import { validateExtractedOffer } from '../../../src/scraper/extraction/validate-offer';
 import { category, FOODHUB_DISCOUNT, foodhubMenuResponse, foodhubStoreResponse, item } from '../../helpers/foodhub-app';
 
@@ -434,6 +437,231 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
       expect(adapter.acceptsSitemapPage(new URL('https://fm-bayleaf.test/pages/special-offers'))).toBe(true);
       // Other adapters take every page a sitemap lists.
       expect(new Grub24Adapter().acceptsSitemapPage(new URL('https://g24-caspian.test/takeaways/x'))).toBe(true);
+    });
+  });
+
+  describe('Mealzo', () => {
+    const home = pageOf('mz-saltoven.test');
+    const deals = pageOf('mz-saltoven.test', '/Deals');
+    const menu = pageOf('mz-saltoven.test', '/Menu');
+    const contact = pageOf('mz-saltoven.test', '/ContactUs');
+    const adapter = new MealzoAdapter();
+
+    it('recognises a Mealzo site by the platform’s signature and its own markup together', async () => {
+      expect((await adapter.canHandle(contextFor(home))).canHandle).toBe(true);
+      expect(adapter.priority).toBe(new OrderNestAdapter().priority);
+      expect(MealzoAdapter.recognises(home)).toEqual(['footer "Powered by Mealzo"', 'assets from images.mealzo.co.uk', 'Mealzo page markup']);
+      for (const host of ['fh-sultan.test', 'g24-caspian.test', 'fm-bayleaf.test', 'pizza-palace.test']) {
+        expect((await adapter.canHandle(contextFor(pageOf(host)))).canHandle).toBe(false);
+      }
+      // An independent takeaway that links to its page on Mealzo's marketplace is not a Mealzo site.
+      const linksOnly = pageFrom('<html><body><img src="/SiteContent/front.jpg"><a href="https://mealzo.co.uk/x/menu">Order on Mealzo</a><footer>© X</footer></body></html>');
+      expect(MealzoAdapter.recognises(linksOnly)).toEqual([]);
+      expect(MealzoAdapter.recognises(pageFrom('<html><body><footer>© X 2026 Powered by Mealzo</footer></body></html>'))).toEqual([]);
+    });
+
+    it('reads the menu once, however the homepage links to it', async () => {
+      const { pages, offsite } = await adapter.discover(contextFor(home));
+      expect(pages.map((p) => new URL(p.url).pathname)).toEqual(['/', '/Deals', '/Menu', '/ContactUs']);
+      expect(offsite.map((u) => u.hostname)).toContain('mealzo.co.uk');
+    });
+
+    it('reads a card for each deal on the Deals page, with the conditions the takeaway wrote', () => {
+      const { offers } = adapter.extractFromPage(deals, ['offers'], { checkedAt });
+      // A heading with no "View Deal" button is not a deal.
+      expect(offers.map((o) => o.offer.title)).toEqual(['10% Discount On Online Orders', 'Weekend Special: Get £5 off collection orders over £30']);
+      const [discount, weekend] = offers;
+      expect(discount.offer).toMatchObject({ offerType: 'percentage_discount', discountPercentage: 10, terms: 'T&Cs Apply', adapterId: 'provider-mealzo' });
+      expect(discount.flags).toEqual([]);
+      expect(discount.offer.evidence.discountPercentage).toMatchObject({
+        method: 'provider:provider-mealzo@1.0.0:discountPercentage',
+        text: '10% Discount · On Online Orders · T&Cs Apply.',
+      });
+      expect(weekend.offer).toMatchObject({
+        offerType: 'collection_discount',
+        discountAmount: 5,
+        minimumOrder: 30,
+        eligibleWeekdays: ['sat', 'sun'],
+        collectionEligible: true,
+        deliveryEligible: false,
+      });
+      for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
+    });
+
+    it('flags the discounts banners announce without conditions, and reads no offer from the other banners', () => {
+      const { offers } = adapter.extractFromPage(home, ['home'], { checkedAt });
+      expect(offers.map((o) => [o.offer.title, o.flags])).toEqual([['10% OFF ONLINE ORDERS', ['conditions_unconfirmed']]]);
+    });
+
+    it('reads the deals in the menu’s offer categories and the notice above it, not reviews, popular items or ordinary dishes', () => {
+      const { offers } = adapter.extractFromPage(menu, ['menu'], { checkedAt });
+      const byTitle = Object.fromEntries(offers.map((o) => [o.offer.title, o.offer]));
+      // A dish in several sizes has no one price to state, and "Family Feast Pizza" is an ordinary pizza.
+      expect(Object.keys(byTitle)).toEqual([
+        'Exclusive 10% Discount on All Online Orders!',
+        '9" Pizza Meal: Any Classic 9" Pizza With Fries & Drink',
+        'Any 2 Special Pizzas',
+        'Buy 1 Get 1 Free: On any 12" pizza',
+      ]);
+      expect(byTitle['9" Pizza Meal: Any Classic 9" Pizza With Fries & Drink']).toMatchObject({ offerType: 'meal_deal', promotionalPrice: 8.99 });
+      expect(byTitle['Any 2 Special Pizzas']).toMatchObject({ offerType: 'multi_buy', promotionalPrice: 31.99 });
+      // The category's own description carries its conditions.
+      expect(byTitle['Buy 1 Get 1 Free: On any 12" pizza']).toMatchObject({
+        offerType: 'buy_one_get_one_free',
+        eligibleWeekdays: ['mon', 'tue', 'wed', 'thu'],
+        collectionEligible: true,
+        deliveryEligible: false,
+      });
+      for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
+    });
+
+    it('reads the takeaway’s name from the footer and its address and phone from the Contact page', () => {
+      const businesses = mergeBusinesses([home, contact].flatMap((page) => adapter.extractFromPage(page, ['business'], { checkedAt }).businesses));
+      expect(businesses).toHaveLength(1);
+      // Not the search-engine title, the manager's mobile, or the payment company's phone.
+      expect(businesses[0]).toMatchObject({
+        name: 'Salt Oven Pizza Sparkhill',
+        address: '14 Fixture Road, Birmingham',
+        postcode: 'B11 9ZZ',
+        town: 'Birmingham',
+        telephone: '+441214960345',
+        openingHours: { monday: '13:00–01:00', sunday: '13:00–01:00' },
+      });
+      expect(businesses[0].evidence.telephone.method).toBe('provider:provider-mealzo@1.0.0:telephone');
+    });
+
+    it('never gives the payment company’s phone when the takeaway lists none', () => {
+      const html = contact.html.replace('0121 496 0345', '');
+      const [business] = adapter.extractFromPage(pageFrom(html, 'https://mz-saltoven.test/ContactUs'), ['business'], { checkedAt }).businesses;
+      expect(business.postcode).toBe('B11 9ZZ');
+      expect(business.telephone).toBeUndefined();
+    });
+  });
+
+  describe('OrderYoyo', () => {
+    const home = pageOf('oy-ember.test');
+    const menu = pageOf('oy-ember.test', '/ember-grill');
+    const adapter = new OrderYoyoAdapter();
+    const menuWith = (from: string | RegExp, to: string) => {
+      const html = menu.html.replace(from, to);
+      expect(html).not.toBe(menu.html);
+      return pageFrom(html, menu.url);
+    };
+
+    it('recognises an OrderYoyo site by the platform’s signature and its own page data together', async () => {
+      expect((await adapter.canHandle(contextFor(home))).canHandle).toBe(true);
+      expect(adapter.priority).toBe(new OrderNestAdapter().priority);
+      expect(OrderYoyoAdapter.recognises(menu)).toEqual(['footer "OrderYOYO ©"', 'assets from oyyservices.com', 'OrderYoyo page data']);
+      for (const host of ['fh-sultan.test', 'g24-caspian.test', 'fm-bayleaf.test', 'mz-saltoven.test', 'pizza-palace.test']) {
+        expect((await adapter.canHandle(contextFor(pageOf(host)))).canHandle).toBe(false);
+      }
+      // Wording or a link alone, on an independent takeaway's website, is not an OrderYoyo site.
+      const linksOnly = pageFrom('<html><body><a href="https://oy-ember.test/ember-grill">Order on OrderYOYO</a><footer>OrderYOYO © 2026</footer></body></html>');
+      expect(OrderYoyoAdapter.recognises(linksOnly)).toEqual([]);
+    });
+
+    it('reads the menu page when the homepage has no menu, and only the homepage when it has', async () => {
+      const paths = async (page: LoadedPage) => (await adapter.discover(contextFor(page))).pages.map((p) => [new URL(p.url).pathname, p.roles]);
+      expect(await paths(home)).toEqual([['/', ['home']], ['/ember-grill', ['menu']]]);
+      expect(await paths(menu)).toEqual([['/ember-grill', ['home']]]);
+      expect(await paths({ ...home, nofollow: true })).toEqual([['/', ['home']]]);
+    });
+
+    it('reads every kind of offer the page data holds, with the data as evidence', () => {
+      const { offers } = adapter.extractFromPage(menu, ['menu'], { checkedAt });
+      const byTitle = Object.fromEntries(offers.map((o) => [o.offer.title, o.offer]));
+      // Not "Download our app", an item priced by size only, an ordinary "Family Feast Pizza", or the free sides at £0.
+      expect(Object.keys(byTitle)).toEqual([
+        '10% off your first order',
+        'Collection orders get a free dip',
+        'Free delivery on orders over £20',
+        'Free product on orders over £30',
+        '20% off Pizzas, Burgers',
+        'Ember Feast One: 1 Large pizza, 1 regular fries, 1.5ltr drink',
+        'Ember Feast Two: Any 2 large pizzas & free bottle of drink',
+        'Buy 1 Get 1 Free: On any 12" pizza',
+        'Wrap Meal: Any wrap with fries and a drink',
+      ]);
+      expect(byTitle['Free delivery on orders over £20']).toMatchObject({ offerType: 'free_delivery', minimumOrder: 20, collectionEligible: false, deliveryEligible: true });
+      expect(byTitle['Free product on orders over £30']).toMatchObject({
+        offerType: 'free_item',
+        minimumOrder: 30,
+        shortDescription: 'Choose from: Garlic Bread, Onion Rings.',
+      });
+      expect(byTitle['20% off Pizzas, Burgers']).toMatchObject({
+        discountPercentage: 20,
+        applicableProducts: ['Pizzas', 'Burgers'],
+        collectionEligible: true,
+        deliveryEligible: false,
+      });
+      expect(byTitle['20% off Pizzas, Burgers'].evidence.discountPercentage).toMatchObject({
+        method: 'provider:provider-orderyoyo@1.0.0:discountPercentage',
+        text: '{"title":"Pizzas","takeawayDiscount":20} · {"title":"Burgers","takeawayDiscount":20}',
+      });
+      // A deal at a price, though its wording says "free"; and one whose wording is the offer, at no stated price.
+      expect(byTitle['Ember Feast Two: Any 2 large pizzas & free bottle of drink']).toMatchObject({ offerType: 'meal_deal', promotionalPrice: 21.5 });
+      expect(byTitle['Buy 1 Get 1 Free: On any 12" pizza'].offerType).toBe('buy_one_get_one_free');
+      expect(byTitle['Buy 1 Get 1 Free: On any 12" pizza'].promotionalPrice).toBeUndefined();
+      expect(byTitle['Wrap Meal: Any wrap with fries and a drink']).toMatchObject({
+        promotionalPrice: 6.99,
+        eligibleWeekdays: ['mon', 'tue', 'wed', 'thu', 'fri'],
+        dailyStartTime: '12:00',
+        dailyEndTime: '15:00',
+      });
+      for (const { offer } of offers) expect(validateExtractedOffer(offer, checkedAt).valid).toBe(true);
+    });
+
+    it('flags a message above the menu only when it states no minimum spend or order type', () => {
+      const flags = (page: LoadedPage) => adapter.extractFromPage(page, ['menu'], { checkedAt }).offers.slice(0, 2).map((o) => [o.offer.title, o.flags]);
+      expect(flags(menu)).toEqual([['10% off your first order', ['conditions_unconfirmed']], ['Collection orders get a free dip', []]]);
+      expect(flags(menuWith(/10% off your first order(?= \S+")/u, 'Get 15% off when you spend £25'))[0]).toEqual(['Get 15% off when you spend £25', []]);
+    });
+
+    it('reads the takeaway’s details, and never the owner’s name the page data also holds', () => {
+      const extraction = adapter.extractFromPage(menu, ['menu'], { checkedAt });
+      expect(extraction.businesses).toHaveLength(1);
+      expect(extraction.businesses[0]).toMatchObject({
+        branchPath: '/',
+        name: 'Ember Grill',
+        address: '27 Fixture Lane, Birmingham, England',
+        postcode: 'B21 9ZZ',
+        town: 'Birmingham',
+        telephone: '+441214960271',
+        openingHours: { monday: '13:00–22:30', saturday: '12:30–23:00' },
+      });
+      expect(menu.html).toContain('Sam Fixture');
+      expect(JSON.stringify(extraction)).not.toContain('Sam Fixture');
+    });
+
+    it('keeps the offers of a business with several takeaways to the one whose page they are on', async () => {
+      const other = '{id:90211,name:"Ember Grill Walsall",address:"3 Fixture Street, Walsall, WS1 9ZZ",phone:"1922960271",slug:"ember-grill-walsall"}';
+      const listed = (page: LoadedPage, list: string) => pageFrom(page.html.replace(list, `${list.slice(0, -1)},${other}]`), page.url);
+      const branch = listed(menu, 'restaurants:$R[16]=[$R[18]]');
+      const { offers, businesses } = adapter.extractFromPage(branch, ['menu', 'branch'], { checkedAt });
+      expect(businesses.map((b) => [b.branchPath, b.name])).toEqual([['/ember-grill', 'Ember Grill']]);
+      expect(new Set(offers.map((o) => o.branchPath))).toEqual(new Set(['/ember-grill']));
+
+      const frontHtml = home.html.replace('familyId:4501}]', `familyId:4501},${other}]`);
+      const front = pageFrom(frontHtml, home.url);
+      expect((await adapter.discover(contextFor(front))).pages.map((p) => [new URL(p.url).pathname, p.roles])).toEqual([
+        ['/', ['home']],
+        ['/ember-grill', ['menu', 'branch']],
+        ['/ember-grill-walsall', ['menu', 'branch']],
+      ]);
+      const onFront = adapter.extractFromPage(front, ['home'], { checkedAt });
+      expect(onFront.offers).toEqual([]);
+      expect(onFront.businesses.map((b) => [b.branchPath, b.town, b.postcode])).toEqual([
+        ['/ember-grill', 'Birmingham', 'B21 9ZZ'],
+        ['/ember-grill-walsall', 'Walsall', 'WS1 9ZZ'],
+      ]);
+    });
+
+    it('still reads the page like any other website when its data can’t be read', () => {
+      const page = menuWith('$_TSR.router=', '$_TSR.changed=');
+      expect(OrderYoyoAdapter.recognises(page)).toEqual(['footer "OrderYOYO ©"', 'assets from oyyservices.com', 'OrderYoyo menu markup']);
+      const { offers, businesses } = adapter.extractFromPage(page, ['menu'], { checkedAt });
+      expect(offers.some((o) => o.offer.discountPercentage === 10)).toBe(true);
+      expect(businesses[0]).toMatchObject({ postcode: 'B21 9ZZ', telephone: '+441214960271' });
     });
   });
 

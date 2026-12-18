@@ -7,6 +7,7 @@ import { FETCH_LIMITS_OVERRIDE, HOST_RESOLVER, NETWORK_POLICY } from '../scraper
 import { FetchAbortedError, FetchDeniedError, FetchFailedError } from './errors';
 import { neverCrawlReason } from './never-crawl';
 import { HostResolver, pinnedLookup, resolveAndValidate, ResolvedHost } from './pinned-lookup';
+import { RedirectCookies } from './redirect-cookies';
 import type { NetworkPolicy } from './ssrf-policy';
 import { parseCrawlUrl, UrlRejectedError } from './url';
 
@@ -91,8 +92,9 @@ function looksLikeHtml(contentType: string | undefined, body: Buffer): boolean {
 
 /**
  * The only way the crawler reaches the network. Resolves and validates every host, pins the
- * connection to the validated addresses, follows redirects manually (re-validating each hop),
- * and enforces time, size and decompression-ratio limits while the body streams.
+ * connection to the validated addresses, follows redirects manually (re-validating each hop, and
+ * returning the cookies the site set on the way, for that one fetch only), and enforces time, size
+ * and decompression-ratio limits while the body streams.
  */
 @Injectable()
 export class SafeFetchService {
@@ -114,6 +116,7 @@ export class SafeFetchService {
       throw new FetchDeniedError('invalid_url', (err as UrlRejectedError).message);
     }
     const redirects: string[] = [];
+    const cookies = new RedirectCookies();
 
     for (let hop = 0; ; hop++) {
       this.throwIfAborted(options.signal);
@@ -126,7 +129,7 @@ export class SafeFetchService {
       if (options.beforeRequest) await options.beforeRequest(url, hop);
 
       const resolved = await resolveAndValidate(url.hostname, this.policy, this.resolver);
-      const outcome = await this.request(url, resolved, options);
+      const outcome = await this.request(url, resolved, options, cookies);
 
       if (outcome.redirectTo) {
         if (redirects.length >= this.limits.maxRedirects) {
@@ -152,10 +155,12 @@ export class SafeFetchService {
     url: URL,
     resolved: ResolvedHost,
     options: SafeFetchOptions,
+    cookies: RedirectCookies,
   ): Promise<{ redirectTo?: string; result?: Omit<SafeFetchResult, 'requestedUrl' | 'redirects'> }> {
     const timeout = new AbortController();
     const signal = options.signal ? AbortSignal.any([options.signal, timeout.signal]) : timeout.signal;
     const client = url.protocol === 'https:' ? https : http;
+    const cookie = cookies.headerFor(url);
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -204,12 +209,14 @@ export class SafeFetchService {
             Accept: ACCEPT[options.purpose],
             'Accept-Encoding': 'gzip, deflate, br',
             'Accept-Language': 'en-GB,en;q=0.8',
+            ...(cookie ? { Cookie: cookie } : {}),
           },
         },
         (res) => {
           const status = res.statusCode ?? 0;
           if (REDIRECT_STATUSES.has(status) && res.headers.location) {
             res.resume();
+            cookies.store(url, res.headers['set-cookie']);
             return succeed({ redirectTo: res.headers.location });
           }
           const contentType = res.headers['content-type'];

@@ -304,8 +304,8 @@ CSS selectors and named parsers only (text, money, percent, date, promo code, ph
 there's no way to enter a regular expression. When several adapters could handle a page, the order
 is provider adapter, selector adapter, JSON-LD, then generic HTML.
 
-**Ordering platforms (Foodhub, Grub24, FeedMeOnline).** Many takeaway websites are hosted by ordering
-platforms, and the robot recognises these three from the assets their pages use. It reads the offers
+**Ordering platforms (Foodhub, Grub24, FeedMeOnline, Mealzo, OrderYoyo).** Many takeaway websites are hosted by ordering
+platforms, and the robot recognises these five from the assets their pages use or the footer they sign. It reads the offers
 from what the page already shows or carries for its own JavaScript, and never calls the platform's API.
 
 - **Foodhub:** the store's discounts as the website's *All offers* list shows them (percentage, £ off
@@ -327,6 +327,15 @@ from what the page already shows or carries for its own JavaScript, and never ca
   tags the menu shows. Also the takeaway's name, address, phone and opening hours. No rendering needed.
   Every FeedMeOnline site also serves the platform's whole directory (`/takeaways/…`, `/search/…`), and
   its sitemap lists it; the robot reads only the menu page the takeaway's own homepage links to.
+- **Mealzo** (its sites say "Powered by Mealzo" in the footer): the cards on the Deals page with the conditions the
+  takeaway wrote, plus the deals in the menu's offer categories. Also the takeaway's name, address, phone and opening
+  hours. No rendering needed. Takeaways also announce a discount in banners on the homepage and above the menu: when
+  the Deals page has the same discount, the banners are left out; otherwise the banner is read as an offer, flagged
+  *conditions unconfirmed*. Mealzo's own marketplace (mealzo.co.uk) is a different website and isn't read.
+- **OrderYoyo** (its sites say "OrderYOYO ©" in the footer): the takeaway's message above the menu, flagged *conditions
+  unconfirmed* when it states no minimum spend or order type; free delivery and free products over a minimum spend;
+  categories on a percentage off; and the deals in the menu's offer categories, with the days and hours the menu
+  allows. Also the takeaway's name, address, phone and opening hours. No rendering needed.
 - **A Foodhub discount on some days only** is flagged for you to set the days: Foodhub's data lists
   them as numbers, and its own code counts them two different ways.
 - **A FeedMeOnline "Save 20%" badge with no offers ribbon** is read as an offer, flagged *conditions
@@ -422,6 +431,8 @@ using the approved wording.
   - robots.txt, `X-Robots-Tag` and meta robots are respected.
 - **How it fetches:**
   - One request every 2s per domain and 50 pages per website by default.
+  - No cookies are kept. While one page redirects, the robot returns the cookies that host has just set (some sites,
+    Mealzo's among them, redirect forever without), then forgets them.
   - SSRF protection with DNS pinning, and at most 5 redirects.
   - Responses capped at 2 MB and a 20:1 compression ratio.
   - One fixed User-Agent (`TruOffersBot/1.0 (+<SITE_URL>/bot)`); logins, CAPTCHAs and rate limits

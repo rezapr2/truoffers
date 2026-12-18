@@ -2,6 +2,8 @@ import { getConnectionToken, getModelToken, MongooseModule } from '@nestjs/mongo
 import { Test, TestingModule } from '@nestjs/testing';
 import type Redis from 'ioredis';
 import { Connection, Model, Types } from 'mongoose';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import sharp from 'sharp';
 import { deriveBusinessIdentity } from '../../src/common/business-identity';
 import { StorageService } from '../../src/platform/storage.service';
@@ -30,7 +32,7 @@ import { Offer } from '../../src/schemas/offer.schema';
 import { ProviderPolicy } from '../../src/schemas/provider-policy.schema';
 import { ScrapedWebsite } from '../../src/schemas/scraped-website.schema';
 import { EVIDENCED_OFFER_FIELDS } from '../../src/scraper/extraction/adapter.types';
-import { FixtureServer, startFixtureServer, testResolver } from '../helpers/fixture-server';
+import { FIXTURE_SITES_DIR, FixtureServer, startFixtureServer, testResolver } from '../helpers/fixture-server';
 
 const SITES = [
   'pizza-palace.test',
@@ -41,6 +43,8 @@ const SITES = [
   'fh-sultan.test',
   'g24-caspian.test',
   'fm-bayleaf.test',
+  'mz-saltoven.test',
+  'oy-ember.test',
   'robots-blocked.test',
 ];
 const STAGE_ORDER = [
@@ -393,6 +397,70 @@ describe('scraping pipeline, end to end', () => {
     const paths = server.requestsFor(host).map((r) => r.path);
     expect(paths).toEqual(expect.arrayContaining(['/seo/sitemap.xml', menuPath]));
     expect(paths.filter((p) => /^\/(?:takeaways|search)\//.test(p) && p !== menuPath)).toEqual([]);
+  });
+
+  it('reads a Mealzo website whose homepage needs its session cookie, and its 10% discount once', async () => {
+    const host = 'mz-saltoven.test';
+    // As on Mealzo's servers: the homepage redirects to /Home and back until the visitor returns the session cookie.
+    const homepage = readFileSync(path.join(FIXTURE_SITES_DIR, host, 'index.html'), 'utf8');
+    server.route(host, '/', (req, res) =>
+      /ASP\.NET_SessionId=/.test(req.headers.cookie ?? '')
+        ? res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(homepage)
+        : res.writeHead(302, { Location: '/Home', 'Set-Cookie': 'ASP.NET_SessionId=fixture; path=/; HttpOnly; SameSite=Lax' }).end(),
+    );
+    server.route(host, '/Home', (_req, res) => res.writeHead(301, { Location: '/' }).end());
+
+    const site = await authorise(host);
+    const imported = await waitForRun((await runs.startRun(site)).job.runId, finished);
+    expect(imported.map((s) => s.type)).toEqual(STAGE_ORDER);
+    const policy = await policies.findOne({ name: 'Mealzo' }).lean();
+    expect(policy).toMatchObject({ status: ProviderPolicyStatus.UNKNOWN, autoCreated: true });
+    expect(await sites.findById(site._id).lean()).toMatchObject({ adapterId: 'provider-mealzo', providerRef: policy!._id });
+
+    const found = await candidates.find({ domain: host }).lean();
+    // The homepage and the menu announce the 10% too; the Deals page is where its conditions are.
+    expect(found.map((c) => c.title).sort()).toEqual(
+      [
+        '10% Discount On Online Orders',
+        'Weekend Special: Get £5 off collection orders over £30',
+        '9" Pizza Meal: Any Classic 9" Pizza With Fries & Drink',
+        'Any 2 Special Pizzas',
+        'Buy 1 Get 1 Free: On any 12" pizza',
+      ].sort(),
+    );
+    expect(found.every((c) => c.adapterId === 'provider-mealzo' && c.evidence.title.method.startsWith('provider:provider-mealzo@'))).toBe(true);
+    // One menu, read once; the account pages never.
+    const paths = server.requestsFor(host).map((r) => r.path);
+    expect(paths.filter((p) => /^\/menu/i.test(p))).toEqual(['/Menu']);
+    expect(paths.filter((p) => /account/i.test(p))).toEqual([]);
+  });
+
+  it('reads an OrderYoyo website from the data its pages carry, without calling the platform’s API', async () => {
+    const host = 'oy-ember.test';
+    const site = await authorise(host);
+    const imported = await waitForRun((await runs.startRun(site)).job.runId, finished);
+    expect(imported.map((s) => s.type)).toEqual(STAGE_ORDER);
+    const policy = await policies.findOne({ name: 'OrderYoyo' }).lean();
+    expect(policy).toMatchObject({ status: ProviderPolicyStatus.UNKNOWN, autoCreated: true });
+    expect(await sites.findById(site._id).lean()).toMatchObject({ adapterId: 'provider-orderyoyo', providerRef: policy!._id });
+
+    const found = await candidates.find({ domain: host }).lean();
+    expect(found.map((c) => c.title).sort()).toEqual(
+      [
+        '10% off your first order',
+        'Collection orders get a free dip',
+        'Free delivery on orders over £20',
+        'Free product on orders over £30',
+        '20% off Pizzas, Burgers',
+        'Ember Feast One: 1 Large pizza, 1 regular fries, 1.5ltr drink',
+        'Ember Feast Two: Any 2 large pizzas & free bottle of drink',
+        'Buy 1 Get 1 Free: On any 12" pizza',
+        'Wrap Meal: Any wrap with fries and a drink',
+      ].sort(),
+    );
+    const paths = server.requestsFor(host).map((r) => r.path);
+    expect(paths.filter((p) => p.startsWith('/ember-grill'))).toEqual(['/ember-grill']);
+    expect(paths.filter((p) => p.startsWith('/oyy-api'))).toEqual([]);
   });
 
   it('reads a website that disallows the bot only once the owner’s consent is recorded, and says so in the run log', async () => {

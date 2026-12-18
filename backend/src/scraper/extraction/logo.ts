@@ -17,9 +17,9 @@ const UNUSABLE_FORMAT = /\.(?:svg|svgz|ico|gif)$/i;
 // stores, social networks, review sites and the food hygiene scheme
 const SOMEONE_ELSES = new RegExp(
   [
-    'just-?eat', 'deliveroo', 'uber-?eats', 'hungry-?house', 'foodhub', 'grub24', 'feedme', 'menulog', 'kuick',
+    'just-?eat', 'deliveroo', 'uber-?eats', 'hungry-?house', 'foodhub', 'grub24', 'feedme', 'mealzo', 'order-?yoyo', 'menulog', 'kuick',
     'app-?store', 'apple-?pay', 'google-?pay', 'google-?play', 'play-?store', 'get-?it-?on', 'download-?on',
-    'visa', 'master-?card', 'maestro', 'amex', 'american-?express', 'paypal', 'stripe', 'klarna', 'payment', 'cards?-?accepted',
+    'visa', 'master-?card', 'maestro', 'amex', 'american-?express', 'paypal', 'stripe', 'klarna', 'moneos', 'payment', 'cards?-?accepted',
     'facebook', 'instagram', 'twitter', 'tiktok', 'whatsapp', 'youtube', 'trustpilot', 'tripadvisor', 'yelp',
     'hygiene', 'fhrs', 'food-?standards', 'scores-?on-?the-?doors',
   ]

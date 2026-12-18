@@ -8,6 +8,7 @@ export const DEFAULT_ORDERING_DOMAINS = [
   'foodhub.co.uk',
   'foodhub.com',
   'grub24.co.uk',
+  'mealzo.co.uk',
   'just-eat.co.uk',
   'deliveroo.co.uk',
   'ubereats.com',

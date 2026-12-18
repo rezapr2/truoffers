@@ -12,6 +12,7 @@ const PHONE_IN_TEXT = /(?:\+44\s?\(0\)\s?|\+44\s?|\b0)(?:\d[\s-]?){8,10}\d/g;
 const GENERIC_TITLE_PART =
   /^(?:home|homepage|welcome|menu|our\s+menu|order\s+online|order\s+now|online\s+ordering|takeaway|restaurant|delivery|collection|contact(?:\s+us)?|about(?:\s+us)?|offers|deals|official\s+site|best\s+.+\s+in\s+.+|.+\s+takeaway\s+in\s+.+|takeaway\s+in\s+.+|.+\s+delivery)$/i;
 const ADDRESS_HINT = 'address, [itemprop="address"], [class*="address" i], [class*="location" i], [class*="contact" i], [id*="contact" i], footer';
+const COUNTRY = /^(?:england|scotland|wales|northern ireland|united kingdom|great britain|u\.?k\.?|g\.?b\.?)$/i;
 const ORDER_LINK = /order\s+(?:online|now|here|food)|start\s+(?:your\s+)?order|place\s+(?:an\s+)?order/i;
 
 function siteName($: CheerioAPI): { name: string; text: string; method: string } | null {
@@ -59,7 +60,9 @@ export function addressFrom(text: string): { address: string; postcode: string; 
   const excerpt = excerptAround(text, m.index, m[0].length, 200);
   const beforePostcode = excerpt.slice(0, excerpt.toUpperCase().indexOf(m[0].toUpperCase())).replace(/[,\s]+$/, '');
   const parts = beforePostcode.split(',').map((p) => p.trim()).filter(Boolean);
-  const town = parts.length > 1 ? parts[parts.length - 1] : undefined;
+  // "676 Alum Rock Road, Birmingham, England, B8 3NU"
+  const places = parts.filter((part) => !COUNTRY.test(part));
+  const town = places.length > 1 ? places[places.length - 1] : undefined;
   const address = parts.join(', ').replace(/^(?:address|find\s+us|visit\s+us|located\s+at)[:\s]+/i, '');
   return { address: address || excerpt, postcode, town: town && /^[A-Za-z' -]{2,40}$/.test(town) ? town : undefined, index: m.index, length: m[0].length };
 }

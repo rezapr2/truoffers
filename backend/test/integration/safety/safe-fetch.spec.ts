@@ -111,6 +111,36 @@ describe('SafeFetchService', () => {
       expect(server.requestsFor('other-site.test')).toHaveLength(0);
     });
 
+    it('returns the cookies a site sets while it redirects, so a homepage that starts a session loads', async () => {
+      // As Mealzo's websites do: "/" and "/Home" redirect to each other until the session cookie comes back.
+      const seen: (string | undefined)[] = [];
+      server.route(HOST, '/', (req, res) => {
+        seen.push(req.headers.cookie);
+        if (/\bsession=abc\b/.test(req.headers.cookie ?? '')) return res.writeHead(200, { 'Content-Type': 'text/html' }).end(html('welcome'));
+        return res.writeHead(302, { Location: '/Home', 'Set-Cookie': ['session=abc; path=/; HttpOnly', 'locked=1; Secure'] }).end();
+      });
+      server.route(HOST, '/Home', (_req, res) => res.writeHead(301, { Location: '/' }).end());
+      const result = await fetcher.fetch(server.url(HOST), { purpose: 'page' });
+      expect(result.body).toContain('welcome');
+      // A Secure cookie never goes over plain http.
+      expect(seen).toEqual([undefined, 'session=abc']);
+
+      // Nothing is kept: the next fetch starts without cookies.
+      await fetcher.fetch(server.url(HOST), { purpose: 'page' });
+      expect(seen).toEqual([undefined, 'session=abc', undefined, 'session=abc']);
+    });
+
+    it('never sends one host’s cookies to another', async () => {
+      let received: string | undefined = 'not requested';
+      server.route(HOST, '/away', (_req, res) => res.writeHead(302, { Location: server.url('other-site.test', '/'), 'Set-Cookie': 'session=abc' }).end());
+      server.route('other-site.test', '/', (req, res) => {
+        received = req.headers.cookie;
+        res.writeHead(200, { 'Content-Type': 'text/html' }).end(html('elsewhere'));
+      });
+      await fetcher.fetch(server.url(HOST, '/away'), { purpose: 'page' });
+      expect(received).toBeUndefined();
+    });
+
     it('rejects redirects to non-http protocols', async () => {
       server.route(HOST, '/to-file', (_req, res) => res.writeHead(302, { Location: 'file:///etc/passwd' }).end());
       await expect(fetcher.fetch(server.url(HOST, '/to-file'), { purpose: 'page' })).rejects.toMatchObject({

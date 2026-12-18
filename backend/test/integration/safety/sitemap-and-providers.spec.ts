@@ -146,6 +146,12 @@ describe('provider detection', () => {
       autoCreated: true,
       detection: { assetHosts: ['feedmeonline.co.uk'], footerPatterns: [] },
     });
+    // Mealzo signs its clients' footers, and serves a payment logo there from an inline style.
+    const mealzo = await detector.detectFromPage(fixture('mz-saltoven.test'));
+    expect(mealzo).toMatchObject({ name: 'Mealzo', status: ProviderPolicyStatus.UNKNOWN, signals: ['footer "Powered by Mealzo"', 'assets from images.mealzo.co.uk'] });
+    // OrderYoyo's sites name its API host in a dns-prefetch link and sign their footers.
+    const orderYoyo = await detector.detectFromPage(fixture('oy-ember.test'));
+    expect(orderYoyo).toMatchObject({ name: 'OrderYoyo', status: ProviderPolicyStatus.UNKNOWN, signals: ['footer "OrderYOYO ©"', 'assets from api.oyyservices.com'] });
     // Another bucket on S3 is just S3.
     const otherBucket = cheerio.load('<html><body><img src="https://s3.eu-west-1.amazonaws.com/my-takeaway-photos/front.jpg"><footer>© Sultan Grill</footer></body></html>');
     expect(await detector.detectFromPage(otherBucket)).toBeNull();
@@ -162,6 +168,10 @@ describe('provider detection', () => {
     // Even with no footer, when the end of the page stands in for one, and with the FeedMeOnline policy recorded.
     const linksToFeedMe = cheerio.load('<html><body><a href="https://www.feedmeonline.co.uk/takeaways/Birmingham/B19/x/menu">Order on FeedMeOnline</a></body></html>');
     expect(await detector.detectFromPage(linksToFeedMe)).toBeNull();
+    const linksToMealzo = cheerio.load('<html><body><footer>© Sultan Grill. Also on <a href="https://mealzo.co.uk/sultan-grill/menu">Mealzo</a></footer></body></html>');
+    expect(await detector.detectFromPage(linksToMealzo)).toBeNull();
+    const linksToOrderYoyo = cheerio.load('<html><body><footer>© Sultan Grill. Order on <a href="https://orderyoyo.com">OrderYOYO</a></footer></body></html>');
+    expect(await detector.detectFromPage(linksToOrderYoyo)).toBeNull();
   });
 
   it('ignores website builders and designers', async () => {

@@ -250,6 +250,37 @@ describe('merging a run', () => {
     });
   });
 
+  describe('a discount announced in banners that state no conditions', () => {
+    const banner = (text: string, page: string): OfferExtraction => {
+      const extraction = extract(text, { sourceUrl: `https://pizza-palace.test${page}` });
+      return { ...extraction, flags: [...extraction.flags, 'conditions_unconfirmed'] };
+    };
+    const homepage = banner('10% off online orders', '/');
+    const aboveMenu = banner('Exclusive 10% discount on all online orders!', '/menu');
+    const titles = (found: OfferExtraction[]) => mergeRunExtractions(found).map((m) => m.offer.title);
+
+    it('is dropped when the run finds that discount with its conditions, whichever was read first', () => {
+      const stated = extract('10% discount on orders over £15', { sourceUrl: 'https://pizza-palace.test/deals' });
+      expect(titles([homepage, stated, aboveMenu])).toEqual([stated.offer.title]);
+      expect(titles([stated, aboveMenu, homepage])).toEqual([stated.offer.title]);
+    });
+
+    it('is one offer, still flagged, when only banners state it', () => {
+      const merged = mergeRunExtractions([homepage, aboveMenu]);
+      expect(merged.map((m) => m.offer.title)).toEqual([homepage.offer.title]);
+      expect(merged[0].flags).toContain('conditions_unconfirmed');
+      // The same words on two pages are one offer found on both.
+      expect(mergeRunExtractions([homepage, banner('10% off online orders', '/menu')])[0].pageUrls).toHaveLength(2);
+    });
+
+    it('is kept beside a different discount, or one on named products only', () => {
+      const other = extract('20% off orders over £40');
+      const pizzas = extract('10% off large pizzas');
+      expect(pizzas.offer.applicableProducts).toEqual(['large pizzas']);
+      expect(titles([homepage, other, pizzas])).toEqual([homepage.offer.title, other.offer.title, pizzas.offer.title]);
+    });
+  });
+
   it('keeps branch-specific offers scoped and shared ones unscoped', () => {
     const leeds = { ...extract('2 for 1 wraps on Wednesdays'), branchPath: '/leeds' };
     const shared = extract('Half price kebabs every Monday');
