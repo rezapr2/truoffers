@@ -76,9 +76,20 @@ export function locate(query: { postcode: string } | { lat: number; lng: number 
   return api<Place>(`/search/locate?${q}`);
 }
 
+/** A whole postcode with its space ("ls61aa" → "LS6 1AA"); a district stays as it is. */
+export function formatPostcode(postcode: string): string {
+  return postcode.trim().toUpperCase().replace(/^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$/, '$1 $2');
+}
+
+/** What to call a saved location: the postcode when we have the whole one, otherwise its label ("Leeds LS6"). */
+export function placeName(location: SavedLocation): string {
+  const postcode = formatPostcode(location.postcode ?? '');
+  return postcode.includes(' ') ? postcode : location.label;
+}
+
 /** A postcode searched anywhere becomes the visitor's location: the district at once, the town once looked up. */
 export function rememberPostcode(postcode: string) {
-  const clean = postcode.trim().toUpperCase();
+  const clean = formatPostcode(postcode);
   setLocation({ label: clean.split(/\s+/)[0], postcode: clean });
   void locate({ postcode: clean })
     .then((place) => setLocation({ label: place.label, postcode: clean }))

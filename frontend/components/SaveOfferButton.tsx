@@ -51,7 +51,7 @@ export function useSaveOffer(offerId: string, offerTitle?: string) {
   return { saved, busy, toggle, signIn };
 }
 
-/** Save an offer to find it later in your account. Signed out, it asks you to sign in here and saves it after. */
+/** Save an offer to find it later on the Saved page. Signed out, it asks you to sign in here and saves it after. */
 export default function SaveOfferButton({ offerId, offerTitle }: { offerId: string; offerTitle?: string }) {
   const { saved, busy, toggle, signIn } = useSaveOffer(offerId, offerTitle);
   return (

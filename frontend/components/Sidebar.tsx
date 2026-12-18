@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { accountHref, isStaff, useAuth } from '@/lib/auth-context';
 import LoginLink from './LoginLink';
 import Logo from './Logo';
-import { DashboardIcon, HeartIcon, HelpIcon, LoginIcon, LogoutIcon, ShieldIcon } from './icons';
+import { BellIcon, DashboardIcon, HeartIcon, HelpIcon, LoginIcon, LogoutIcon, ShieldIcon } from './icons';
 import { NAV, isNavActive, type NavItem } from './nav';
 import ThemeSwitch from './ThemeSwitch';
 import { SUPPLIERS_ENABLED } from '@/lib/features';
@@ -48,7 +48,9 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       }
     : null;
   // The customer's feed of offers from the takeaways they follow
-  const followingItem: NavItem | null = user && !isAdmin ? { href: '/following', label: 'Following', icon: HeartIcon, match: ['/following'] } : null;
+  const followingItem: NavItem | null = user && !isAdmin ? { href: '/following', label: 'Following', icon: BellIcon, match: ['/following'] } : null;
+  // Anyone signed in can save offers, staff included
+  const savedItem: NavItem | null = user ? { href: '/saved', label: 'Saved', icon: HeartIcon, match: ['/saved'] } : null;
 
   return (
     <div className="flex flex-col h-full">
@@ -57,7 +59,7 @@ export default function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <nav className="flex flex-col gap-1">
-        {[...NAV, ...(followingItem ? [followingItem] : []), ...(accountItem ? [accountItem] : [])].map((item) => {
+        {[...NAV, ...(savedItem ? [savedItem] : []), ...(followingItem ? [followingItem] : []), ...(accountItem ? [accountItem] : [])].map((item) => {
           const Icon = item.icon;
           const active = isNavActive(item, pathname);
           return (

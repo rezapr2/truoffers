@@ -6,9 +6,9 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api, ApiError } from '@/lib/api';
 import { track } from '@/lib/analytics';
-import { offersHrefFor, useSavedLocation } from '@/lib/location';
+import { formatPostcode, offersHrefFor, placeName, useSavedLocation } from '@/lib/location';
 import { discountScore, offerBusiness, openStatus } from '@/lib/offer-display';
-import SearchBox from '@/components/SearchBox';
+import LocationSearch from '@/components/LocationSearch';
 import type { Category, SearchResult, Offer } from '@/lib/types';
 import OfferCard, { OfferCardSkeleton } from '@/components/OfferCard';
 import FlashDealCard from '@/components/FlashDealCard';
@@ -178,6 +178,16 @@ function OffersPageInner() {
   const activeFilters = FILTERS.filter((f) => params.get(f.key) === 'true').length;
   const hasLocation = !!(searchedPostcode || lat) && !locationError;
 
+  // The place these offers are for, shown instead of the search field. Null asks for one: we don't know where the
+  // visitor is, or the postcode in the link doesn't exist.
+  const place = (() => {
+    if (locationError) return null;
+    if (searchedPostcode) return saved?.postcode === searchedPostcode ? placeName(saved) : formatPostcode(searchedPostcode);
+    if (lat) return saved && String(saved.lat) === lat ? placeName(saved) : 'Your location';
+    if (!saved) return null;
+    return anywhere ? 'All of the UK' : placeName(saved);
+  })();
+
   function applyFilters(next: Record<FilterKey, boolean>) {
     const q = new URLSearchParams(params.toString());
     for (const f of FILTERS) {
@@ -218,7 +228,12 @@ function OffersPageInner() {
         }
         subtitle="Live deals from takeaways near you — tap a card to see how to redeem it."
       >
-        <SearchBox tone="dark" defaultValue={searchedPostcode ?? ''} initialError={locationError} />
+        <LocationSearch
+          place={place}
+          caption={anywhere && !searchedPostcode && !lat ? 'Offers from' : undefined}
+          defaultValue={searchedPostcode ?? ''}
+          initialError={locationError}
+        />
         {(searchedPostcode || lat) && !locationError ? (
           <Link href={`/offers?${everywhereQuery}`} className="inline-block mt-4 text-sm font-bold text-leaf hover:text-sun">
             See offers from everywhere

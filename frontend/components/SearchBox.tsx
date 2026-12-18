@@ -7,7 +7,7 @@ import { track } from '@/lib/analytics';
 import { locate, rememberPostcode, setLocation } from '@/lib/location';
 import { goTo } from '@/lib/navigate';
 import { addRecentSearch, clearRecentSearches, recentSearches, type RecentSearch } from '@/lib/recent-searches';
-import { ClockIcon, PinIcon, SearchIcon, StoreIcon } from './icons';
+import { ClockIcon, CloseIcon, PinIcon, SearchIcon, StoreIcon } from './icons';
 
 interface Suggestions {
   postcodes: string[];
@@ -43,6 +43,10 @@ export default function SearchBox({
   defaultValue = '',
   initialError = null,
   showLocation = false,
+  autoFocus = false,
+  onDone,
+  cancelLabel = 'Cancel',
+  onCancel,
 }: {
   size?: 'xl' | 'lg';
   /** `dark` sits on the green hero: yellow button, light helper text. */
@@ -52,6 +56,12 @@ export default function SearchBox({
   /** A problem with the search that brought the visitor here (e.g. an unknown postcode in the link). */
   initialError?: string | null;
   showLocation?: boolean;
+  autoFocus?: boolean;
+  /** A search was chosen and its page is opening. */
+  onDone?: () => void;
+  /** With `onCancel`: a × in the field (and Escape) to leave it without searching. */
+  cancelLabel?: string;
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const listId = useId();
@@ -64,6 +74,7 @@ export default function SearchBox({
   const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const autoFocused = useRef(autoFocus);
 
   // A new problem from the page (e.g. after a search) replaces whatever was showing
   const [shownInitial, setShownInitial] = useState(initialError);
@@ -112,6 +123,12 @@ export default function SearchBox({
     setOpen(false);
     setError(null);
     goTo(router, href);
+    onDone?.();
+  }
+
+  function showRecent() {
+    setRecent(recentSearches());
+    setOpen(true);
   }
 
   const q = text.trim();
@@ -204,6 +221,7 @@ export default function SearchBox({
       if (!options.length) return;
       setActive((i) => (e.key === 'ArrowDown' ? (i + 1) % options.length : i <= 0 ? options.length - 1 : i - 1));
     } else if (e.key === 'Escape') {
+      if (!showList) onCancel?.();
       setOpen(false);
       setActive(-1);
     }
@@ -220,6 +238,7 @@ export default function SearchBox({
         track('postcode_search', { metadata: { method: 'geolocation' } });
         setLocating(false);
         goTo(router, `/offers?lat=${lat}&lng=${lng}`);
+        onDone?.();
       },
       () => {
         setLocating(false);
@@ -245,6 +264,7 @@ export default function SearchBox({
           <SearchIcon className="w-5 h-5 text-muted flex-none" />
           <input
             ref={input}
+            autoFocus={autoFocus}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -253,9 +273,11 @@ export default function SearchBox({
               setError(null);
             }}
             onFocus={() => {
-              setRecent(recentSearches());
-              setOpen(true);
+              // Focused for them, not by them: leave what's under the field in reach until they click or type
+              if (autoFocused.current) autoFocused.current = false;
+              else showRecent();
             }}
+            onClick={showRecent}
             onBlur={() => setOpen(false)}
             onKeyDown={onKeyDown}
             role="combobox"
@@ -270,6 +292,11 @@ export default function SearchBox({
             autoComplete="off"
             className={`field-bare flex-1 min-w-0 border-none outline-none font-bold text-ink bg-transparent ${xl ? 'text-base md:text-lg' : 'text-base'}`}
           />
+          {onCancel && (
+            <button type="button" onClick={onCancel} aria-label={cancelLabel} title={cancelLabel} className="flex-none p-1.5 rounded-full text-muted hover:text-ink cursor-pointer">
+              <CloseIcon className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="submit"
             disabled={busy}

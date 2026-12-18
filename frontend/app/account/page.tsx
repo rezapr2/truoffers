@@ -11,6 +11,7 @@ import { api } from '@/lib/api';
 import { accountHref, useAuth } from '@/lib/auth-context';
 import { date } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
+import { formatPostcode, rememberPostcode } from '@/lib/location';
 import type { Business, Offer } from '@/lib/types';
 import ThemeSwitch from '@/components/ThemeSwitch';
 
@@ -33,7 +34,11 @@ function ProfileCard() {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const r = await action.run('profile', () => api('/users/me', { method: 'PATCH', body: JSON.stringify(form) }), 'Saved');
-    if (r) await refresh();
+    if (!r) return;
+    // The site's location follows the account; otherwise LocationSync would put the old postcode back
+    const postcode = formatPostcode(form.postcode);
+    if (postcode && postcode !== user?.postcode) rememberPostcode(postcode);
+    await refresh();
   };
 
   return (

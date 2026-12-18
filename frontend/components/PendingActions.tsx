@@ -33,7 +33,7 @@ export default function PendingActions() {
           if (!user.savedOffers?.includes(action.offerId)) {
             await api('/users/me/save-offer', { method: 'POST', body: JSON.stringify({ offerId: action.offerId }) });
           }
-          setMessage({ text: `Saved${action.label ? ` “${action.label}”` : ''}. Find it in your account.`, ok: true });
+          setMessage({ text: `Saved${action.label ? ` “${action.label}”` : ''}. Find it in Saved.`, ok: true });
         }
         await refresh();
       } catch (err) {

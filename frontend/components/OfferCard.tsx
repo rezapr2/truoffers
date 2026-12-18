@@ -38,6 +38,9 @@ export default function OfferCard({
   const timing = offerTiming(offer);
   const price = shownPrice(offer);
   const rating = business.reviews?.rating;
+  const promotedBadge = offer.promoted ? (
+    <span className="bg-ink/75 text-white rounded-full px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide">Promoted</span>
+  ) : null;
 
   // offer_impression when the card is seen
   useEffect(() => {
@@ -66,20 +69,21 @@ export default function OfferCard({
   return (
     <article ref={card} onClick={redeem} className="group min-w-0 bg-card border border-line rounded-3xl p-3 flex flex-col cursor-pointer hover:shadow-lg transition-shadow">
       <OfferVisual offer={offer} business={business} className="h-32">
-        <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-          {offer.featured && <span className="bg-primary text-cream rounded-full px-3 py-1 text-[12px] font-extrabold shadow-sm">Featured</span>}
-          {offer.promoted && (
-            <span className="bg-ink/75 text-white rounded-full px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide">Promoted</span>
-          )}
-          <SaveOfferHeart offerId={offer._id} offerTitle={offer.title} className="w-8 h-8 rounded-full bg-card/90 hover:bg-card shadow-sm" />
+        {/* Four cards to a row leaves about 190px here: one badge and the heart beside the menu, anything more goes below */}
+        <div className="absolute top-2.5 left-2.5 flex flex-col items-start gap-1.5">
+          <div className="flex items-center gap-1.5">
+            {offer.featured ? <span className="bg-primary text-cream rounded-full px-3 py-1 text-[12px] font-extrabold shadow-sm">Featured</span> : promotedBadge}
+            <SaveOfferHeart offerId={offer._id} offerTitle={offer.title} className="w-8 h-8 rounded-full bg-card/90 hover:bg-card shadow-sm" />
+          </div>
+          {offer.featured && promotedBadge}
         </div>
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-          {!onProfile && rating != null && rating > 0 && (
-            <span className="bg-card rounded-full px-2.5 py-1 text-[12px] font-extrabold inline-flex items-center gap-1 shadow-sm">
-              <span className="text-star">★</span>
-              {rating.toFixed(1)}
-            </span>
-          )}
+        {!onProfile && rating != null && rating > 0 && (
+          <span className="absolute bottom-2.5 right-2.5 bg-card rounded-full px-2.5 py-1 text-[12px] font-extrabold inline-flex items-center gap-1 shadow-sm">
+            <span className="text-star">★</span>
+            {rating.toFixed(1)}
+          </span>
+        )}
+        <div className="absolute top-2.5 right-2.5">
           <OfferMenu offer={offer} businessId={businessId} businessName={business.name} />
         </div>
       </OfferVisual>

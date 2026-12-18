@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { accountHref, useAuth } from '@/lib/auth-context';
 import LoginLink from './LoginLink';
-import { HeartIcon, HomeIcon, OffersIcon, UserIcon } from './icons';
+import { BellIcon, HeartIcon, HomeIcon, OffersIcon, UserIcon } from './icons';
 
 /**
  * Phones: the main customer actions as a fixed bar at the bottom (thumb reach), so browsing deals never needs the
@@ -26,7 +26,7 @@ export default function MobileTabBar() {
 
   return (
     <nav aria-label="Main" className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-card/95 backdrop-blur border-t border-line pb-[env(safe-area-inset-bottom)]">
-      <ul className="grid grid-cols-4 h-16">
+      <ul className="grid grid-cols-5 h-16">
         <li>
           <Link href="/" aria-current={pathname === '/' ? 'page' : undefined} className={tab(pathname === '/')}>
             <HomeIcon className={icon} />
@@ -40,9 +40,15 @@ export default function MobileTabBar() {
           </Link>
         </li>
         <li>
+          <Link href="/saved" aria-current={pathname === '/saved' ? 'page' : undefined} className={tab(pathname === '/saved')}>
+            <HeartIcon className={icon} />
+            Saved
+          </Link>
+        </li>
+        <li>
           <Link href="/following" aria-current={pathname === '/following' ? 'page' : undefined} className={tab(pathname === '/following')}>
             <span className="relative">
-              <HeartIcon className={icon} />
+              <BellIcon className={icon} />
               {followed > 0 && (
                 <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-sun text-[#43310A] text-[10px] font-extrabold inline-flex items-center justify-center">
                   {followed}

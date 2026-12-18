@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { serverApi } from '@/lib/server-api';
-import SearchBox from '@/components/SearchBox';
+import { serverLocation } from '@/lib/server-location';
+import { HomeSearch } from '@/components/LocationSearch';
 import { ArrowRightIcon, BadgeCheckIcon, HeartIcon, PinIcon, StoreIcon, TagIcon } from '@/components/icons';
 
 // Content → Homepage, resolved by the API. The homepage is kept to the search, so only the announcement
@@ -30,7 +31,7 @@ const TRUST = [
 ];
 
 export default async function HomePage() {
-  const home = await serverApi<HomeContent>('/content/home');
+  const [home, location] = await Promise.all([serverApi<HomeContent>('/content/home'), serverLocation()]);
   const banners = home?.banners ?? [];
 
   return (
@@ -72,7 +73,7 @@ export default async function HomePage() {
               Every live takeaway offer near you, in one search.
             </p>
             <div className="rise" style={{ animationDelay: '240ms' }}>
-              <SearchBox tone="dark" size="xl" align="center" showLocation />
+              <HomeSearch initial={location && { label: location.label, postcode: location.near }} />
             </div>
           </div>
         </section>
