@@ -11,6 +11,7 @@ import { THEME_SCRIPT } from '@/lib/theme';
 import ServiceWorker from '@/components/ServiceWorker';
 import PushPrompt from '@/components/PushPrompt';
 import CookieConsent from '@/components/CookieConsent';
+import SiteAnalytics from '@/components/SiteAnalytics';
 
 // Self-hosted and preloaded by next/font (no request to Google, no layout shift: a size-adjusted fallback is
 // used until it loads). Only the weights the type scale uses: semibold→400, bold→500, extrabold→600, <strong>→700.
@@ -76,6 +77,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <PushPrompt />
           <CookieConsent />
         </AuthProvider>
+        <SiteAnalytics />
       </body>
     </html>
   );
