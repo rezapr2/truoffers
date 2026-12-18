@@ -8,10 +8,30 @@ import Logo from './Logo';
 import { BellIcon, HeartIcon, MenuIcon } from './icons';
 import LocationPill from './LocationPill';
 import ThemeSwitch from './ThemeSwitch';
-import { NAV, inBusinessArea, isNavActive } from './nav';
+import { NAV, inBusinessArea, isNavActive, type NavItem } from './nav';
 
 // Home is the logo; the top bar lists the customer sections (Offers, Takeaways).
 const LINKS = NAV.filter((item) => item.href !== '/');
+
+/** An icon button in the top bar with its count on the corner, shaped like the account button beside it. */
+function IconLink({ href, label, count, active, Icon }: { href: string; label: string; count: number; active: boolean; Icon: NavItem['icon'] }) {
+  return (
+    <Link
+      href={href}
+      title={label}
+      aria-label={count > 0 ? `${label} (${count})` : label}
+      aria-current={active ? 'page' : undefined}
+      className={`relative flex-none w-[42px] h-[42px] rounded-2xl inline-flex items-center justify-center text-white transition-colors ${active ? 'bg-white/25' : 'bg-white/12 hover:bg-white/20'}`}
+    >
+      <Icon className="w-5 h-5" />
+      {count > 0 && (
+        <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full bg-sun text-[#43310A] text-[11px] font-extrabold inline-flex items-center justify-center">
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </Link>
+  );
+}
 
 /**
  * The customer site's top bar: logo, Offers, Takeaways and the location pill; on the right, "For business" (pricing,
@@ -22,6 +42,7 @@ export default function TopNav({ onOpenMenu }: { onOpenMenu: () => void }) {
   const pathname = usePathname();
   const dashboardHref = accountHref(user);
   const followed = user?.followedBusinesses.length ?? 0;
+  const saved = user?.savedOffers.length ?? 0;
   // Guests and customers get the way into the business side; business accounts already have their dashboard
   const showBusinessLink = !user || user.role === 'customer';
 
@@ -59,7 +80,7 @@ export default function TopNav({ onOpenMenu }: { onOpenMenu: () => void }) {
           <LocationPill compact />
         </div>
 
-        <div className="ml-auto hidden lg:flex items-center gap-3">
+        <div className="ml-auto hidden lg:flex items-center gap-2 xl:gap-3">
           {/* Signed in, the bar is full on smaller laptops; the theme is also on the account page */}
           <div className={user ? 'hidden xl:block' : ''}>
             <ThemeSwitch tone="dark" compact />
@@ -75,33 +96,11 @@ export default function TopNav({ onOpenMenu }: { onOpenMenu: () => void }) {
           )}
           {user ? (
             <>
-              <Link
-                href="/saved"
-                aria-label="Saved offers"
-                aria-current={pathname === '/saved' ? 'page' : undefined}
-                className={`text-[14px] font-bold inline-flex items-center gap-2 hover:text-white ${pathname === '/saved' ? 'text-white' : 'text-leaf-soft/85'}`}
-              >
-                <HeartIcon className="w-5 h-5" />
-                <span className="hidden xl:inline">Saved</span>
-              </Link>
-              {followed > 0 && (
-                <Link
-                  href="/following"
-                  aria-label={`Following, ${followed} ${followed === 1 ? 'takeaway' : 'takeaways'}`}
-                  className="text-[14px] font-bold inline-flex items-center gap-2 text-leaf-soft/85 hover:text-white"
-                >
-                  <BellIcon className="w-5 h-5 xl:hidden" />
-                  <span className="hidden xl:inline">Following</span>
-                  <span
-                    className="text-[11px] font-extrabold min-w-5 h-5 px-1.5 rounded-full inline-flex items-center justify-center bg-sun text-[#43310A]"
-                  >
-                    {followed}
-                  </span>
-                </Link>
-              )}
+              <IconLink href="/saved" label="Saved offers" count={saved} active={pathname === '/saved'} Icon={HeartIcon} />
+              <IconLink href="/following" label="Following" count={followed} active={pathname === '/following'} Icon={BellIcon} />
               <Link
                 href={dashboardHref}
-                className="text-[14px] font-bold px-4 py-2.5 rounded-2xl transition-colors bg-white/12 text-white hover:bg-white/20"
+                className="text-[14px] font-bold px-4 py-2.5 rounded-2xl max-w-28 xl:max-w-40 truncate transition-colors bg-white/12 text-white hover:bg-white/20"
               >
                 {user.name.split(' ')[0]}
               </Link>
