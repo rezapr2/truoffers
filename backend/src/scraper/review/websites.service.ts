@@ -159,6 +159,10 @@ export class WebsitesService {
         providerRef: providerRef ?? site.providerRef,
       });
       await site.save();
+    } else if (new URL(url).pathname !== '/' && url !== site.seedUrl) {
+      // Submitting a page of a website that is already listed asks for that page to be read.
+      site.seedUrl = url;
+      await site.save();
     }
     if (site.authorisationStatus === DomainAuthorisationStatus.AWAITING_PROVIDER_REVIEW) {
       return { input, domain, outcome: 'held', message: 'Awaiting provider policy review', websiteId: String(site._id) };

@@ -144,7 +144,9 @@ export class OrderYoyoAdapter extends GenericHtmlAdapter {
         anchorText: textOf(name),
       }),
     );
-    return { pages: [...found.pages.filter((page) => page.roles.includes('home')), ...pages], offsite: found.offsite };
+    // When the data doesn't name a menu page either, the homepage's own links are the only way to one.
+    const linked: PageRole[] = data.categories.length || pages.length ? ['home'] : ['home', 'menu', 'offers'];
+    return { pages: [...found.pages.filter((page) => page.roles.some((role) => linked.includes(role))), ...pages], offsite: found.offsite };
   }
 
   extractFromPage(page: LoadedPage, roles: PageRole[], ctx: Ctx): PageExtraction {

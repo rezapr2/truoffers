@@ -488,6 +488,29 @@ describe('scraping pipeline, end to end', () => {
     expect(paths.filter((p) => /account/i.test(p))).toEqual([]);
   });
 
+  it('starts from the submitted page when the website’s own address leads to another website', async () => {
+    const host = 'mz-saltoven.test';
+    server.route(host, '/', (_req, res) => res.writeHead(302, { Location: server.url('pizza-palace.test', '/') }).end());
+
+    // The bare address has nothing to read, and the other website isn't read in its place.
+    const bare = await authorise(host);
+    const held = await waitForRun((await runs.startRun(bare)).job.runId, finished);
+    expect(held.map((s) => s.type)).toEqual([ImportJobType.ANALYSE_SEED_WEBSITE]);
+    expect(held[0].logs.map((l) => l.message)).toContainEqual(expect.stringMatching(/^The homepage could not be used: .* is on pizza-palace\.test/));
+    await sites.deleteMany({});
+
+    const site = await authorise(host, { seedUrl: server.url(host, '/Deals') });
+    server.requests.length = 0;
+    const imported = await waitForRun((await runs.startRun(site)).job.runId, finished);
+    expect(imported.map((s) => s.type)).toEqual(STAGE_ORDER);
+    expect(await sites.findById(site._id).lean()).toMatchObject({ adapterId: 'provider-mealzo', failureCount: 0 });
+    const titles = (await candidates.find({ domain: host }).lean()).map((c) => c.title);
+    expect(titles).toEqual(expect.arrayContaining(['10% Discount On Online Orders', 'Any 2 Special Pizzas']));
+    // Its links back to that address aren't followed.
+    expect(server.requestsFor(host).filter((r) => r.path === '/')).toHaveLength(1);
+    expect(server.requestsFor('pizza-palace.test')).toEqual([]);
+  });
+
   it('reads an OrderYoyo website from the data its pages carry, without calling the platform’s API', async () => {
     const host = 'oy-ember.test';
     const site = await authorise(host);

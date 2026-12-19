@@ -253,7 +253,9 @@ admin UI ─▶ API (review, publish, opt-outs) ─▶ MongoDB ◀─ structured
 
 1. **Submit websites** at `/admin/scraper/websites`: paste URLs, upload a CSV, or import a
    provider's client list (only for a provider with an *allowed* policy and a written agreement
-   reference).
+   reference). Every run reads the website's homepage first, and a link to a page inside it as well. Give
+   that link when a branch's bare address only sends visitors on to the brand's website: the run then starts
+   from the page you gave. To change the page for a website already listed, submit it again.
 2. **Watch the run** at `/admin/scraper/jobs`. Each website goes through seven stages: analyse,
    discover, business, offers, match, dedupe and recheck (plus render, for JavaScript-only sites).
 3. **Review** at `/admin/scraper/candidates`.

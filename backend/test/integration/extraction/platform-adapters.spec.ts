@@ -565,6 +565,10 @@ describe('ordering platform adapters (spec §2.3/§5)', () => {
       expect(await paths(home)).toEqual([['/', ['home']], ['/ember-grill', ['menu']]]);
       expect(await paths(menu)).toEqual([['/ember-grill', ['home']]]);
       expect(await paths({ ...home, nofollow: true })).toEqual([['/', ['home']]]);
+      // Its data may name no menu page: then its links to one are followed, not those to the contact or cookie pages.
+      const unnamed = pageFrom(home.html.replace('slug:"ember-grill"', 'slug:void 0'), home.url);
+      expect(unnamed.html).not.toBe(home.html);
+      expect(await paths(unnamed)).toEqual([['/', ['home']], ['/ember-grill', ['menu']]]);
     });
 
     it('reads every kind of offer the page data holds, with the data as evidence', () => {

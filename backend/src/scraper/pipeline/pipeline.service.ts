@@ -268,12 +268,21 @@ export class PipelineService {
       if (held) return { held };
     }
 
-    const homepageUrl = normaliseUrl(`${seed.protocol}//${seed.host}/`);
+    const frontPageUrl = normaliseUrl(`${seed.protocol}//${seed.host}/`);
+    const seedUrl = normaliseUrl(site.seedUrl);
     const loader = this.loader(ctx, site.domain);
     await ctx.progress(0, 3, 'Fetching homepage');
-    const homepage = await loader.load(homepageUrl);
+    let homepageUrl = frontPageUrl;
+    let homepage = await loader.load(homepageUrl);
+    if (!homepage && pageKey(seedUrl) !== pageKey(frontPageUrl)) {
+      // A branch's own address may only send visitors on to the brand's website, with its ordering pages deeper in:
+      // the page that was submitted then stands in for the homepage.
+      await ctx.log(`Starting from the submitted page instead: ${seedUrl}`);
+      homepageUrl = seedUrl;
+      homepage = await loader.load(homepageUrl);
+    }
     if (!homepage) {
-      const reason = loader.skipped.get(homepageUrl) ?? 'unavailable';
+      const reason = [...new Set([frontPageUrl, homepageUrl])].map((url) => loader.skipped.get(url) ?? 'unavailable').join('; submitted page: ');
       await this.sites.updateOne({ _id: site._id }, { $set: { lastFailedCheckAt: new Date(), lastError: `Homepage not usable: ${reason}` }, $inc: { failureCount: 1 } });
       await this.recheck.scheduleAfterFailure(site._id);
       return { held: `The homepage could not be used: ${reason}` };
@@ -311,14 +320,15 @@ export class PipelineService {
 
     // Seed URLs deeper than the homepage are always part of the plan.
     const plan = [...discovery.pages];
-    const seedUrl = normaliseUrl(site.seedUrl);
-    if (!plan.some((p) => pageKey(p.url) === pageKey(seedUrl))) {
-      const roles = classifyPage(new URL(seedUrl));
-      plan.push({ url: seedUrl, roles: roles.length ? roles : ['offers'], priority: pagePriority(roles) + 500, source: 'seed' });
-    }
+    const seedRoles = classifyPage(new URL(seedUrl));
+    const planned = plan.findIndex((p) => pageKey(p.url) === pageKey(seedUrl));
+    if (planned < 0) plan.push({ url: seedUrl, roles: seedRoles.length ? seedRoles : ['offers'], priority: pagePriority(seedRoles) + 500, source: 'seed' });
+    else if (homepageUrl !== frontPageUrl) plan[planned] = { ...plan[planned], roles: [...new Set([...plan[planned].roles, ...seedRoles])] };
 
     await ctx.progress(2, 3, 'Reading loaded pages');
     const extracted = await this.extractLoaded(loader, plan, adapter, wctx);
+    // Links to a front page that couldn't be used aren't tried again.
+    if (homepageUrl !== frontPageUrl) extracted.processedUrls.push(pageKey(frontPageUrl));
     const platform = await this.gate.platformLogos(site.domain);
     const shown = logoCandidates(homepage.$, homepage.finalUrl, site.domain, platform?.hosts);
     const logos = platform && !platform.allowed ? shown.filter((c) => siteDomainOf(new URL(c.url).hostname) === site.domain) : shown;
