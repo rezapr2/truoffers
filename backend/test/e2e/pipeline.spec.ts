@@ -47,6 +47,7 @@ const SITES = [
   'oy-ember.test',
   'robots-blocked.test',
 ];
+const FEEDME_IMAGES = 'images.feedmeonline.co.uk';
 const STAGE_ORDER = [
   ImportJobType.ANALYSE_SEED_WEBSITE,
   ImportJobType.DISCOVER_OFFER_PAGES,
@@ -77,9 +78,9 @@ describe('scraping pipeline, end to end', () => {
       imports: [MongooseModule.forRoot(process.env.MONGODB_URI!), ScraperWorkerModule],
     })
       .overrideProvider(NETWORK_POLICY)
-      .useValue(fixtureNetworkPolicy(new Set(SITES)))
+      .useValue(fixtureNetworkPolicy(new Set([...SITES, FEEDME_IMAGES])))
       .overrideProvider(HOST_RESOLVER)
-      .useValue(testResolver())
+      .useValue(testResolver({ [FEEDME_IMAGES]: ['127.0.0.1'] }))
       .overrideProvider(CNAME_RESOLVER)
       .useValue(async () => [])
       .compile();
@@ -260,6 +261,58 @@ describe('scraping pipeline, end to end', () => {
     expect(await current()).toMatchObject({ logoUrl: uploaded });
     expect((await current()).logoSource).toBeUndefined();
     expect(logoFetches()).toBe(1);
+  });
+
+  it('finishes, with the logo, on a slow website whose first image is only second best', async () => {
+    const host = 'curry-house.test';
+    const wordmark = await sharp({ create: { width: 600, height: 120, channels: 3, background: { r: 200, g: 20, b: 20 } } }).png().toBuffer();
+    server.route(host, '/img/logo.png', (_req, res) => res.writeHead(200, { 'Content-Type': 'image/png' }).end(wordmark));
+    server.route(host, '/', (_req, res) =>
+      res.writeHead(200, { 'Content-Type': 'text/html' }).end(
+        '<html><head><title>Curry House</title><link rel="apple-touch-icon" href="/icon.png"></head><body><header><img class="logo" src="/img/logo.png" alt="Curry House"></header><footer>Curry House, 1 Fixture Street, Sheffield S1 4GF. Tel 0114 496 0456</footer></body></html>',
+      ),
+    );
+    // Slower than a job waits for a page before it hands itself back (CRAWL_DEFAULTS.inlineDelayMaxMs)
+    await configs.create({ domain: host, rateLimitMs: 2_500, pageCap: 1 });
+    const details = { name: 'Curry House', postcode: 'S1 4GF', phone: '0114 496 0456' };
+    const listing = await businesses.create({ ...details, slug: 'curry-house', ...deriveBusinessIdentity(details) });
+
+    const stages = await waitForRun((await runs.startRun(await authorise(host))).job.runId, finished);
+    expect(stages.map((s) => s.type)).toEqual(STAGE_ORDER);
+    expect((await businesses.findById(listing._id).lean())!.logoSourceUrl).toBe(server.url(host, '/img/logo.png'));
+    const images = server.requestsFor(host).map((r) => r.path).filter((p) => p.endsWith('.png'));
+    expect(images).toEqual(['/img/logo.png', '/icon.png']);
+  });
+
+  it("takes a logo from the ordering platform's image host only once an admin has allowed the platform", async () => {
+    const host = 'fm-bayleaf.test';
+    const logo = await sharp({ create: { width: 300, height: 300, channels: 3, background: { r: 20, g: 120, b: 20 } } }).png().toBuffer();
+    const homepage = readFileSync(path.join(FIXTURE_SITES_DIR, host, 'index.html'), 'utf8').replace(
+      `https://s3.eu-west-1.amazonaws.com/${FEEDME_IMAGES}/logos/90001.png`,
+      server.url(FEEDME_IMAGES, '/logos/90001.png'),
+    );
+    server.route(host, '/', (_req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end(homepage));
+    server.route(FEEDME_IMAGES, '/logos/90001.png', (_req, res) => res.writeHead(200, { 'Content-Type': 'image/png' }).end(logo));
+    const site = await authorise(host);
+    const check = async () => waitForRun((await runs.startRun((await sites.findById(site._id))!)).job.runId, finished);
+
+    const [analysed] = await check();
+    expect(analysed.resultCounts).toMatchObject({ logoCandidates: 0 });
+    expect(analysed.logs.map((l) => l.message)).toContainEqual(expect.stringMatching(/image host, which is read only once FeedMeOnline's provider policy is allowed/));
+    expect(server.requestsFor(FEEDME_IMAGES)).toEqual([]);
+
+    const listing = await businesses.create({ name: 'Bay Leaf Pizza', slug: 'bay-leaf-pizza', postcode: 'B19 9ZZ', ...deriveBusinessIdentity({ name: 'Bay Leaf Pizza', postcode: 'B19 9ZZ' }) });
+    const branch = (await sites.findById(site._id).lean())!.businesses[0];
+    await sites.updateOne(
+      { _id: site._id, 'businesses.branchPath': branch.branchPath },
+      { $set: { 'businesses.$.matchStatus': BranchMatchStatus.CONFIRMED, 'businesses.$.businessRef': listing._id } },
+    );
+    await policies.updateOne({ name: 'FeedMeOnline' }, { $set: { status: ProviderPolicyStatus.ALLOWED } });
+    await check();
+    expect(await businesses.findById(listing._id).lean()).toMatchObject({ logoSource: 'website', logoSourceUrl: server.url(FEEDME_IMAGES, '/logos/90001.png') });
+    expect(server.requestsFor(FEEDME_IMAGES).map((r) => r.path)).toEqual(['/robots.txt', '/logos/90001.png']);
+    // Fetching from it doesn't make it a website to import
+    expect(await sites.exists({ domain: FEEDME_IMAGES })).toBeNull();
   });
 
   it('merges a second run into the same candidates instead of duplicating them', async () => {

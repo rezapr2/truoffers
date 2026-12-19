@@ -14,6 +14,7 @@ import { ScraperSettingsService } from '../review/scraper-settings.service';
 import { CRAWL_DEFAULTS } from '../scraper.constants';
 import { DomainRegistryService, ScrapedWebsiteLean } from './domain-registry.service';
 import { FetchDeniedError } from './errors';
+import { KNOWN_ORDERING_PLATFORMS } from './known-platforms';
 import { neverCrawlReason } from './never-crawl';
 import { agreementCoversRobots, providerPermitsCrawling } from './provider-permission';
 import { RobotsService } from './robots.service';
@@ -53,6 +54,8 @@ export interface GateContext {
   siteDomain: string;
   adapterKey?: string;
   checkRobots: boolean;
+  // The request is for the takeaway's logo, which its ordering platform may host (platformLogos)
+  logo?: boolean;
   signal?: AbortSignal;
   // Rate limiting for requests the gate makes itself (robots.txt).
   throttle?: (url: URL) => Promise<void>;
@@ -67,6 +70,13 @@ export interface HostCrawlPolicy {
 }
 
 type ConfigLean = DomainCrawlConfig & { _id: Types.ObjectId };
+
+// Where the ordering platform behind a website keeps its clients' logos, and whether they may be fetched from there.
+export interface PlatformLogos {
+  platform: string;
+  hosts: string[];
+  allowed: boolean;
+}
 
 // Why robots.txt isn't applied to a website, for the run log.
 export interface RobotsException {
@@ -125,6 +135,27 @@ export class CrawlGateService {
     return { scope: 'provider', note: policy.robotsOverride.note, recordedAt: policy.robotsOverride.recordedAt, providerName: policy.name };
   }
 
+  /**
+   * The image hosts of the ordering platform behind a website, when the platform keeps its clients' logos there
+   * instead of on their websites. Only an explicitly allowed policy lets the robot fetch from them: crawling the
+   * takeaway's own website under an "unknown" policy says nothing about the platform's servers. Null when the
+   * website is on no such platform.
+   */
+  async platformLogos(siteDomain: string): Promise<PlatformLogos | null> {
+    const site = await this.registry.siteFor(siteDomain);
+    const policy = site?.providerRef ? await this.policies.findById(site.providerRef).select('name status').lean() : null;
+    const platform = policy && KNOWN_ORDERING_PLATFORMS.find((p) => p.name.toLowerCase() === policy.name.toLowerCase());
+    if (!platform?.logoHosts) return null;
+    return { platform: platform.name, hosts: platform.logoHosts, allowed: policy!.status === ProviderPolicyStatus.ALLOWED };
+  }
+
+  // A platform's image host that opted out or was paused is as off limits as any other website.
+  private async isPlatformLogoHost(host: string, siteDomain: string): Promise<boolean> {
+    const logos = await this.platformLogos(siteDomain);
+    if (!logos?.allowed || !logos.hosts.includes(host)) return false;
+    return !(await this.registry.activeOptOutFor(host)) && !(await this.crawlPolicyFor(host)).paused;
+  }
+
   // Site-level checks, used before a run starts and on every request.
   async assertSiteCrawlable(siteDomain: string, adapterKey?: string): Promise<ScrapedWebsiteLean> {
     const settings = await this.settings.get();
@@ -177,21 +208,23 @@ export class CrawlGateService {
     if (blocked) throw new CrawlDeniedError('never_crawl', blocked);
 
     const domain = siteDomainOf(url.hostname);
-    if (domain !== ctx.siteDomain) {
+    const onPlatform = !!ctx.logo && domain !== ctx.siteDomain && (await this.isPlatformLogoHost(domain, ctx.siteDomain));
+    if (domain !== ctx.siteDomain && !onPlatform) {
       // Following a link or redirect to another domain never authorises it.
       await this.registry.registerDiscovered(url, ctx.siteDomain);
       throw new CrawlDeniedError('cross_site', `${url.toString()} is on ${domain}, outside ${ctx.siteDomain}`);
     }
 
-    const site = await this.assertSiteCrawlable(domain, ctx.adapterKey);
+    const site = await this.assertSiteCrawlable(ctx.siteDomain, ctx.adapterKey);
 
     const policy = await this.crawlPolicyFor(url.hostname);
     const blockedPath = policy.blockedPaths.find((prefix) => url.pathname.startsWith(prefix));
     if (blockedPath) throw new CrawlDeniedError('blocked_path', `${url.pathname} is blocked (${blockedPath})`);
 
     // Everything above still applies. Only robots.txt is set aside, and only where the website's owner, or the
-    // provider that hosts it under a written agreement, has consented in writing; the rate limit stays.
-    if (ctx.checkRobots && !(await this.robotsExceptionFor(site))) {
+    // provider that hosts it under a written agreement, has consented in writing; the rate limit stays. Neither
+    // consent is about the platform's image host, so its own robots.txt always applies.
+    if (ctx.checkRobots && (onPlatform || !(await this.robotsExceptionFor(site)))) {
       const rules = await this.robots.rulesFor(url, {
         signal: ctx.signal,
         beforeRequest: async (hop) => {

@@ -4,7 +4,7 @@ import { logoCandidates } from '../../../../src/scraper/extraction/logo';
 import { prepareLogo } from '../../../../src/scraper/lifecycle/website-logos';
 
 const PAGE = 'https://www.curryhouse.test/';
-const candidates = (html: string) => logoCandidates(cheerio.load(html), PAGE, 'curryhouse.test');
+const candidates = (html: string, platformHosts?: string[]) => logoCandidates(cheerio.load(html), PAGE, 'curryhouse.test', platformHosts);
 
 const image = (width: number, height: number, background: { r: number; g: number; b: number; alpha: number }, format: 'png' | 'jpeg' = 'png') =>
   sharp({ create: { width, height, channels: 4, background } })[format]().toBuffer();
@@ -53,6 +53,31 @@ describe('logo candidates on a homepage', () => {
       <footer><img class="logo" src="/img/fhrs-logo.png"></footer>
       <link rel="apple-touch-icon" href="https://static.sitebuilder.test/default-icon.png">`);
     expect(found).toEqual([]);
+  });
+
+  it("takes a logo its ordering platform hosts, but not the platform's own or another company's", () => {
+    const feedMe = ['images.feedmeonline.co.uk'];
+    const direct = '<section id="hero"><img src="https://images.feedmeonline.co.uk/logos/90001.png" alt="Curry House"></section>';
+    const found = [{ url: 'https://images.feedmeonline.co.uk/logos/90001.png', method: 'html:header_logo' }];
+    expect(candidates(direct, feedMe)).toEqual(found);
+    // The same bucket read through S3's own address: fetched from the platform's host, never from all of S3
+    expect(candidates(direct.replace('images.', 's3.eu-west-1.amazonaws.com/images.'), feedMe)).toEqual(found);
+    expect(candidates(direct.replace('images.feedmeonline.co.uk', 's3.eu-west-1.amazonaws.com/images.someone-else.co.uk'), feedMe)).toEqual([]);
+    expect(candidates(direct.replace('logos/90001', 'logos/feedme-logo'), feedMe)).toEqual([]);
+    // Only for websites on that platform
+    expect(candidates(direct)).toEqual([]);
+  });
+
+  it('takes a picture of the takeaway in its structured data when it is the logo', () => {
+    const page = (image: unknown, type = 'Restaurant') =>
+      `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': type, name: 'Curry House', image })}</script>`;
+    expect(candidates(page(['https://assets.foodhub.com/static/1/img/logo.jpg']), ['assets.foodhub.com'])).toEqual([
+      { url: 'https://assets.foodhub.com/static/1/img/logo.jpg', method: 'jsonld:image' },
+    ]);
+    expect(candidates(page({ '@type': 'ImageObject', url: '/img/logo.png' }))).toHaveLength(1);
+    // A photo of the shop, a card scheme's logo, and a logo that isn't the business's
+    expect(candidates(page(['/img/shopfront.jpg', '/img/visa-logo.png']))).toEqual([]);
+    expect(candidates(page('/img/logo.png', 'Product'))).toEqual([]);
   });
 
   it('keeps a takeaway logo whose name happens to contain a word like "apple"', () => {

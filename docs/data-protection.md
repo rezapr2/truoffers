@@ -87,7 +87,7 @@ sole trader or partnership, or where contact details identify a person.
 | --- | --- | --- |
 | Business name, phone number, address and postcode | Contact and footer blocks, structured data (JSON-LD) | `ScrapedWebsite.businesses[].extracted`; `Business` once an admin creates or links a listing |
 | Opening hours | The same blocks, and structured data | `ScrapedWebsite.businesses[].extracted`; `Business.openingHours` as soon as the website is matched to a listing, without a review. Removed on an opt-out |
-| The business's logo. Not personal data, unless it shows a person, such as the owner's face | The homepage only: the logo it declares in its structured data, the logo in its header, or the icon it gives phones; only images on the website's own domain | `Business.logoUrl`: our own copy, a square PNG at most 512 pixels across, as soon as the website is matched to a listing that has no logo a person uploaded, without a review. The address of the image on the website in `Business.logoSourceUrl` (internal); a logo a person took off in `Business.logoRejectedUrl` (internal), so it isn't taken again. Removed, and our copy deleted, on an opt-out |
+| The business's logo. Not personal data, unless it shows a person, such as the owner's face | The homepage only: the logo it declares in its structured data, the logo in its header, or the icon it gives phones; only images on the website's own domain or, for a website on an ordering platform whose policy an administrator has allowed, on the image host that platform keeps its clients' logos on | `Business.logoUrl`: our own copy, a square PNG at most 512 pixels across, as soon as the website is matched to a listing that has no logo a person uploaded, without a review. The address of the image on the website in `Business.logoSourceUrl` (internal); a logo a person took off in `Business.logoRejectedUrl` (internal), so it isn't taken again. Removed, and our copy deleted, on an opt-out |
 | Offer terms (title, discount, dates, promo code, conditions) | Offer and menu pages | `ExtractedOfferCandidate`; `Offer` once approved |
 | Short page excerpts supporting each extracted value | The same pages | `sources[].excerpt` and `evidence` on candidates and imported offers |
 | Adapter builder output: offer excerpts (up to 300 characters) and, in test results, the branch name, phone, address and postcode each example website showed | Example websites an administrator picked | `WebsiteFingerprint.examples`; `ScraperAdapter.testResults` |
@@ -125,7 +125,10 @@ The robot does not collect:
   stored; only the offers extracted from it, with short excerpts, are kept.
 - **One image per website, and rarely.** The logo is fetched only for a website matched to a
   listing that needs one: at most 4 images per check, from the website's own domain, through the
-  same permission checks, robots.txt and rate limit as pages. It isn't fetched again while the
+  same permission checks, robots.txt and rate limit as pages. Where an ordering platform hosts its
+  clients' logos, the image comes from that platform's image host instead, only while an
+  administrator has the platform's policy set to allowed, and always subject to that host's own
+  robots.txt. Nothing else is fetched from it. The logo isn't fetched again while the
   website shows the same one. Only a resized copy is stored, never the original file.
 - **Claim links are never stored.** Only a hash is kept. The messages an administrator copies are
   generated on the spot and not saved.

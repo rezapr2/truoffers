@@ -208,7 +208,12 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
   Google's are dropped if it hasn't confirmed them for 30 days, as its terms require (`src/opening-hours`).
 - **Logos** — owners upload one in the dashboard and admins in the business drawer. A listing matched to
   a website without one gets the website's logo from the import robot: the logo in its structured data or
-  header, or the icon it gives phones (same domain only; no SVG). It's stored as our own square PNG, a
+  header, or the icon it gives phones (no SVG). The image has to be on the website's own domain. Foodhub and
+  FeedMeOnline keep their clients' logos on their own image hosts (`logoHosts` in
+  `scraper/safety/known-platforms.ts`): the robot takes a logo from there only once the platform's policy is
+  *allowed* at `/admin/scraper/policies`, and the run's log says so when that is what it's waiting for. When an
+  admin matches or creates the listing after a run, the website is checked again within about 5 minutes to get
+  the logo. It's stored as our own square PNG, a
   wordmark centred on its own background colour so the round badge doesn't cut it off. An uploaded logo is
   never replaced, and one a person removes isn't taken again (`scraper/lifecycle/website-logos.ts`).
 - **Food hygiene ratings** — each takeaway is matched to the Food Standards Agency's register by name

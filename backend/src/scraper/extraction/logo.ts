@@ -1,11 +1,12 @@
 import type { CheerioAPI } from 'cheerio';
 import type { Element } from 'domhandler';
 import { normaliseUrl, siteDomainOf } from '../safety/url';
+import { bucketDomainOf } from './embedded-data';
 import { BUSINESS_TYPE, jsonLdNodes } from './jsonld';
 
 export interface LogoCandidate {
   url: string;
-  // Where on the homepage it was found: jsonld:logo, html:header_logo, html:apple_touch_icon or html:icon
+  // Where on the homepage it was found: jsonld:logo, jsonld:image, html:header_logo, html:apple_touch_icon or html:icon
   method: string;
 }
 
@@ -67,20 +68,33 @@ function iconSize(sizes: string | undefined): number {
 
 /**
  * Where a takeaway's homepage shows its logo, best first: the logo it declares for search engines, the logo in its
- * header, then the icons it gives phones. Only images on the website's own domain, in a format we can keep.
+ * header, then the icons it gives phones. Only images in a format we can keep, on the website's own domain or, for a
+ * website on an ordering platform that hosts its clients' logos, on that platform's image hosts.
  */
-export function logoCandidates($: CheerioAPI, pageUrl: string, siteDomain: string): LogoCandidate[] {
+export function logoCandidates($: CheerioAPI, pageUrl: string, siteDomain: string, platformHosts: readonly string[] = []): LogoCandidate[] {
   const found: LogoCandidate[] = [];
+  const onPlatform = (url: URL) => platformHosts.includes(siteDomainOf(url.hostname));
+  const resolve = (raw: string): URL | null => {
+    try {
+      const url = new URL(normaliseUrl(raw.trim(), pageUrl));
+      // A platform's bucket read through S3's own address: the same image is on the platform's host
+      const bucket = bucketDomainOf(url);
+      if (!bucket || !platformHosts.includes(bucket)) return url;
+      return new URL(`https://${bucket}${url.pathname.slice(bucket.length + 1)}${url.search}`);
+    } catch {
+      return null;
+    }
+  };
   const add = (raw: unknown, method: string) => {
     if (typeof raw !== 'string' || !raw.trim() || raw.trim().startsWith('data:') || found.length >= MAX_CANDIDATES) return;
-    let url: URL;
-    try {
-      url = new URL(normaliseUrl(raw.trim(), pageUrl));
-    } catch {
-      return;
-    }
-    if (UNUSABLE_FORMAT.test(url.pathname) || siteDomainOf(url.hostname) !== siteDomain) return;
+    const url = resolve(raw);
+    if (!url || UNUSABLE_FORMAT.test(url.pathname) || (siteDomainOf(url.hostname) !== siteDomain && !onPlatform(url))) return;
     if (!found.some((c) => c.url === url.toString())) found.push({ url: url.toString(), method });
+  };
+  // A platform's host carries the platform's own name, which says nothing about whose logo the image is
+  const nameOf = (source: string) => {
+    const url = resolve(source);
+    return url && onPlatform(url) ? url.pathname : source;
   };
 
   // 1. Structured data: { "@type": "Restaurant", "logo": "..." }, an ImageObject, or a reference to one
@@ -93,6 +107,16 @@ export function logoCandidates($: CheerioAPI, pageUrl: string, siteDomain: strin
       add(logo && typeof logo === 'object' ? (logo.contentUrl ?? logo.url) : logo, 'jsonld:logo');
     }
   }
+  // Some declare their logo as the takeaway's picture instead ("image": [".../img/logo.jpg"])
+  for (const node of nodes) {
+    if (!node.types.some((t) => BUSINESS_TYPE.test(t))) continue;
+    for (const image of [node.data.image].flat()) {
+      const source = image && typeof image === 'object' ? (image.contentUrl ?? image.url) : image;
+      if (typeof source !== 'string') continue;
+      const path = resolve(source)?.pathname ?? '';
+      if (/logo/i.test(path) && !SOMEONE_ELSES.test(path)) add(source, 'jsonld:image');
+    }
+  }
 
   // 2. The logo in the header (or anywhere but the footer), unless it's another company's badge or links elsewhere
   const marked = $(MARKED_AS_LOGO).toArray() as Element[];
@@ -102,7 +126,7 @@ export function logoCandidates($: CheerioAPI, pageUrl: string, siteDomain: strin
     if ($img.closest(FOOTER).length) continue;
     const source = imageSource($, img);
     if (!source) continue;
-    const described = [source, $img.attr('alt'), $img.attr('class'), $img.attr('id'), $img.attr('title')].join(' ');
+    const described = [nameOf(source), $img.attr('alt'), $img.attr('class'), $img.attr('id'), $img.attr('title')].join(' ');
     if (SOMEONE_ELSES.test(described)) continue;
     const link = $img.closest('a[href]').attr('href');
     if (link) {

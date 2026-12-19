@@ -1,6 +1,7 @@
-import type { FilterQuery, Model } from 'mongoose';
+import type { FilterQuery, Model, Types } from 'mongoose';
 import type { StorageService } from '../platform/storage.service';
 import type { BusinessDocument } from '../schemas/business.schema';
+import type { ScrapedWebsiteDocument } from '../schemas/scraped-website.schema';
 
 /**
  * Logos the robot takes from takeaways' websites (scraper/lifecycle/website-logos.ts) are our own copies. These
@@ -24,4 +25,21 @@ export async function dropWebsiteLogos(businesses: Model<BusinessDocument>, stor
   );
   for (const url of new Set(taken.map((b) => b.logoUrl))) await releaseWebsiteLogo(businesses, storage, url);
   return taken.length;
+}
+
+/**
+ * A person just matched this listing to a website. The logo is only taken while the website is checked, and that
+ * check is already over, so the next one is made due now instead of tomorrow (the scheduler looks every 5 minutes).
+ * A website that isn't checked any more stays so, and one that is failing, or turned our browser away, keeps its
+ * backoff.
+ */
+export async function checkSoonForLogo(
+  businesses: Model<BusinessDocument>,
+  sites: Model<ScrapedWebsiteDocument>,
+  siteId: Types.ObjectId,
+  businessId: Types.ObjectId,
+): Promise<void> {
+  if (!(await businesses.exists({ _id: businessId, logoUrl: { $in: [null, ''] } }))) return;
+  const now = new Date();
+  await sites.updateOne({ _id: siteId, nextCheckAt: { $gt: now }, failureCount: { $in: [null, 0] }, renderBlockedAt: null }, { $set: { nextCheckAt: now } });
 }

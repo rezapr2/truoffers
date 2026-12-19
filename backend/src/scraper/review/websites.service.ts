@@ -14,6 +14,7 @@ import {
   ProviderPolicyBasis,
   ProviderPolicyStatus,
 } from '../../common/scraper.enums';
+import { checkSoonForLogo } from '../../common/website-logo';
 import { storeCollectedHours } from '../../opening-hours/collected-hours';
 import { Business, BusinessDocument } from '../../schemas/business.schema';
 import { DomainCrawlConfig, DomainCrawlConfigDocument } from '../../schemas/domain-crawl-config.schema';
@@ -414,6 +415,7 @@ export class WebsitesService {
       },
     );
     if (businessRef && branch.extracted?.openingHours) await storeCollectedHours(this.businesses, businessRef, 'website', branch.extracted.openingHours);
+    if (businessRef) await checkSoonForLogo(this.businesses, this.sites, site._id, businessRef);
     if (status === BranchMatchStatus.REJECTED) {
       await this.candidates.updateMany(
         { scrapedWebsiteRef: site._id, branchPaths: [branchPath], status: CandidateStatus.PENDING_REVIEW },

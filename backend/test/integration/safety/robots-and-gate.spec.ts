@@ -16,6 +16,7 @@ import { createSafetyHarness, SafetyHarness } from '../../helpers/safety-harness
 
 const SITE = 'robots-lab.test';
 const OTHER = 'elsewhere.test';
+const FEEDME_IMAGES = 'images.feedmeonline.co.uk';
 const RUN = '64b000000000000000000001';
 
 const page = (body: string, head = '') => `<!doctype html><html><head><title>Lab</title>${head}</head><body>${body}</body></html>`;
@@ -26,7 +27,10 @@ describe('robots, page directives and the crawl gate', () => {
 
   beforeAll(async () => {
     server = await startFixtureServer();
-    h = await createSafetyHarness({ fixtureHosts: [SITE, `www.${SITE}`, OTHER, 'sub.robots-lab.test'] });
+    h = await createSafetyHarness({
+      fixtureHosts: [SITE, `www.${SITE}`, OTHER, 'sub.robots-lab.test', FEEDME_IMAGES],
+      resolverOverrides: { [FEEDME_IMAGES]: ['127.0.0.1'] },
+    });
   });
   afterAll(async () => {
     await h.close();
@@ -173,6 +177,44 @@ describe('robots, page directives and the crawl gate', () => {
         status: ScraperAdapterStatus.PAUSED,
       });
       await expect(h.gate.assertSiteCrawlable(SITE, 'generic-html')).rejects.toMatchObject({ denial: 'adapter_paused' });
+    });
+
+    describe('a logo on the ordering platform’s image host', () => {
+      const logo = () => url('/logos/1.png', FEEDME_IMAGES);
+      const logoCtx = { ...ctx, logo: true };
+      const allowed = { status: ProviderPolicyStatus.ALLOWED, basis: ProviderPolicyBasis.WRITTEN_AGREEMENT, agreementReference: 'FM-2026-01' };
+      const refused = (context: typeof ctx = logoCtx, target = logo()) =>
+        expect(h.gate.assertRequestAllowed(target, context)).rejects.toMatchObject({ denial: 'cross_site' });
+
+      it('is fetched only for a website on that platform, and only while its policy is allowed', async () => {
+        const policy = await h.models.policies.create({ name: 'FeedMeOnline', ...allowed });
+        await h.authorise(SITE, { providerRef: policy._id });
+        await expect(h.gate.assertRequestAllowed(logo(), logoCtx)).resolves.toBeUndefined();
+        // Pages, and the platform's other hosts, stay out of reach
+        await refused(ctx);
+        await refused(logoCtx, url('/logos/1.png', 'www.feedmeonline.co.uk'));
+
+        await h.models.policies.updateOne({ _id: policy._id }, { $set: { status: ProviderPolicyStatus.UNKNOWN } });
+        await refused();
+        const other = await h.models.policies.create({ name: 'Grub24', ...allowed });
+        await h.models.sites.updateOne({ domain: SITE }, { $set: { providerRef: other._id } });
+        await refused();
+      });
+
+      it('is left alone when the image host opted out, is paused, or disallows it in robots.txt', async () => {
+        // The agreement's robots.txt exception is for the takeaways' websites, not the platform's own host
+        const robotsOverride = { note: 'Agreed in writing', recordedBy: '64b0000000000000000000aa', recordedAt: new Date() };
+        const policy = await h.models.policies.create({ name: 'FeedMeOnline', ...allowed, robotsOverride });
+        await h.authorise(SITE, { providerRef: policy._id });
+        await h.models.optOuts.create({ domain: FEEDME_IMAGES, activeKey: FEEDME_IMAGES, source: OptOutSource.ADMIN });
+        await refused();
+        await h.models.optOuts.deleteMany({});
+        await h.models.configs.create({ domain: FEEDME_IMAGES, paused: true });
+        await refused();
+        await h.models.configs.deleteMany({});
+        server.route(FEEDME_IMAGES, '/robots.txt', (_req, res) => res.writeHead(200).end('User-agent: *\nDisallow: /logos'));
+        await expect(h.gate.assertRequestAllowed(logo(), logoCtx)).rejects.toMatchObject({ denial: 'robots_disallowed' });
+      });
     });
 
     describe('a robots.txt exception, on the website owner’s written consent', () => {

@@ -8,6 +8,7 @@ import { pageDirectives } from '../safety/robots-directives';
 import { RobotsService } from '../safety/robots.service';
 import { SafeFetchResult, SafeFetchService } from '../safety/safe-fetch.service';
 import { pageKey, parseCrawlUrl, registrableDomainOf, siteDomainOf } from '../safety/url';
+import { LOGO_LIMITS } from '../scraper.constants';
 import type { ScraperSettingsService } from '../review/scraper-settings.service';
 
 export interface PageLoaderDeps {
@@ -72,6 +73,9 @@ export class PageLoader {
    * An image (the takeaway's logo) through the same gate, robots.txt and rate limit; not counted against the page
    * cap. Null when it may not be fetched or isn't there: a missing logo never fails the run. A cancelled run, an
    * emergency stop or a paused website still stops it.
+   *
+   * Waits for the rate limit here, however slow the website asks us to be. Handing the job back instead would start
+   * the stage over without the images it had already read: with a second image to try, it would never finish.
    */
   async fetchImage(url: string): Promise<Buffer | null> {
     const settings = await this.deps.settings.get();
@@ -81,8 +85,12 @@ export class PageLoader {
         signal: this.ctx.signal,
         extraNeverCrawlDomains: settings.extraNeverCrawlDomains,
         beforeRequest: async (hop) => {
-          await this.deps.gate.assertRequestAllowed(hop, this.gateContext());
-          await this.throttle(hop, true);
+          await this.deps.gate.assertRequestAllowed(hop, {
+            ...this.gateContext(),
+            logo: true,
+            throttle: (robotsTxt) => this.throttle(robotsTxt, false, LOGO_LIMITS.maxWaitMs),
+          });
+          await this.throttle(hop, true, LOGO_LIMITS.maxWaitMs);
         },
       });
       if (response.status < 200 || response.status >= 300 || !response.raw?.length) return this.skip(url, `answered ${response.status}`);
@@ -134,7 +142,7 @@ export class PageLoader {
 
   // robots.txt requests use the plain rate limit; page requests also honour a stricter Crawl-delay,
   // read from the cache the gate has just filled (never fetched here, which would recurse).
-  private async throttle(url: URL, withCrawlDelay = false): Promise<void> {
+  private async throttle(url: URL, withCrawlDelay = false, inlineMaxMs?: number): Promise<void> {
     const policy = await this.deps.gate.crawlPolicyFor(url.hostname);
     let interval = policy.rateLimitMs;
     if (withCrawlDelay) {
@@ -143,6 +151,7 @@ export class PageLoader {
     }
     await this.deps.rateLimiter.acquire(DomainRateLimiter.key(registrableDomainOf(url.hostname)), interval, {
       signal: this.ctx.signal,
+      inlineMaxMs,
     });
   }
 

@@ -319,7 +319,12 @@ export class PipelineService {
 
     await ctx.progress(2, 3, 'Reading loaded pages');
     const extracted = await this.extractLoaded(loader, plan, adapter, wctx);
-    const logos = logoCandidates(homepage.$, homepage.finalUrl, site.domain);
+    const platform = await this.gate.platformLogos(site.domain);
+    const shown = logoCandidates(homepage.$, homepage.finalUrl, site.domain, platform?.hosts);
+    const logos = platform && !platform.allowed ? shown.filter((c) => siteDomainOf(new URL(c.url).hostname) === site.domain) : shown;
+    if (platform && logos.length < shown.length) {
+      await ctx.log(`The logo is on ${platform.platform}'s image host, which is read only once ${platform.platform}'s provider policy is allowed`);
+    }
     const output: AnalyseOutput = { ...extracted, adapterId: adapter.id, adapterVersion: adapter.version, homepageUrl, plan, logos };
     return {
       output: output as unknown as Record<string, unknown>,

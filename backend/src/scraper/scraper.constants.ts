@@ -29,6 +29,8 @@ export const LOGO_LIMITS = {
   size: 512,
   // Images tried per run at most
   maxTries: 4,
+  // Waits for a slow website's rate limit happen in the job, up to the longest there is (a 60 s crawl delay)
+  maxWaitMs: 61_000,
 } as const;
 
 export const ROBOTS_LIMITS = {

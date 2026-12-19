@@ -11,6 +11,7 @@ import {
   OptOutSource,
   RESOLVED_BRANCH_STATUSES,
 } from '../../common/scraper.enums';
+import { checkSoonForLogo } from '../../common/website-logo';
 import { Business, BusinessDocument } from '../../schemas/business.schema';
 import { DomainCrawlConfig, DomainCrawlConfigDocument } from '../../schemas/domain-crawl-config.schema';
 import {
@@ -297,6 +298,7 @@ export class CandidatesService {
     } else {
       await this.sites.updateOne({ _id: site._id, 'businesses.branchPath': { $ne: branchPath } }, { $push: { businesses: { ...entry, matchSignals: [], suggestions: [] } } });
     }
+    await checkSoonForLogo(this.businesses, this.sites, site._id, entry.businessRef);
     await this.audit.record({
       action: AuditAction.CANDIDATE_BUSINESS_ATTACHED,
       targetType: 'ExtractedOfferCandidate',
