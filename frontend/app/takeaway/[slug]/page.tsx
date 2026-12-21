@@ -184,12 +184,12 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 mb-6 flex-wrap">
+      <div className="flex gap-1.5 sm:gap-2 mb-6 overflow-x-auto no-scrollbar">
         {TABS.map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`text-sm font-bold px-5 py-2.5 rounded-full transition-colors cursor-pointer ${
+            className={`flex-1 sm:flex-none whitespace-nowrap text-[13px] sm:text-sm font-bold px-2 sm:px-5 py-2.5 rounded-full transition-colors cursor-pointer ${
               tab === t ? 'bg-tint-blue text-primary' : 'bg-card border border-line hover:border-primary'
             }`}
           >
