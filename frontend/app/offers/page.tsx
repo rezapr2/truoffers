@@ -379,7 +379,7 @@ function OffersPageInner() {
         ) : offers.length > 0 ? (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {offers.map((offer) => (
-              <OfferCard key={offer._id} offer={offer} />
+              <OfferCard key={offer._id} offer={offer} outlineFeatured />
             ))}
           </div>
         ) : (

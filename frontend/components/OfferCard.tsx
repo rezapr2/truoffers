@@ -21,13 +21,18 @@ import { ClockIcon, PinIcon } from './icons';
 export default function OfferCard({
   offer,
   variant = 'default',
+  outlineFeatured = false,
 }: {
   offer: Offer;
   index?: number;
   /** `profile`: on the takeaway's own page, where its name, logo, badges and opening hours are already shown. */
   variant?: 'default' | 'profile';
+  /** Give a featured offer a dashed brand border, so it stands out in a list of offers. */
+  outlineFeatured?: boolean;
 }) {
   const onProfile = variant === 'profile';
+  // The 2px dashed border takes 1px of padding, so a featured card is the same size as the rest
+  const frame = outlineFeatured && offer.featured ? 'border-2 border-dashed border-primary p-[11px]' : 'border border-line p-3';
   const [redeeming, setRedeeming] = useState(false);
   const seen = useRef(false);
   const card = useRef<HTMLElement>(null);
@@ -67,7 +72,7 @@ export default function OfferCard({
   }
 
   return (
-    <article ref={card} onClick={redeem} className="group min-w-0 bg-card border border-line rounded-3xl p-3 flex flex-col cursor-pointer hover:shadow-lg transition-shadow">
+    <article ref={card} onClick={redeem} className={`group min-w-0 bg-card ${frame} rounded-3xl flex flex-col cursor-pointer hover:shadow-lg transition-shadow`}>
       <OfferVisual offer={offer} business={business} className="h-32">
         {/* Four cards to a row leaves about 190px here: one badge and the heart beside the menu, anything more goes below */}
         <div className="absolute top-2.5 left-2.5 flex flex-col items-start gap-1.5">
