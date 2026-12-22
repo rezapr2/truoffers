@@ -198,8 +198,9 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
               tab === t ? 'bg-tint-blue text-primary' : 'bg-card border border-line hover:border-primary'
             }`}
           >
-            {t}
-            {t === 'Offers' && offers.length > 0 ? ` · ${offers.length}` : ''}
+            {t === 'Offers' && offers.length > 0
+              ? `${offers.length} ${offers.length === 1 ? 'Offer' : 'Offers'}`
+              : t}
           </button>
         ))}
       </div>
