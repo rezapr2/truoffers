@@ -42,6 +42,7 @@ import { SettingsService } from '../platform/settings.service';
 import { StorageService } from '../platform/storage.service';
 import { releaseWebsiteLogo } from '../common/website-logo';
 import { PlansService } from '../plans/plans.service';
+import { ReviewsService } from '../reviews/reviews.module';
 import { CreateBusinessDto, CreateMenuItemDto, UpdateBusinessDto, UpdateMenuItemDto } from './businesses.dto';
 
 // Listings are unique by canonical postcode and normalised name.
@@ -120,6 +121,7 @@ export class BusinessesService {
     private readonly settings: SettingsService,
     private readonly plans: PlansService,
     private readonly storage: StorageService,
+    private readonly reviews: ReviewsService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------
@@ -337,6 +339,8 @@ export class BusinessesService {
     if (business.categories.length) {
       await this.categoryModel.updateMany({ _id: { $in: business.categories } }, { $inc: { businessCount: 1 } });
     }
+    // Its Google rating now, not when the nightly sync reaches it (pending listings too, so it is there on approval)
+    this.reviews.syncInBackground(business._id);
     return business;
   }
 

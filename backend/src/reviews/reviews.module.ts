@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectModel, MongooseModule } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Business, BusinessDocument, BusinessSchema } from '../schemas/business.schema';
 import { CurrentUser } from '../common/decorators';
 import { Role } from '../common/enums';
@@ -58,8 +58,20 @@ export class ReviewsService {
     return { mode: 'google', reviews: updated.reviews };
   }
 
-  /** Sync one business: resolve its place ID if needed, then refresh the cache. */
-  private async sync(business: BusinessDocument) {
+  /**
+   * A new listing's rating, fetched without holding up whoever created it: creating a listing never waits on
+   * Google, and a failed lookup only leaves it for the nightly sync.
+   */
+  syncInBackground(businessId: Types.ObjectId | string): void {
+    if (!this.enabled) return;
+    this.businessModel
+      .findById(businessId)
+      .then((business) => (business ? this.sync(business) : undefined))
+      .catch((err) => this.logger.warn(`Review sync failed for new business ${businessId}: ${(err as Error).message}`));
+  }
+
+  /** Sync one business: resolve its place ID if needed, then refresh the cache. Used by the backfill script. */
+  async sync(business: BusinessDocument) {
     if (!business.googlePlaceId) {
       const placeId = await this.findPlaceId(business);
       if (!placeId) {
@@ -154,5 +166,7 @@ export class ReviewsController {
   imports: [MongooseModule.forFeature([{ name: Business.name, schema: BusinessSchema }])],
   controllers: [ReviewsController],
   providers: [ReviewsService],
+  // BusinessesService syncs each listing it creates
+  exports: [ReviewsService],
 })
 export class ReviewsModule {}

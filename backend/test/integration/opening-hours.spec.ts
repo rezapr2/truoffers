@@ -111,5 +111,40 @@ describe('collected opening hours', () => {
       expect(await stored(old)).not.toHaveProperty('openingHours');
       expect(asked).toHaveLength(0);
     });
+
+    describe('for a new listing', () => {
+      const settled = async (b: { _id: unknown }) => {
+        for (let i = 0; i < 100; i++) {
+          const after = await stored(b);
+          if (after.reviews?.lastSync) return after;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        throw new Error('the background sync never finished');
+      };
+
+      it('come in the background', async () => {
+        const business = await listing();
+        expect(new ReviewsService(businesses).syncInBackground(business._id)).toBeUndefined();
+        const after = await settled(business);
+        expect(after).toMatchObject({ googlePlaceId: 'abc', reviews: { rating: 4.5, count: 120 } });
+      });
+
+      it('are not asked for without a key, and a failed request is only logged', async () => {
+        const business = await listing();
+        process.env.GOOGLE_PLACES_API_KEY = '';
+        new ReviewsService(businesses).syncInBackground(business._id);
+        expect(asked).toHaveLength(0);
+
+        process.env.GOOGLE_PLACES_API_KEY = 'test';
+        global.fetch = (async () => {
+          throw new Error('network down');
+        }) as never;
+        const service = new ReviewsService(businesses);
+        const warned = new Promise<string>((resolve) => jest.spyOn((service as any).logger, 'warn').mockImplementation((msg) => resolve(String(msg))));
+        service.syncInBackground(business._id);
+        expect(await warned).toContain('network down');
+        expect((await stored(business)).reviews.rating).toBe(0);
+      });
+    });
   });
 });
