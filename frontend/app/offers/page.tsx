@@ -8,7 +8,8 @@ import { api, ApiError } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { formatPostcode, offersHrefFor, placeName, useSavedLocation } from '@/lib/location';
 import { discountScore, offerBusiness, openStatus } from '@/lib/offer-display';
-import LocationSearch from '@/components/LocationSearch';
+import LocationSelector from '@/components/LocationSelector';
+import SearchBox from '@/components/SearchBox';
 import type { Category, SearchResult, Offer } from '@/lib/types';
 import OfferCard, { OfferCardSkeleton } from '@/components/OfferCard';
 import FlashDealCard from '@/components/FlashDealCard';
@@ -178,8 +179,8 @@ function OffersPageInner() {
   const activeFilters = FILTERS.filter((f) => params.get(f.key) === 'true').length;
   const hasLocation = !!(searchedPostcode || lat) && !locationError;
 
-  // The place these offers are for, shown instead of the search field. Null asks for one: we don't know where the
-  // visitor is, or the postcode in the link doesn't exist.
+  // The place these offers are for, shown above them with a way to change it. Null asks for one in the green hero:
+  // we don't know where the visitor is, or the postcode in the link doesn't exist.
   const place = (() => {
     if (locationError) return null;
     if (searchedPostcode) return saved?.postcode === searchedPostcode ? placeName(saved) : formatPostcode(searchedPostcode);
@@ -199,13 +200,14 @@ function OffersPageInner() {
     setOffersQuery(q);
   }
 
-  // The current filters without a location, for "See offers from everywhere"
-  const everywhereQuery = (() => {
+  /** This page's query with the location in `href` (an offers link) instead of the current one, keeping the filters. */
+  function queryFor(href: string) {
     const q = new URLSearchParams(params.toString());
-    ['postcode', 'lat', 'lng'].forEach((k) => q.delete(k));
-    q.set('anywhere', '1');
-    return q.toString();
-  })();
+    ['postcode', 'lat', 'lng', 'anywhere'].forEach((k) => q.delete(k));
+    new URLSearchParams(href.split('?')[1]).forEach((value, key) => q.set(key, value));
+    return q;
+  }
+  const everywhereHref = '/offers?anywhere=1';
 
   // Everything but cuisine and the filters, for "Clear filters"
   const clearedQuery = (() => {
@@ -216,36 +218,39 @@ function OffersPageInner() {
 
   return (
     <div>
-      <PageHero
-        title={
-          result?.searchedArea && !locationError
+      {place ? (
+        // The filters and offers speak for themselves; the title is there for screen readers and search engines
+        <h1 className="sr-only">
+          {result?.searchedArea
             ? `Offers near ${result.searchedArea}`
-            : searchedPostcode && loading
+            : searchedPostcode
               ? `Offers near ${searchedPostcode.toUpperCase()}`
-            : lat
-              ? 'Offers near you'
-              : 'All live offers'
-        }
-        subtitle="Live deals from takeaways near you — tap a card to see how to redeem it."
-      >
-        <LocationSearch
-          place={place}
-          caption={anywhere && !searchedPostcode && !lat ? 'Offers from' : undefined}
-          defaultValue={searchedPostcode ?? ''}
-          initialError={locationError}
-        />
-        {(searchedPostcode || lat) && !locationError ? (
-          <Link href={`/offers?${everywhereQuery}`} className="inline-block mt-4 text-sm font-bold text-leaf hover:text-sun">
-            See offers from everywhere
-          </Link>
-        ) : anywhere && saved ? (
-          <Link href={offersHrefFor(saved)} className="inline-block mt-4 text-sm font-bold text-leaf hover:text-sun">
-            Show offers near {saved.label}
-          </Link>
-        ) : null}
-      </PageHero>
+              : lat
+                ? 'Offers near you'
+                : 'All live offers'}
+        </h1>
+      ) : (
+        <PageHero title="All live offers" subtitle="Live deals from takeaways near you — tap a card to see how to redeem it.">
+          <SearchBox tone="dark" defaultValue={searchedPostcode ?? ''} initialError={locationError} />
+        </PageHero>
+      )}
 
-      <div className="mx-auto max-w-7xl px-5 md:px-10 py-8">
+      <div className={`mx-auto max-w-7xl px-5 md:px-10 pb-8 ${place ? 'pt-4 md:pt-6' : 'pt-8'}`}>
+      {place && (
+        <div className="mb-4 md:mb-5">
+          <LocationSelector
+            place={place}
+            onChoose={(href) => setOffersQuery(queryFor(href))}
+            other={
+              searchedPostcode || lat
+                ? { label: 'See offers from everywhere', hint: 'All live offers in the UK', href: everywhereHref, everywhere: true }
+                : anywhere && saved
+                  ? { label: `Show offers near ${placeName(saved)}`, hint: 'Back to your saved location', href: offersHrefFor(saved) }
+                  : undefined
+            }
+          />
+        </div>
+      )}
       {/* Cuisines: one row that scrolls sideways */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-5 px-5 md:mx-0 md:px-0 pb-1">
         {[{ _id: 'all', slug: '', name: 'All cuisines' } as Pick<Category, '_id' | 'slug' | 'name'>, ...categories].map((cat) => {
@@ -388,7 +393,7 @@ function OffersPageInner() {
               area={hasLocation ? (result?.searchedArea ?? 'you') : null}
               filtered={activeFilters > 0 || !!activeCategory}
               onClearFilters={() => setOffersQuery(clearedQuery)}
-              widerHref={`/offers?${everywhereQuery}`}
+              widerHref={`/offers?${queryFor(everywhereHref)}`}
               nearbyCount={result?.businesses.length ?? 0}
             />
           )

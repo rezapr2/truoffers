@@ -14,13 +14,11 @@ type SearchBoxProps = React.ComponentProps<typeof SearchBox>;
  */
 export default function LocationSearch({
   place,
-  caption = 'Offers near',
   href,
   ...search
 }: Omit<SearchBoxProps, 'tone' | 'autoFocus' | 'onDone' | 'cancelLabel' | 'onCancel'> & {
   /** The place to show, or null to ask for one. */
   place: string | null;
-  caption?: string;
   /** Adds a "Find offers" button that goes here. */
   href?: string;
 }) {
@@ -54,7 +52,7 @@ export default function LocationSearch({
       {/* Phones with both buttons: the room goes to the postcode, which must never be cut off */}
       <PinIcon className={`w-5 h-5 text-primary flex-none ${href ? 'hidden sm:block' : ''}`} />
       <div className="flex-1 min-w-0 leading-tight">
-        <div className="text-[12px] font-bold text-muted truncate">{caption}</div>
+        <div className="text-[12px] font-bold text-muted truncate">Offers near</div>
         <div className={`font-extrabold sm:truncate ${xl ? 'text-base md:text-lg' : 'text-base'}`}>{place}</div>
       </div>
       <button

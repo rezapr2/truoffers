@@ -338,7 +338,8 @@ export function Tag({ children, tone = 'neutral' }: { children: ReactNode; tone?
 
 // ---- Overlays -----------------------------------------------------------------------------------------
 
-function useEscape(onClose: () => void, open: boolean) {
+/** Escape closes an overlay, and the page behind it doesn’t scroll while it is open. */
+export function useEscape(onClose: () => void, open: boolean) {
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => e.key === 'Escape' && onClose();

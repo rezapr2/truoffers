@@ -1,19 +1,12 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { api, ApiError } from '@/lib/api';
-import { track } from '@/lib/analytics';
-import { locate, rememberPostcode, setLocation } from '@/lib/location';
+import { setLocation } from '@/lib/location';
 import { goTo } from '@/lib/navigate';
+import { checkPostcode, chooseCurrentLocation, choosePostcode, chooseTown, isDistrict, PlaceError, suggest, useSuggestions } from '@/lib/place-search';
 import { addRecentSearch, clearRecentSearches, recentSearches, type RecentSearch } from '@/lib/recent-searches';
 import { ClockIcon, CloseIcon, PinIcon, SearchIcon, StoreIcon } from './icons';
-
-interface Suggestions {
-  postcodes: string[];
-  towns: { name: string; area: string }[];
-  takeaways: { name: string; slug: string; town?: string; area?: string }[];
-}
 
 interface Option {
   id: string;
@@ -23,11 +16,6 @@ interface Option {
   icon: 'pin' | 'store' | 'clock';
   go: () => void;
 }
-
-// A whole postcode or district; anything starting like one (letters then a digit) is treated as a postcode
-const FULL_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
-const OUTWARD_CODE = /^[A-Z]{1,2}\d[A-Z\d]?$/i;
-const POSTCODE_START = /^[A-Z]{1,2}\d/i;
 
 const ICONS = { pin: PinIcon, store: StoreIcon, clock: ClockIcon };
 
@@ -67,7 +55,7 @@ export default function SearchBox({
   const listId = useId();
   const [text, setText] = useState(defaultValue);
   const [open, setOpen] = useState(false);
-  const [suggestions, setSuggestions] = useState<{ for: string; data: Suggestions } | null>(null);
+  const [data, setSuggestions] = useSuggestions(text);
   const [recent, setRecent] = useState<RecentSearch[]>([]);
   const [active, setActive] = useState(-1);
   const [error, setError] = useState<string | null>(initialError);
@@ -83,34 +71,12 @@ export default function SearchBox({
     setError(initialError);
   }
 
-  // Suggestions, a moment after typing stops
-  useEffect(() => {
-    const q = text.trim();
-    if (q.length < 2) return;
-    const ctrl = new AbortController();
-    const t = setTimeout(() => {
-      api<Suggestions>(`/search/suggest?q=${encodeURIComponent(q)}`, { signal: ctrl.signal })
-        .then((data) => setSuggestions({ for: q, data }))
-        .catch(() => {});
-    }, 180);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-  }, [text]);
-
-  function goPostcode(postcode: string, label = postcode) {
-    rememberPostcode(postcode);
-    addRecentSearch({ label, href: `/offers?postcode=${encodeURIComponent(postcode)}`, kind: 'postcode', postcode });
-    track('postcode_search', { postcodeArea: postcode.split(' ')[0].toUpperCase() });
-    finish(`/offers?postcode=${encodeURIComponent(postcode)}`, label);
+  function goPostcode(postcode: string) {
+    finish(choosePostcode(postcode), postcode);
   }
 
   function goTown(town: { name: string; area: string }) {
-    setLocation({ label: `${town.name} ${town.area}`, postcode: town.area });
-    addRecentSearch({ label: town.name, href: `/offers?postcode=${encodeURIComponent(town.area)}`, kind: 'town', postcode: town.area });
-    track('postcode_search', { postcodeArea: town.area, metadata: { town: town.name } });
-    finish(`/offers?postcode=${encodeURIComponent(town.area)}`, town.name);
+    finish(chooseTown(town), town.name);
   }
 
   function goTakeaway(t: { name: string; slug: string }) {
@@ -132,7 +98,6 @@ export default function SearchBox({
   }
 
   const q = text.trim();
-  const data = suggestions && suggestions.for === q ? suggestions.data : null;
   const options: Option[] =
     q.length < 2
       ? recent.map((r, i) => ({
@@ -152,7 +117,7 @@ export default function SearchBox({
             id: `${listId}-p${i}`,
             group: 'Postcodes',
             label: p,
-            hint: OUTWARD_CODE.test(p) ? `All of ${p}` : undefined,
+            hint: isDistrict(p) ? `All of ${p}` : undefined,
             icon: 'pin' as const,
             go: () => goPostcode(p),
           })),
@@ -183,19 +148,9 @@ export default function SearchBox({
     setBusy(true);
     setError(null);
     try {
-      if (POSTCODE_START.test(q)) {
-        if (!FULL_POSTCODE.test(q) && !OUTWARD_CODE.test(q)) {
-          return setError('That doesn’t look like a UK postcode. Try one like LS6 1AA, or just LS6.');
-        }
-        try {
-          const place = await locate({ postcode: q });
-          return goPostcode(place.postcode, place.postcode);
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 404) return setError(`We couldn’t find ${q.toUpperCase()}. Check the postcode and try again.`);
-          throw err;
-        }
-      }
-      const found = data ?? (await api<Suggestions>(`/search/suggest?q=${encodeURIComponent(q)}`));
+      const postcode = await checkPostcode(q);
+      if (postcode) return goPostcode(postcode);
+      const found = data ?? (await suggest(q));
       const lower = q.toLowerCase();
       const town = found.towns.find((t) => t.name.toLowerCase() === lower) ?? (found.takeaways.length === 0 ? found.towns[0] : undefined);
       if (town) return goTown(town);
@@ -207,8 +162,8 @@ export default function SearchBox({
         return setError('Several takeaways match. Choose one from the list, or search a postcode or town.');
       }
       setError(`Nothing matches “${q}”. Try a postcode like LS6 1AA, a town, or a takeaway’s name.`);
-    } catch {
-      setError('Search isn’t working right now. Please try again.');
+    } catch (err) {
+      setError(err instanceof PlaceError ? err.message : 'Search isn’t working right now. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -227,25 +182,16 @@ export default function SearchBox({
     }
   }
 
-  function useMyLocation() {
-    if (!navigator.geolocation) return setError('Your browser can’t share your location. Enter a postcode instead.');
+  async function useMyLocation() {
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude: lat, longitude: lng } = pos.coords;
-        const place = await locate({ lat, lng }).catch(() => null);
-        setLocation({ label: place?.label || 'Near you', area: place?.area, lat, lng });
-        track('postcode_search', { metadata: { method: 'geolocation' } });
-        setLocating(false);
-        goTo(router, `/offers?lat=${lat}&lng=${lng}`);
-        onDone?.();
-      },
-      () => {
-        setLocating(false);
-        setError('We couldn’t get your location. Enter a postcode instead.');
-      },
-      { timeout: 8000 },
-    );
+    try {
+      goTo(router, await chooseCurrentLocation());
+      onDone?.();
+    } catch (err) {
+      setError(err instanceof PlaceError ? err.message : 'We couldn’t get your location. Enter a postcode instead.');
+    } finally {
+      setLocating(false);
+    }
   }
 
   const xl = size === 'xl';

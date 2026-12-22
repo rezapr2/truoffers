@@ -175,6 +175,25 @@ export const PinIcon = (p: IconProps) => (
   </Icon>
 );
 
+/** The solid pin beside the place the visitor chose. */
+export const PinSolidIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path
+      d="M12 21.5S5 15.6 5 10.2a7 7 0 0 1 14 0c0 5.4-7 11.3-7 11.3Zm0-8.8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"
+      fill="currentColor"
+      fillRule="evenodd"
+      stroke="none"
+    />
+  </Icon>
+);
+
+/** "Use current location". */
+export const LocateIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M19.5 4.5 4.5 10.8l6.4 2.3 2.3 6.4z" fill="currentColor" />
+  </Icon>
+);
+
 export const TicketIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 8.5V7a1.5 1.5 0 0 1 1.5-1.5h13A1.5 1.5 0 0 1 20 7v1.5a2.2 2.2 0 0 0 0 4.4V17a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17v-4.1a2.2 2.2 0 0 0 0-4.4Z" />
