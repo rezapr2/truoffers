@@ -129,11 +129,16 @@ export default function BusinessProfilePage({ params }: { params: Promise<{ slug
                   {status.label}
                 </span>
               )}
-              {chips.map((c) => (
-                <span key={c} className="rounded-full px-3 py-1.5 bg-surface text-ink-soft">
-                  {c}
-                </span>
-              ))}
+              {/* One group, so Delivery and Collection wrap together instead of splitting across lines */}
+              {chips.length > 0 && (
+                <div className="flex gap-2 flex-wrap">
+                  {chips.map((c) => (
+                    <span key={c} className="rounded-full px-3 py-1.5 bg-surface text-ink-soft">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
