@@ -8,6 +8,7 @@ import { BusinessStatus, isVerifiedLevel, PromotionPlacement, PUBLIC_OFFER_STATU
 import { autocompletePostcodes, geocodePostcode, lookupPostcode, outwardCode, PlaceLookup, POSTCODE_START, reversePostcode } from '../common/postcode.util';
 import { Area, AreaDocument } from '../schemas/taxonomy.schema';
 import { offerSlug, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
+import { shownNear } from '../common/search-radius';
 import { PlansService } from '../plans/plans.service';
 import { PromotionsService } from '../promotions/promotions.service';
 
@@ -16,6 +17,7 @@ export interface SearchParams {
   lat?: number;
   lng?: number;
   category?: string;
+  /** The visitor's own limit; each takeaway's search radius applies whatever it is */
   radiusKm?: number;
   discountType?: string;
   delivery?: boolean;
@@ -140,9 +142,7 @@ export class SearchService {
     }
     if (!area && params.postcode) area = outwardCode(params.postcode);
 
-    const radiusMeters = (params.radiusKm || 8) * 1000;
-
-    // 1. Nearby live businesses
+    // 1. Live businesses whose search radius reaches the visitor
     const businessFilter: Record<string, unknown> = { status: BusinessStatus.ACTIVE };
     if (params.verifiedOnly) businessFilter.verificationLevel = { $gte: VerificationLevel.VERIFIED };
     let category: CategoryDocument | null = null;
@@ -154,15 +154,7 @@ export class SearchService {
     let businesses: NearbyBusiness[];
     if (lng != null && lat != null) {
       businesses = await this.businessModel.aggregate([
-        {
-          $geoNear: {
-            near: { type: 'Point', coordinates: [lng, lat] },
-            distanceField: 'distanceMeters',
-            maxDistance: radiusMeters,
-            query: businessFilter,
-            spherical: true,
-          },
-        },
+        ...shownNear([lng, lat], businessFilter, params.radiusKm ? params.radiusKm * 1000 : undefined),
         { $limit: 200 },
       ]);
     } else {

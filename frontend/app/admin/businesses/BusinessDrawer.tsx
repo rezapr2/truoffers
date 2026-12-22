@@ -31,6 +31,8 @@ interface BusinessDetail {
     logoSource?: 'website';
     delivery?: boolean;
     collection?: boolean;
+    // How far from a customer's postcode it is shown; absent: defaultSearchRadiusMiles
+    searchRadiusMiles?: number;
     openingHours?: Record<string, string>;
     openingHoursSource?: HoursSource;
     openingHoursCheckedAt?: string;
@@ -60,6 +62,7 @@ interface BusinessDetail {
     members: { userId: string; role: string; addedAt?: string; user?: { _id: string; name: string; email: string; status: string; lastLoginAt?: string } }[];
   };
   orderLinkCheck: string;
+  defaultSearchRadiusMiles: number;
   offers: { _id: string; title: string; status: string; displayLabel: string; origin?: string; external?: { provider: string }; impressions: number; orderClicks: number; createdAt: string }[];
   subscription?: { _id: string; planKey: string; status: string; interval: string; price: number; comp?: boolean; currentPeriodEnd?: string; cancelAtPeriodEnd?: boolean };
   payments: { _id: string; number?: string; description?: string; total: number; status: string; createdAt: string }[];
@@ -82,6 +85,8 @@ const registerUrl = (fhrsId: string) => `https://ratings.food.gov.uk/business/${
 
 /** "5", "Pass", or "Awaiting inspection" from the register's "AwaitingInspection". */
 const ratingText = (rating?: string) => (rating ? humanise(rating.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()) : 'No rating');
+
+const milesText = (miles: number) => `${miles} mile${miles === 1 ? '' : 's'}`;
 
 const TABS = [
   { value: 'overview', label: 'Overview' },
@@ -254,7 +259,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
   const plans = useApi<Plan[]>(can(user, 'billing.manage') ? '/billing/plans?audience=takeaway' : null);
   const action = useAction();
   const [tab, setTab] = useState<Tab>('overview');
-  const [modal, setModal] = useState<null | 'level' | 'suspend' | 'flag' | 'resolve' | 'owner' | 'merge' | 'plan' | 'archive' | 'hygiene'>(null);
+  const [modal, setModal] = useState<null | 'level' | 'suspend' | 'flag' | 'resolve' | 'owner' | 'merge' | 'plan' | 'archive' | 'hygiene' | 'radius'>(null);
   const [text, setText] = useState('');
   const [level, setLevel] = useState(2);
   const [keepOwners, setKeepOwners] = useState(false);
@@ -407,6 +412,27 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
             </div>
           )
         );
+      case 'radius':
+        return (
+          data && (
+            <div className="flex flex-col gap-4">
+              <Field
+                label="Show within (miles)"
+                hint="Customers whose postcode is within this distance of the takeaway see it and its offers in searches, and can get the app’s “new offer near you” alerts about it. It isn’t how far they deliver."
+                required
+              >
+                <input type="number" min={0.5} max={50} step={0.5} className={inputClass} value={text} onChange={(e) => setText(e.target.value)} />
+              </Field>
+              {b?.searchRadiusMiles != null && (
+                <p className="text-sm">
+                  <button type="button" className={btn.link} disabled={!!action.busy} onClick={() => void post('/search-radius', { miles: null }, `Shown within ${milesText(data.defaultSearchRadiusMiles)}, the default`)}>
+                    Go back to the default, {milesText(data.defaultSearchRadiusMiles)}
+                  </button>
+                </p>
+              )}
+            </div>
+          )
+        );
       case 'archive':
         return <p className="text-sm">The listing is hidden everywhere. Use this for closed takeaways; use merge for duplicates.</p>;
       default:
@@ -430,6 +456,8 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
         return mergeInto && post('/merge', { intoId: mergeInto._id }, `Merged into ${mergeInto.name}`).then(() => onOpen(mergeInto._id));
       case 'hygiene':
         return registerEntry && post('/hygiene', { fhrsId: registerEntry.fhrsId }, `Food hygiene rating taken from ${registerEntry.name}`);
+      case 'radius':
+        return post('/search-radius', { miles: Number(text) }, `Shown within ${milesText(Number(text))}`);
       case 'archive':
         return post('/archive', {}, 'Archived');
       case 'plan':
@@ -453,11 +481,13 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
     (modal === 'resolve' && text.trim().length < 2) ||
     (modal === 'owner' && !text.includes('@')) ||
     (modal === 'merge' && !mergeInto) ||
-    (modal === 'hygiene' && !registerEntry);
+    (modal === 'hygiene' && !registerEntry) ||
+    (modal === 'radius' && !(Number(text) >= 0.5 && Number(text) <= 50));
 
   const open = (m: typeof modal) => {
     setText('');
     if (m === 'level' && b) setLevel(b.verificationLevel);
+    if (m === 'radius' && data) setText(String(data.business.searchRadiusMiles ?? data.defaultSearchRadiusMiles));
     if (m === 'hygiene') {
       setRegisterEntry(null);
       action.setError(null);
@@ -525,6 +555,18 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                   </span>
                 </Detail>
                 <Detail label="Address">{[b.address, b.town, b.postcode].filter(Boolean).join(', ')}</Detail>
+                <Detail label="Shown within">
+                  <span className="flex items-center gap-x-3 gap-y-1.5 flex-wrap">
+                    <span>
+                      {milesText(b.searchRadiusMiles ?? data.defaultSearchRadiusMiles)} of a customer’s postcode{b.searchRadiusMiles == null && ' (default)'}
+                    </span>
+                    {can(user, 'business.manage') && (
+                      <button className={btn.small} onClick={() => open('radius')}>
+                        Change
+                      </button>
+                    )}
+                  </span>
+                </Detail>
                 <Detail label="Phone">{b.phone ?? '—'}</Detail>
                 <Detail label="Email">{b.email ?? '—'}</Detail>
                 <Detail label="Website">{b.website ?? '—'}</Detail>
@@ -813,6 +855,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
             plan: 'Set plan',
             archive: `Archive ${b?.name}?`,
             hygiene: 'Food hygiene rating',
+            radius: 'Where it is shown',
           }[modal ?? 'level']
         }
         footer={

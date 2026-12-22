@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import { LOCATION_ACCURACIES, LocationAccuracy } from '../common/postcode.util';
+import { MAX_SEARCH_RADIUS_MILES, MIN_SEARCH_RADIUS_MILES } from '../common/search-radius';
 import { BusinessMemberRole, BusinessSource, BusinessStatus, VerificationLevel } from '../common/enums';
 
 export type BusinessDocument = HydratedDocument<Business>;
@@ -195,6 +196,12 @@ export class Business {
   // When src/locations last looked the postcode up
   @Prop({ type: Date })
   locationCheckedAt?: Date;
+
+  // How far from a visitor's postcode the listing and its offers are still shown, and announced to app users
+  // (common/search-radius.ts). Set by admins only; absent means the default. Not how far they deliver: that is
+  // deliveryRadiusMiles.
+  @Prop({ min: MIN_SEARCH_RADIUS_MILES, max: MAX_SEARCH_RADIUS_MILES })
+  searchRadiusMiles?: number;
 
   @Prop()
   phone?: string;

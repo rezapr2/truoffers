@@ -6,6 +6,7 @@ import { BusinessStatus, DiscountType, PromotionPlacement, PUBLIC_OFFER_STATUSES
 import { offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { BusinessesService, claimState } from '../businesses/businesses.service';
 import { geocodePostcode } from '../common/postcode.util';
+import { shownNear } from '../common/search-radius';
 import { PromotionsService } from '../promotions/promotions.service';
 import { AuditService } from '../scraper/audit/audit.service';
 import { Business, BusinessDocument } from '../schemas/business.schema';
@@ -77,10 +78,6 @@ const DEFAULT_HOME: HomeContent = {
 const OFFER_BUSINESS = { path: 'businessId', select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl orderUrl phone status categories', populate: { path: 'categories', select: 'name slug emoji' } };
 
 /** Taxonomy (spec /admin/taxonomy) and site content (/admin/content), with what the public pages read. */
-// The Offers page searches 30 km around the visitor's location (radiusKm in frontend/app/offers/page.tsx)
-const OFFERS_RADIUS_KM = 30;
-const EARTH_RADIUS_KM = 6378.1;
-
 @Injectable()
 export class ContentService {
   constructor(
@@ -101,8 +98,8 @@ export class ContentService {
   // ---------------------------------------------------------------------------------------------------
 
   /**
-   * The cuisines customers browse. With `liveOffers`, each carries how many live offers it has: near a postcode, within
-   * the radius the Offers page searches, so a cuisine's number matches what clicking it shows.
+   * The cuisines customers browse. With `liveOffers`, each carries how many live offers it has: near a postcode, from
+   * the takeaways the Offers page shows there, so a cuisine's number matches what clicking it shows.
    */
   async publicCategories(opts: { liveOffers?: boolean; near?: string } = {}) {
     const categories = await this.categories.find({ active: { $ne: false } }).sort({ sortOrder: 1, businessCount: -1, name: 1 }).lean();
@@ -115,8 +112,9 @@ export class ContentService {
     ]);
     const businessFilter: Record<string, unknown> = { _id: { $in: perBusiness.map((b) => b._id) }, status: BusinessStatus.ACTIVE };
     const geo = opts.near?.trim() ? await geocodePostcode(opts.near) : null;
-    if (geo) businessFilter.location = { $geoWithin: { $centerSphere: [[geo.lng, geo.lat], OFFERS_RADIUS_KM / EARTH_RADIUS_KM] } };
-    const businesses = await this.businesses.find(businessFilter).select('categories').lean();
+    const businesses: { _id: Types.ObjectId; categories?: Types.ObjectId[] }[] = geo
+      ? await this.businesses.aggregate([...shownNear([geo.lng, geo.lat], businessFilter), { $project: { categories: 1 } }])
+      : await this.businesses.find(businessFilter).select('categories').lean();
 
     const offersOf = new Map(perBusiness.map((b) => [String(b._id), b.n]));
     const counts = new Map<string, number>();

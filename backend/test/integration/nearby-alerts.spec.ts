@@ -15,6 +15,8 @@ const TAKEAWAY: [number, number] = [-1.5491, 53.8008];
 const ONE_MILE: [number, number] = [-1.5491, 53.8153];
 const FOUR_MILES: [number, number] = [-1.5491, 53.8587];
 const TWELVE_MILES: [number, number] = [-1.5491, 53.9745];
+// A degree of latitude is about 69.17 miles on MongoDB's sphere
+const milesNorth = (miles: number): [number, number] => [TAKEAWAY[0], TAKEAWAY[1] + miles / 69.17];
 // 13:00 UK on a winter weekday: outside quiet hours
 const AFTERNOON = new Date('2026-12-14T13:00:00Z');
 
@@ -73,6 +75,7 @@ describe('Nearby offer alerts for app users', () => {
   });
 
   it('reaches phones within their own distance, nearest wording included, and no further', async () => {
+    await businesses.updateOne({ _id: business._id }, { $set: { searchRadiusMiles: 20 } });
     await phone('near-1mi-aaaaaaaaaaaaaaaaa', ONE_MILE);
     await phone('near-4mi-aaaaaaaaaaaaaaaaa', FOUR_MILES);
     await phone('far-4mi-radius-2-aaaaaaaa', FOUR_MILES, { radiusMiles: 2 });
@@ -92,6 +95,26 @@ describe('Nearby offer alerts for app users', () => {
       tag: `offer-${String(o._id)}`,
       data: { type: 'offer', offerId: String(o._id), businessSlug: 'bella-napoli-leeds', url: expect.stringMatching(new RegExp(`^/offer/${String(o._id)}-`)) },
     });
+  });
+
+  it("goes no further than the takeaway's search radius: 4 miles, or its own", async () => {
+    await phone('near-1mi-aaaaaaaaaaaaaaaaa', ONE_MILE, { radiusMiles: 15 });
+    await phone('inside-3.9mi-aaaaaaaaaaaaa', milesNorth(3.9), { radiusMiles: 15 });
+    await phone('outside-4.1mi-aaaaaaaaaaaa', milesNorth(4.1), { radiusMiles: 15 });
+    await phone('far-12mi-aaaaaaaaaaaaaaaaa', TWELVE_MILES, { radiusMiles: 15 });
+
+    await service.announce(offer(), { now: AFTERNOON });
+    expect(notified()).toEqual(['inside-3.9mi-aaaaaaaaaaaaa', 'near-1mi-aaaaaaaaaaaaaaaaa']);
+
+    fcm.sent = [];
+    await businesses.updateOne({ _id: business._id }, { $set: { searchRadiusMiles: 2 } });
+    await service.announce(offer(), { now: AFTERNOON });
+    expect(notified()).toEqual(['near-1mi-aaaaaaaaaaaaaaaaa']);
+
+    fcm.sent = [];
+    await businesses.updateOne({ _id: business._id }, { $set: { searchRadiusMiles: 13 } });
+    await service.announce(offer(), { now: AFTERNOON });
+    expect(notified()).toEqual(['far-12mi-aaaaaaaaaaaaaaaaa', 'inside-3.9mi-aaaaaaaaaaaaa', 'near-1mi-aaaaaaaaaaaaaaaaa', 'outside-4.1mi-aaaaaaaaaaaa']);
   });
 
   it('respects chosen cuisines and switched-off alerts', async () => {

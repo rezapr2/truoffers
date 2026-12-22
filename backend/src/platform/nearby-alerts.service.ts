@@ -4,12 +4,12 @@ import { DateTime } from 'luxon';
 import { Model, Types } from 'mongoose';
 import { BusinessStatus } from '../common/enums';
 import { offerSlug } from '../common/public-offer';
+import { DEFAULT_SEARCH_RADIUS_MILES, METRES_PER_MILE } from '../common/search-radius';
 import { AppDevice, AppDeviceDocument } from '../schemas/app-device.schema';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { FcmService } from './fcm.service';
 
 const LONDON = 'Europe/London';
-const METRES_PER_MILE = 1609.344;
 
 /** A phone gets at most this many "new offer near you" alerts a day (UK day). */
 export const NEARBY_DAILY_LIMIT = 3;
@@ -45,9 +45,10 @@ export interface AnnouncedOffer {
 
 /**
  * "New offer near you" for app users, with or without an account. When an offer goes live for the first time, phones
- * whose chosen area is within their own distance of the takeaway, and whose cuisines (if they picked any) include the
- * takeaway's, get one notification, within the daily limit and outside quiet hours. Phones that already heard about
- * the offer as followers are skipped.
+ * whose chosen area is within both their own distance of the takeaway and the takeaway's search radius (so nobody is
+ * told about one their searches don't show), and whose cuisines (if they picked any) include the takeaway's, get one
+ * notification, within the daily limit and outside quiet hours. Phones that already heard about the offer as followers
+ * are skipped.
  */
 @Injectable()
 export class NearbyAlertsService {
@@ -66,11 +67,11 @@ export class NearbyAlertsService {
     try {
       if (isQuietHours(now)) return 0;
       if ((offer.startsAt && offer.startsAt > now) || (offer.endsAt && offer.endsAt < now)) return 0;
-      const business = await this.businesses.findById(offer.businessId).select('name slug status location categories').lean();
+      const business = await this.businesses.findById(offer.businessId).select('name slug status location categories searchRadiusMiles').lean();
       const point = business?.location?.coordinates;
       if (!business || business.status !== BusinessStatus.ACTIVE || point?.length !== 2) return 0;
 
-      const recipients = await this.recipients(point as [number, number], business.categories ?? [], options.skipInstallationIds);
+      const recipients = await this.recipients(point as [number, number], business.categories ?? [], business.searchRadiusMiles ?? DEFAULT_SEARCH_RADIUS_MILES, options.skipInstallationIds);
       const day = ukDay(now);
       const allowed: typeof recipients = [];
       for (const device of recipients) {
@@ -102,15 +103,18 @@ export class NearbyAlertsService {
     }
   }
 
-  /** Phones with nearby alerts on whose own distance reaches the takeaway and whose cuisines match it. */
-  async recipients(point: [number, number], categories: Types.ObjectId[], skip?: Set<string>) {
+  /**
+   * Phones with nearby alerts on, no further from the takeaway than its search radius, whose own distance reaches it
+   * and whose cuisines match it.
+   */
+  async recipients(point: [number, number], categories: Types.ObjectId[], searchRadiusMiles: number, skip?: Set<string>) {
     const cuisineMatch = categories.length ? { $or: [{ categoryIds: { $size: 0 } }, { categoryIds: { $in: categories } }] } : { categoryIds: { $size: 0 } };
     const found = await this.devices.aggregate<{ _id: Types.ObjectId; installationId: string; distanceMeters: number }>([
       {
         $geoNear: {
           near: { type: 'Point', coordinates: point },
           distanceField: 'distanceMeters',
-          maxDistance: NEARBY_MAX_RADIUS_MILES * METRES_PER_MILE,
+          maxDistance: Math.min(NEARBY_MAX_RADIUS_MILES, searchRadiusMiles) * METRES_PER_MILE,
           spherical: true,
           query: { nearbyAlerts: true, ...cuisineMatch },
         },

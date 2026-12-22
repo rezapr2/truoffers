@@ -121,7 +121,6 @@ function OffersPageInner() {
       if (collection) q.set('collection', 'true');
       if (verifiedOnly) q.set('verifiedOnly', 'true');
       if (sort) q.set('sort', sort);
-      q.set('radiusKm', '30');
       const res = await api<SearchResult>(`/search/offers?${q.toString()}`);
       setResult(res);
       setAllOffers(null);

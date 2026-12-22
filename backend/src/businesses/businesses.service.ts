@@ -31,6 +31,7 @@ import { BusinessAccessService, memberRole } from '../common/business-access';
 import { Capability, can } from '../common/permissions';
 import { BUSINESS_INTERNAL_FIELDS, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '../common/postcode.util';
+import { shownNear } from '../common/search-radius';
 import { deriveBusinessIdentity } from '../common/business-identity';
 import { checkLink, LinkCheck, normaliseUrl } from '../common/order-link';
 import { sameWeek, tidyWeek, WeekHours } from '../opening-hours/opening-hours';
@@ -96,10 +97,6 @@ export function claimState(level: VerificationLevel | undefined) {
   return level === VerificationLevel.CLAIM_PENDING ? 'in_review' : 'unclaimed';
 }
 
-// The takeaway directory's "near you": about 15 miles around the visitor's saved location
-const NEAR_KM = 24;
-const EARTH_RADIUS_KM = 6378.1;
-
 /** The directory's sort orders; none means featured and verified first. `popular` is the Following page's suggestions. */
 export type DirectorySort = 'nearest' | 'rating' | 'offers' | 'popular';
 
@@ -135,6 +132,7 @@ export class BusinessesService {
     featured?: boolean;
     hasOffers?: boolean;
     q?: string;
+    /** A postcode: only the takeaways whose search radius reaches it */
     near?: string;
     /** A postcode to measure distances from (and sort `nearest` by) without limiting the results to its area */
     from?: string;
@@ -143,16 +141,15 @@ export class BusinessesService {
     limit?: number;
   }) {
     const filter: Record<string, unknown> = { status: BusinessStatus.ACTIVE };
-    // Near a postcode: within NEAR_KM of it (a $geoWithin, so the total can still be counted)
     let nearArea: string | undefined;
     let point: [number, number] | undefined;
-    let withinRadius = false;
     if (params.near?.trim()) {
       const geo = await geocodePostcode(params.near);
       if (geo) {
         point = [geo.lng, geo.lat];
-        withinRadius = true;
-        filter.location = { $geoWithin: { $centerSphere: [point, NEAR_KM / EARTH_RADIUS_KM] } };
+        // Each has its own radius, so they are found first; the other filters, sorts and the total then work as usual
+        const shown = await this.businessModel.aggregate<{ _id: Types.ObjectId }>([...shownNear(point, { ...filter }), { $project: { _id: 1 } }]);
+        filter._id = { $in: shown.map((b) => b._id) };
         nearArea = geo.area;
       }
     }
@@ -187,8 +184,6 @@ export class BusinessesService {
 
     if (params.sort === 'nearest' && point) {
       // Closest first. Listings without a map position can't be ranked by distance, so they sit this sort out.
-      const { location: _radius, ...rest } = filter;
-      const countFilter = withinRadius ? filter : { ...rest, location: { $exists: true } };
       const hidden = Object.fromEntries(BUSINESS_INTERNAL_FIELDS.map((f) => [f, 0]));
       const [rows, count] = await Promise.all([
         this.businessModel.aggregate([
@@ -197,8 +192,7 @@ export class BusinessesService {
               near: { type: 'Point', coordinates: point },
               distanceField: 'distanceMeters',
               spherical: true,
-              query: rest,
-              ...(withinRadius ? { maxDistance: NEAR_KM * 1000 } : {}),
+              query: filter,
             },
           },
           { $sort: { distanceMeters: 1, _id: 1 } },
@@ -206,7 +200,7 @@ export class BusinessesService {
           { $limit: limit },
           { $project: { ...hidden, distanceMeters: 0 } },
         ]),
-        this.businessModel.countDocuments(countFilter),
+        this.businessModel.countDocuments({ ...filter, location: { $exists: true } }),
       ]);
       items = (await this.businessModel.populate(rows, { path: 'categories', select: 'name slug emoji', options: { lean: true } })) as typeof items;
       total = count;

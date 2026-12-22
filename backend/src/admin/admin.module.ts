@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsMongoId, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import type { Response } from 'express';
 import { AuthModule } from '../auth/auth.module';
 import { BusinessesModule } from '../businesses/businesses.module';
@@ -11,6 +11,7 @@ import { AuthUser, CurrentUser } from '../common/decorators';
 import { csvResponse, toCsv } from '../common/csv';
 import { Role } from '../common/enums';
 import { Capability, RequireCapability } from '../common/permissions';
+import { MAX_SEARCH_RADIUS_MILES, MIN_SEARCH_RADIUS_MILES } from '../common/search-radius';
 import { HygieneModule } from '../hygiene/hygiene.module';
 import { AnalyticsEvent, AnalyticsEventSchema } from '../schemas/analytics-event.schema';
 import { Business, BusinessSchema } from '../schemas/business.schema';
@@ -56,6 +57,11 @@ class LevelDto {
 class FlagsDto {
   @IsOptional() @IsBoolean() isFoodbellClient?: boolean;
   @IsOptional() @IsBoolean() featured?: boolean;
+}
+
+class SearchRadiusDto {
+  // null: back to the default
+  @ValidateIf((_o, v) => v !== null) @IsNumber() @Min(MIN_SEARCH_RADIUS_MILES) @Max(MAX_SEARCH_RADIUS_MILES) miles: number | null;
 }
 
 class HygieneSearchQuery {
@@ -191,6 +197,12 @@ export class AdminBusinessesController {
   @Post(':id/flags')
   flags(@Param('id') id: string, @Body() dto: FlagsDto) {
     return this.service.setFlags(id, dto);
+  }
+
+  @RequireCapability(Capability.BUSINESS_MANAGE)
+  @Post(':id/search-radius')
+  searchRadius(@Param('id') id: string, @Body() dto: SearchRadiusDto) {
+    return this.service.setSearchRadius(id, dto.miles);
   }
 
   @RequireCapability(Capability.BUSINESS_MANAGE)

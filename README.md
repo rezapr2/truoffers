@@ -161,6 +161,12 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
 - **Search (§7.1, §10)** — postcode → geocode (postcodes.io + offline fallback) → `$geoNear`
   business lookup → live offers ranked by distance + trust score + rating. Cuisine, delivery/
   collection and verified-only filters.
+- **Search radius** — a takeaway and its offers are shown to visitors whose postcode is within 4 miles of it, on
+  `/offers`, in the directory (saved location or a postcode typed in its search) and in the cuisine counts. Admins
+  set another distance for one takeaway in the business drawer (Businesses → Shown within, 0.5 to 50 miles;
+  `POST /api/admin/businesses/{id}/search-radius`, `null` for the default). It is separate from the delivery
+  radius owners put on their profile. The app's own distance slider can only narrow it, and its "new offers near you"
+  alerts follow it too. The default and the rule are in `backend/src/common/search-radius.ts`.
 - **Offer flip cards (§20)** — front shows the deal; tap flips to redemption details (code copy,
   show-in-store, direct link, phone), exactly as the wireframe.
 - **Redemption system (§9)** — all 6 offer types, per-session/user dedupe, redemption caps with
@@ -578,7 +584,7 @@ What gets sent:
 - **Takeaways you follow** (signed in): when an offer first goes live, to every phone of every follower who has these
   alerts on, alongside the existing email, text and web push.
 - **New offers near you** (no account needed): to phones whose chosen area is within their own distance of the
-  takeaway and whose cuisines (if any were picked) include its cuisine. At most 3 a phone a UK day, none from 22:00 to
+  takeaway and within the takeaway's search radius (4 miles unless an admin set another), and whose cuisines (if any were picked) include its cuisine. At most 3 a phone a UK day, none from 22:00 to
   09:00 UK time (skipped, not queued), and never to a phone that already got the follower alert. Offers the import robot
   finds send these alerts when an admin approves them, or when the business confirms them and they go live
   (`src/platform/nearby-alerts.service.ts`).

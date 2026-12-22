@@ -582,6 +582,7 @@ describe('MVP: verification, moderation and permissions', () => {
       _id: new Types.ObjectId(),
       name,
       slug: name.toLowerCase().replace(/\s+/g, '-'),
+      postcode: 'LS6 1AA',
       town: 'Testtown',
       status: BusinessStatus.ACTIVE,
       categories: [kebab._id],
@@ -632,7 +633,7 @@ describe('MVP: verification, moderation and permissions', () => {
     const unknown = await request(http).get('/api/businesses?category=no-such-cuisine').expect(200);
     expect(unknown.body.total).toBe(0);
 
-    // Cuisines count live offers, everywhere or near a postcode (within the Offers page's 30 km)
+    // Cuisines count live offers, everywhere or near a postcode (from the takeaways shown there)
     const plain = await request(http).get('/api/categories').expect(200);
     expect(plain.body.find((c: { slug: string }) => c.slug === 'kebab-test')).not.toHaveProperty('liveOfferCount');
     const counted = await request(http).get('/api/categories?liveOffers=true').expect(200);
@@ -641,6 +642,54 @@ describe('MVP: verification, moderation and permissions', () => {
     expect(countOf(counted.body, sushi.slug)).toBe(0);
     const nearLeeds = await request(http).get('/api/categories?liveOffers=true&near=LS6').expect(200);
     expect(countOf(nearLeeds.body, 'kebab-test')).toBe(2);
+  });
+
+  it('shows a takeaway within 4 miles of a postcode, or the distance an admin sets for it', async () => {
+    const businesses = app.get<Model<Business>>(getModelToken(Business.name));
+    // From the test above: in LS6, about 3 miles away in LS8, and about 30 miles away in Sheffield
+    const [leeds, sheffield] = await Promise.all(['leeds-kebab-co', 'sheffield-kebab-bar'].map((slug) => businesses.findOne({ slug }).lean()));
+    const setRadius = (id: unknown, miles: unknown, who: Who = 'admin') => request(http).post(`/api/admin/businesses/${id}/search-radius`).set(as(who)).send({ miles });
+    const directory = async () => (await request(http).get('/api/businesses?category=kebab-test&near=LS6').expect(200)).body as { items: { name: string }[]; total: number };
+    const names = async () => (await directory()).items.map((b) => b.name).sort();
+    const search = async (extra = '') => {
+      const { body } = await request(http).get(`/api/search/offers?category=kebab-test&postcode=LS6${extra}`).expect(200);
+      return { takeaways: body.businesses.map((b: { name: string }) => b.name).sort(), offers: body.count as number };
+    };
+    const counted = async () =>
+      (await request(http).get('/api/categories?liveOffers=true&near=LS6').expect(200)).body.find((c: { slug: string }) => c.slug === 'kebab-test').liveOfferCount;
+
+    expect(await names()).toEqual(['Anatolia Kebab House', 'Leeds Kebab Co']);
+    expect(await search()).toEqual({ takeaways: ['Anatolia Kebab House', 'Leeds Kebab Co'], offers: 2 });
+
+    // Admins only, and only a sensible distance; an owner's profile form can't set it
+    await setRadius(sheffield!._id, 40, 'moderator').expect(403);
+    await setRadius(sheffield!._id, 40, 'owner').expect(403);
+    for (const miles of [0, 51, '10', undefined]) await setRadius(sheffield!._id, miles).expect(400);
+    await request(http).patch(`/api/businesses/${pro._id}`).set(as('owner')).send({ searchRadiusMiles: 50 }).expect(200);
+    expect((await businesses.findById(pro._id).lean())!.searchRadiusMiles).toBeUndefined();
+
+    // Further for one, nearer for another: the directory, the offers and the cuisine's count agree
+    await setRadius(sheffield!._id, 40).expect(201);
+    await setRadius(leeds!._id, 1).expect(201);
+    expect(await names()).toEqual(['Anatolia Kebab House', 'Sheffield Kebab Bar']);
+    expect((await directory()).total).toBe(2);
+    expect((await directory()).items[0]).not.toHaveProperty('searchRadiusMiles');
+    expect(await search()).toEqual({ takeaways: ['Anatolia Kebab House', 'Sheffield Kebab Bar'], offers: 1 });
+    expect(await counted()).toBe(1);
+    // The visitor's own limit (the app's distance slider) narrows it, and never widens it
+    expect((await search('&radiusKm=10')).takeaways).toEqual(['Anatolia Kebab House']);
+    expect((await search('&radiusKm=500')).takeaways).toEqual(['Anatolia Kebab House', 'Sheffield Kebab Bar']);
+
+    const detail = await request(http).get(`/api/admin/businesses/${sheffield!._id}`).set(as('admin')).expect(200);
+    expect(detail.body).toMatchObject({ business: { searchRadiusMiles: 40 }, defaultSearchRadiusMiles: 4 });
+
+    // Back to the default
+    await setRadius(sheffield!._id, null).expect(201);
+    await setRadius(leeds!._id, null).expect(201);
+    expect((await businesses.findById(sheffield!._id).lean())!.searchRadiusMiles).toBeUndefined();
+    expect(await names()).toEqual(['Anatolia Kebab House', 'Leeds Kebab Co']);
+    const trail = await audit.find({ targetId: String(sheffield!._id), action: 'business.search_radius_set' }).sort({ createdAt: 1 }).lean();
+    expect(trail.map((e) => e.after)).toEqual([{ searchRadiusMiles: 40 }, { searchRadiusMiles: 'default' }]);
   });
 
   it("merging two listings of one takeaway moves the duplicate's website across, and its offers keep their own link", async () => {

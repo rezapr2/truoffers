@@ -15,6 +15,7 @@ import { memberRole } from '../common/business-access';
 import { recountActiveOffers } from '../common/offer-counts';
 import { checkLink } from '../common/order-link';
 import { OfferOrigin } from '../common/scraper.enums';
+import { DEFAULT_SEARCH_RADIUS_MILES } from '../common/search-radius';
 import { AuthService } from '../auth/auth.service';
 import { BusinessesService, escapeRegex } from '../businesses/businesses.service';
 import { CreateBusinessDto, UpdateBusinessDto } from '../businesses/businesses.dto';
@@ -143,6 +144,7 @@ export class AdminBusinessesService {
         members: (business.members ?? []).map((m) => ({ ...m, user: members.find((u) => String(u._id) === String(m.userId)) })),
       },
       orderLinkCheck: checkLink(business.orderUrl, business, settings.knownOrderingDomains),
+      defaultSearchRadiusMiles: DEFAULT_SEARCH_RADIUS_MILES,
       offers,
       subscription,
       payments,
@@ -192,6 +194,22 @@ export class AdminBusinessesService {
     if (flags.featured !== undefined) business.featured = flags.featured;
     await business.save();
     await this.audit.record({ action: 'business.flags_set', targetType: 'Business', targetId: business._id, before, after: { isFoodbellClient: business.isFoodbellClient, featured: business.featured } });
+    return business;
+  }
+
+  /** How far from a visitor's postcode the listing and its offers are shown; null goes back to the default. */
+  async setSearchRadius(id: string, miles: number | null) {
+    const business = await this.load(id);
+    const before = business.searchRadiusMiles;
+    business.set({ searchRadiusMiles: miles ?? undefined });
+    await business.save();
+    await this.audit.record({
+      action: 'business.search_radius_set',
+      targetType: 'Business',
+      targetId: business._id,
+      before: { searchRadiusMiles: before ?? 'default' },
+      after: { searchRadiusMiles: miles ?? 'default' },
+    });
     return business;
   }
 

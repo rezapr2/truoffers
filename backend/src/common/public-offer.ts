@@ -61,6 +61,7 @@ export const BUSINESS_INTERNAL_FIELDS = [
   'fhrsCheckedAt',
   'fhrsPickedPostcode',
   'locationCheckedAt',
+  'searchRadiusMiles',
   'openingHoursCheckedAt',
   'logoSourceUrl',
   'logoRejectedUrl',

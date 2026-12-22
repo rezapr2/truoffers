@@ -28,7 +28,8 @@ export class BusinessesController {
     @Query('q') q?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
-    // A postcode or district: takeaways within about 15 miles (the visitor's saved location)
+    // A postcode or district (the visitor's location): takeaways whose search radius reaches it, 4 miles unless an
+    // admin set another
     @Query('near') near?: string,
     // A postcode to measure distances from without limiting the area, e.g. "Nearest" across every town
     @Query('from') from?: string,

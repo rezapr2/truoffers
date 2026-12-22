@@ -10,6 +10,12 @@ export interface DirectoryQuery {
   all: boolean;
 }
 
+/** The postcode or district someone searched for ("ls61aa" → "LS6 1AA", "ls6" → "LS6"); undefined for a name. */
+export function searchedPostcode(q: string): string | undefined {
+  const [, district, rest] = /^([A-Z]{1,2}\d[A-Z\d]?)(?:\s*(\d[A-Z]{2}))?$/.exec(q.trim().toUpperCase()) ?? [];
+  return rest ? `${district} ${rest}` : district;
+}
+
 /** The directory link for a set of filters; page 1 unless given. */
 export function directoryHref(query: DirectoryQuery, page?: number) {
   const params = new URLSearchParams();
