@@ -112,6 +112,35 @@ describe('collected opening hours', () => {
       expect(asked).toHaveLength(0);
     });
 
+    describe('when Google refuses the key', () => {
+      beforeEach(() => {
+        global.fetch = (async (url: string) => {
+          asked.push(String(url));
+          const error = { code: 403, message: 'Permission denied on the service.', status: 'PERMISSION_DENIED', details: [{ reason: 'ACCESS_DENIED' }] };
+          return new Response(JSON.stringify({ error }), { status: 403 });
+        }) as never;
+      });
+
+      it('leave the listing unsynced, to be tried again, and say why', async () => {
+        const business = await listing();
+        await expect(sync(business)).rejects.toThrow(/403 PERMISSION_DENIED \(ACCESS_DENIED\): Permission denied/);
+        const after = await stored(business);
+        expect(after.reviews.lastSync).toBeUndefined();
+        expect(after).not.toHaveProperty('googlePlaceId');
+      });
+
+      it('stop the nightly sync at the first refusal', async () => {
+        await listing({ status: 'active' });
+        await listing({ status: 'active' });
+        const service = new ReviewsService(businesses);
+        const warnings: string[] = [];
+        jest.spyOn((service as any).logger, 'warn').mockImplementation((msg) => warnings.push(String(msg)));
+        await service.nightlySync();
+        expect(asked).toHaveLength(1);
+        expect(warnings.join('\n')).toMatch(/ACCESS_DENIED[\s\S]*stopped/);
+      });
+    });
+
     describe('for a new listing', () => {
       const settled = async (b: { _id: unknown }) => {
         for (let i = 0; i < 100; i++) {

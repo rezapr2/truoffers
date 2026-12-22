@@ -17,7 +17,7 @@
 import 'reflect-metadata';
 import mongoose, { Model } from 'mongoose';
 import { BusinessStatus } from '../common/enums';
-import { ReviewsService } from '../reviews/reviews.module';
+import { PlacesRequestError, ReviewsService } from '../reviews/reviews.module';
 import { Business, BusinessDocument, BusinessSchema } from '../schemas/business.schema';
 import { loadDotEnv } from '../seed/mvp-defaults';
 
@@ -25,6 +25,13 @@ loadDotEnv();
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/truoffers';
 // At most two requests a listing, so at most about 400 a minute: Google's default quota is 600 a minute
 const PAUSE_MS = 300;
+const KEY_HELP = [
+  'Google refuses every request with this key, so the rest were not tried. In Google Cloud, for the project that owns the key:',
+  '  - APIs & Services: "Places API (New)" is enabled (the older "Places API" is a different one)',
+  '  - Billing: the project has an active billing account',
+  '  - Credentials, the key: its API restrictions allow "Places API (New)", and it has no website (referrer) restriction',
+].join('\n');
+const QUOTA_HELP = 'The Places API quota is used up for now. Run again later, or a smaller batch with --limit.';
 
 function option(name: string): string | true | undefined {
   const arg = process.argv.slice(2).find((a) => a === `--${name}` || a.startsWith(`--${name}=`));
@@ -76,6 +83,12 @@ async function main() {
       else if (synced.reviews.rating > 0) tally.rated++;
       else tally.noRating++;
     } catch (err) {
+      if (err instanceof PlacesRequestError && err.refusesAll) {
+        console.error(`Stopped at ${target.name} (${target.postcode}). ${err.message}`);
+        console.error(err.status === 429 ? QUOTA_HELP : KEY_HELP);
+        process.exitCode = 1;
+        break;
+      }
       tally.failed++;
       console.warn(`  failed: ${target.name} (${target.postcode}): ${(err as Error).message}`);
     }
@@ -84,7 +97,7 @@ async function main() {
   }
 
   console.log(
-    `Done. Rated: ${tally.rated}. On Google without a rating (or the request failed): ${tally.noRating}. ` +
+    `${process.exitCode ? 'Stopped early' : 'Done'}. Rated: ${tally.rated}. On Google without a rating: ${tally.noRating}. ` +
       `Not found on Google: ${tally.notFound}. Errors: ${tally.failed}.`,
   );
   await mongoose.disconnect();

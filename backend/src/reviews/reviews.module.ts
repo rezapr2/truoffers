@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   Controller,
   ForbiddenException,
   Injectable,
@@ -21,6 +22,30 @@ import { GooglePlace, hoursFromGoogle, isSameTakeaway } from '../opening-hours/g
 const PLACES_BASE = 'https://places.googleapis.com/v1';
 // Opening hours are billed at the same rate as the rating, so one request fetches both
 const PLACE_FIELDS = 'rating,userRatingCount,displayName,formattedAddress,businessStatus,regularOpeningHours';
+
+/** Google refused a Places request. The message carries Google's own reason, e.g. 403 PERMISSION_DENIED (ACCESS_DENIED). */
+export class PlacesRequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'PlacesRequestError';
+  }
+
+  /** Every request would be refused the same way: the key or its Google Cloud project (401, 403), or the quota (429). */
+  get refusesAll() {
+    return this.status === 401 || this.status === 403 || this.status === 429;
+  }
+}
+
+async function placesError(res: Response, what: string): Promise<PlacesRequestError> {
+  type GoogleError = { error?: { status?: string; message?: string; details?: { reason?: string }[] } };
+  const { error } = ((await res.json().catch(() => undefined)) ?? {}) as GoogleError;
+  const reason = error?.details?.find((d) => d.reason)?.reason;
+  const why = [error?.status, reason && `(${reason})`].filter(Boolean).join(' ');
+  return new PlacesRequestError(res.status, `${what}: ${res.status}${why ? ` ${why}` : ''}${error?.message ? `: ${error.message}` : ''}`);
+}
 
 // Google sync: pulls rating + review count from the Places API into the business's
 // reviews cache, and its opening hours when its website doesn't give them. Key-gated —
@@ -54,7 +79,9 @@ export class ReviewsService {
         reviews: business.reviews,
       };
     }
-    const updated = await this.sync(business);
+    const updated = await this.sync(business).catch((err) => {
+      throw err instanceof PlacesRequestError ? new BadGatewayException(`Google refused the request. ${err.message}`) : err;
+    });
     return { mode: 'google', reviews: updated.reviews };
   }
 
@@ -70,7 +97,10 @@ export class ReviewsService {
       .catch((err) => this.logger.warn(`Review sync failed for new business ${businessId}: ${(err as Error).message}`));
   }
 
-  /** Sync one business: resolve its place ID if needed, then refresh the cache. Used by the backfill script. */
+  /**
+   * Sync one business: resolve its place ID if needed, then refresh the cache. Used by the backfill script.
+   * A request Google refuses throws a PlacesRequestError and leaves the business unsynced, so it is tried again.
+   */
   async sync(business: BusinessDocument) {
     if (!business.googlePlaceId) {
       const placeId = await this.findPlaceId(business);
@@ -87,10 +117,7 @@ export class ReviewsService {
       `${PLACES_BASE}/places/${business.googlePlaceId}?fields=${PLACE_FIELDS}`,
       { headers: { 'X-Goog-Api-Key': this.apiKey } },
     );
-    if (!res.ok) {
-      this.logger.warn(`Places details failed for ${business.slug}: ${res.status}`);
-      return business;
-    }
+    if (!res.ok) throw await placesError(res, 'Places details failed');
     const data = (await res.json()) as GooglePlace & { rating?: number; userRatingCount?: number };
     business.reviews = {
       provider: 'google',
@@ -118,10 +145,8 @@ export class ReviewsService {
         regionCode: 'GB',
       }),
     });
-    if (!res.ok) {
-      this.logger.warn(`Places text search failed for ${business.slug}: ${res.status}`);
-      return null;
-    }
+    // A refused search is not "no such place": that would mark the business synced and skip it for a day
+    if (!res.ok) throw await placesError(res, 'Places text search failed');
     const data = (await res.json()) as { places?: { id: string }[] };
     return data.places?.[0]?.id || null;
   }
@@ -141,14 +166,20 @@ export class ReviewsService {
       })
       .sort({ 'reviews.lastSync': 1 })
       .limit(50);
+    let synced = 0;
     for (const business of stale) {
       try {
         await this.sync(business);
+        synced++;
       } catch (err) {
         this.logger.warn(`Review sync failed for ${business.slug}: ${(err as Error).message}`);
+        if (err instanceof PlacesRequestError && err.refusesAll) {
+          this.logger.warn('Review sync stopped: Google would refuse the rest the same way');
+          break;
+        }
       }
     }
-    if (stale.length > 0) this.logger.log(`Synced Google reviews for ${stale.length} business(es)`);
+    if (synced > 0) this.logger.log(`Synced Google reviews for ${synced} business(es)`);
   }
 }
 
