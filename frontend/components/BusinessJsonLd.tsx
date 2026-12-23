@@ -26,8 +26,12 @@ function openingHours(hours?: Record<string, string>): string[] | undefined {
 }
 
 /**
- * schema.org structured data per blueprint §17.2 [S5]: a Restaurant (a LocalBusiness) with its address, rating,
- * hours and live offers, rendered as JSON-LD by the server so crawlers see it without running the page's script.
+ * schema.org structured data per blueprint §17.2 [S5]: a Restaurant (a LocalBusiness) with its address, hours and
+ * live offers, rendered as JSON-LD by the server so crawlers see it without running the page's script.
+ *
+ * No aggregateRating, though the blueprint lists one: our ratings are Google's, and Google's review snippet rules
+ * don't allow marking up ratings from other websites. The page still shows them to visitors. Only ratings customers
+ * leave on TruOffers itself could go here.
  */
 export default function BusinessJsonLd({ business, offers }: { business: Business; offers: Offer[] }) {
   const url = `${SITE_URL}/takeaway/${business.slug}`;
@@ -66,15 +70,6 @@ export default function BusinessJsonLd({ business, offers }: { business: Busines
         business.delivery !== false ? 'http://purl.org/goodrelations/v1#DeliveryModeOwnFleet' : null,
         business.collection !== false ? 'http://purl.org/goodrelations/v1#DeliveryModePickUp' : null,
       ].filter(Boolean),
-    };
-  }
-
-  if (business.reviews?.rating > 0 && business.reviews?.count > 0) {
-    data.aggregateRating = {
-      '@type': 'AggregateRating',
-      ratingValue: business.reviews.rating,
-      reviewCount: business.reviews.count,
-      bestRating: 5,
     };
   }
 
