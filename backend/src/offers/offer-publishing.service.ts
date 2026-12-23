@@ -19,6 +19,7 @@ import { SettingsService } from '../platform/settings.service';
 import { PushService } from '../platform/push.service';
 import { AnnouncedOffer, NearbyAlertsService } from '../platform/nearby-alerts.service';
 import { SmsService } from '../platform/sms.service';
+import { textOptOut } from '../platform/text-opt-out';
 import { PlanLean, PlansService } from '../plans/plans.service';
 import { AuditService } from '../scraper/audit/audit.service';
 import { Business, BusinessDocument } from '../schemas/business.schema';
@@ -158,7 +159,8 @@ export class OfferPublishingService {
           await this.email.send({ to: follower.email, template: 'follower_offer_alert', vars: { businessName: business.name, offerTitle: offer.title, link } });
         }
         if (follower.offerAlertsSms && follower.offerAlertPhone) {
-          await this.sms.send(follower.offerAlertPhone, `TruOffers: ${business.name} posted a new offer: ${offer.title}. ${link}`, 'follower_offer_alert');
+          const text = `TruOffers: ${business.name} posted a new offer: ${offer.title}. ${link}${textOptOut(String(follower._id), 'alerts')}`;
+          await this.sms.send(follower.offerAlertPhone, text, 'follower_offer_alert');
         }
         if (withDevices.has(String(follower._id))) {
           await this.push.sendToUser(

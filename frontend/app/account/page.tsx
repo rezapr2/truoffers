@@ -102,7 +102,7 @@ function PreferencesCard() {
           checked={!!user?.marketingSms}
           onChange={(v) => set({ marketingSms: v }, v ? 'You will get offers by text' : 'Unsubscribed from texts')}
           label="Offers by text message"
-          hint={user?.phone ? 'Sent to your mobile number. Reply STOP to any text to opt out.' : 'Add your mobile number above first.'}
+          hint={user?.phone ? 'Sent to your mobile number. Each text has a link to unsubscribe.' : 'Add your mobile number above first.'}
           disabled={!!action.busy || (!user?.phone && !user?.marketingSms)}
         />
         <div className="flex items-center justify-between gap-4 flex-wrap border-t border-line pt-5">

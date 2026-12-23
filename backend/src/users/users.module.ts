@@ -12,6 +12,7 @@ import { AdminModule } from '../admin/admin.module';
 import { AdminUsersService } from '../admin/admin-users.service';
 import { checkSignedValue } from '../platform/crypto';
 import { PhoneVerificationService } from '../platform/phone-verification.service';
+import { readTextOptOutToken } from '../platform/text-opt-out';
 import { normaliseUkPhone } from '../common/business-identity';
 import { BusinessStatus, PUBLIC_OFFER_STATUSES } from '../common/enums';
 import { PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
@@ -49,6 +50,8 @@ class UnsubscribeDto {
   @IsOptional() @IsMongoId() u?: string;
   @IsOptional() @IsString() @MaxLength(64) s?: string;
   @IsOptional() @IsIn(['email', 'sms']) c?: 'email' | 'sms';
+  // The short link in texts has everything in one token
+  @IsOptional() @IsString() @MaxLength(64) t?: string;
 }
 
 class DeleteMeDto {
@@ -145,16 +148,25 @@ export class UsersService {
     };
   }
 
-  /** The unsubscribe link in marketing messages works without signing in; the signature proves who it's for. */
+  /** The unsubscribe link in emails and texts works without signing in; the signature proves who it's for. */
   async unsubscribe(input: UnsubscribeDto) {
-    const channel = input.c ?? 'email';
-    if (!input.u || !input.s || !checkSignedValue(`unsubscribe:${channel}`, input.u, input.s)) {
-      throw new BadRequestException('This unsubscribe link is not valid. Sign in and change your preferences on your account page.');
-    }
-    const field = channel === 'sms' ? 'marketingSms' : 'marketingEmails';
-    const result = await this.userModel.updateOne({ _id: input.u }, { $set: { [field]: false, marketingConsentAt: new Date() } });
+    const { userId, channel } = this.unsubscribeTarget(input);
+    const off = {
+      email: { marketingEmails: false, marketingConsentAt: new Date() },
+      sms: { marketingSms: false, marketingConsentAt: new Date() },
+      alerts_sms: { offerAlertsSms: false },
+    }[channel];
+    const result = await this.userModel.updateOne({ _id: userId }, { $set: off });
     if (!result.matchedCount) throw new NotFoundException('Account not found');
     return { unsubscribed: true, channel };
+  }
+
+  private unsubscribeTarget(input: UnsubscribeDto): { userId: string; channel: 'email' | 'sms' | 'alerts_sms' } {
+    const text = input.t ? readTextOptOutToken(input.t) : null;
+    if (text) return { userId: text.userId, channel: text.kind === 'alerts' ? 'alerts_sms' : 'sms' };
+    const channel = input.c ?? 'email';
+    if (!input.t && input.u && input.s && checkSignedValue(`unsubscribe:${channel}`, input.u, input.s)) return { userId: input.u, channel };
+    throw new BadRequestException('This unsubscribe link is not valid. Sign in and change your preferences on your account page.');
   }
 
   async checkDeletion(userId: string, dto: DeleteMeDto) {
@@ -250,12 +262,12 @@ export class UsersController {
     return this.adminUsers.eraseSelf(userId);
   }
 
-  // From the link in a marketing email or the List-Unsubscribe one-click button (a POST from the mail provider)
+  // From the link in an email or text, or the List-Unsubscribe one-click button (a POST from the mail provider)
   @Public()
   @HttpCode(200)
   @Post('unsubscribe')
   unsubscribe(@Query() query: UnsubscribeDto, @Body() body: UnsubscribeDto) {
-    return this.service.unsubscribe({ u: body?.u ?? query.u, s: body?.s ?? query.s, c: body?.c ?? query.c });
+    return this.service.unsubscribe({ u: body?.u ?? query.u, s: body?.s ?? query.s, c: body?.c ?? query.c, t: body?.t ?? query.t });
   }
 
   @Get('me/saved')

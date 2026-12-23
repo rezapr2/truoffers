@@ -6,8 +6,8 @@ import { usePathname } from 'next/navigation';
 /**
  * Pages the script must not report, matched on the path. It stays loaded while people move around the site and
  * reports each page change itself, so leaving the tag out of /admin isn't enough: someone can get there from a
- * public page. The rest are opened from emailed links with a secret in the query string (sign-in, password reset,
- * invite, support and unsubscribe links), and the script sends the whole query string. Add new ones here.
+ * public page. The rest are opened from emailed or texted links with a secret in the query string or the path
+ * (sign-in, password reset, invite, support and unsubscribe links), and the script sends both. Add new ones here.
  */
 const SKIP = [
   '/admin',
@@ -18,6 +18,7 @@ const SKIP = [
   '/team-invite',
   '/support/**',
   '/unsubscribe',
+  '/u/**',
 ];
 
 /**

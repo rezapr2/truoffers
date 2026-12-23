@@ -10,6 +10,7 @@ import { EmailService, siteUrl } from '../platform/email.service';
 import { renderTemplate } from '../platform/email-templates';
 import { SettingsService } from '../platform/settings.service';
 import { SmsService } from '../platform/sms.service';
+import { textOptOut } from '../platform/text-opt-out';
 import { AuditService } from '../scraper/audit/audit.service';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Campaign, CampaignAudience, CampaignDocument } from '../schemas/campaign.schema';
@@ -19,6 +20,7 @@ import { User, UserDocument, UserStatus } from '../schemas/user.schema';
 
 const BATCH = 100;
 const LOCK_MS = 3 * 60_000;
+const SMS_MAX = 459; // three parts of 153 characters
 export const CAMPAIGN_ROLES = [Role.CUSTOMER, Role.BUSINESS_OWNER, Role.BUSINESS_STAFF, Role.SUPPLIER];
 const BUSINESS_ROLES: string[] = [Role.BUSINESS_OWNER, Role.BUSINESS_STAFF];
 
@@ -35,11 +37,17 @@ export interface CampaignInput {
 
 type Recipient = Pick<User, 'name' | 'email' | 'phone' | 'marketingEmails' | 'marketingSms'> & { _id: Types.ObjectId };
 
-/** The unsubscribe link in marketing messages: opens a page that turns the consent off without signing in. */
+/**
+ * The unsubscribe link in marketing emails: opens a page that turns the consent off without signing in. Texts
+ * carry a shorter one (platform/text-opt-out.ts).
+ */
 export function unsubscribeLink(userId: string, channel: 'email' | 'sms', api = false): string {
   const query = `u=${userId}&c=${channel}&s=${signValue(`unsubscribe:${channel}`, userId)}`;
   return api ? siteUrl(`/api/users/unsubscribe?${query}`) : siteUrl(`/unsubscribe?${query}`);
 }
+
+// The link has the same length for everyone
+const smsOptOutLength = () => textOptOut(String(new Types.ObjectId()), 'marketing').length;
 
 /** Blueprint §14.1 campaign manager: email, SMS and in-app messages to a chosen audience. */
 @Injectable()
@@ -123,7 +131,7 @@ export class CampaignsService {
     ]);
     // Only numbers a text can actually go to
     const sms = phones.filter((u) => normaliseUkPhone(u.phone)).length;
-    return { total, email, sms, inApp: total, smsConfigured: smsReady };
+    return { total, email, sms, inApp: total, smsConfigured: smsReady, smsOptOutLength: smsOptOutLength() };
   }
 
   private audienceOf(audience: CampaignInput['audience']): Partial<CampaignAudience> {
@@ -194,7 +202,11 @@ export class CampaignsService {
     if ((email || inApp) && !campaign.subject.trim()) throw new BadRequestException('Write a subject (it is also the in-app title)');
     if (email && !campaign.body.trim()) throw new BadRequestException('Write the email');
     if (sms && !campaign.smsBody.trim()) throw new BadRequestException('Write the text message');
-    if (sms && campaign.smsBody.length > 459) throw new BadRequestException('Keep the text message to 3 parts (459 characters)');
+    const marketing = campaign.kind === 'marketing';
+    const smsMax = SMS_MAX - (marketing ? smsOptOutLength() : 0);
+    if (sms && campaign.smsBody.length > smsMax) {
+      throw new BadRequestException(`Keep the text message to 3 parts (${smsMax} characters${marketing ? ' plus the unsubscribe link' : ''})`);
+    }
   }
 
   /** Send now (no date) or at a later time. */
@@ -258,7 +270,7 @@ export class CampaignsService {
     }
     const phone = normaliseUkPhone(user.phone);
     if (campaign.channels.sms && phone && (!marketing || user.marketingSms)) {
-      const text = prefix + this.personalise(campaign.smsBody, user, settings.siteName) + (campaign.kind === 'marketing' ? ' Reply STOP to opt out.' : '');
+      const text = prefix + this.personalise(campaign.smsBody, user, settings.siteName) + (campaign.kind === 'marketing' ? textOptOut(String(user._id), 'marketing') : '');
       const result = await this.sms.send(phone, text, label);
       outcome.sms = result.status === 'failed' ? 'failed' : 'sent';
     }

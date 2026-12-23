@@ -534,10 +534,16 @@ describe('MVP: verification, moderation and permissions', () => {
     // The customer follows the unclaimed listing (see the Following feed test)
     await app.get(OfferPublishingService).alertFollowers({ _id: importedOfferId, title: '20% off collection orders', businessId: unclaimed._id });
     const log = app.get<Model<EmailLog>>(getModelToken(EmailLog.name));
-    expect(await log.countDocuments({ to: '+447400123456', template: 'follower_offer_alert', subject: 'SMS' })).toBe(1);
+    const texts = await log.find({ to: '+447400123456', template: 'follower_offer_alert', subject: 'SMS' }).lean();
+    expect(texts).toHaveLength(1);
     expect(await log.countDocuments({ to: 'customer@mvp.test', template: 'follower_offer_alert' })).toBeGreaterThanOrEqual(1);
 
-    await request(http).patch('/api/users/me').set(as('customer')).send({ offerAlertsSms: false }).expect(200);
+    // The link at the end of the text stops these texts, and nothing else
+    const token = / Unsubscribe: \S+\/u\/([0-9A-Za-z]+)$/.exec(texts[0].body)![1];
+    const off = await request(http).post('/api/users/unsubscribe').send({ t: token }).expect(200);
+    expect(off.body).toEqual({ unsubscribed: true, channel: 'alerts_sms' });
+    const me = await request(http).patch('/api/users/me').set(as('customer')).send({}).expect(200);
+    expect(me.body).toMatchObject({ offerAlerts: true, offerAlertsSms: false, offerAlertPhoneHint: '•••• 456' });
   });
 
   it('shows delivery radius, areas and minimum order on the public profile', async () => {

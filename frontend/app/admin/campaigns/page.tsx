@@ -43,6 +43,8 @@ interface Preview {
   sms: number;
   inApp: number;
   smsConfigured: boolean;
+  // Characters the unsubscribe link adds to a marketing text
+  smsOptOutLength: number;
 }
 
 const ROLES = [
@@ -66,7 +68,7 @@ const TABS = [
   { value: 'cancelled', label: 'Cancelled' },
 ] as const;
 const STATUS_PILL: Record<Campaign['status'], string> = { draft: 'draft', scheduled: 'scheduled', sending: 'active', sent: 'approved', cancelled: 'cancelled' };
-const STOP_SUFFIX = ' Reply STOP to opt out.';
+const SMS_MAX = 459; // three parts
 
 interface Form {
   name: string;
@@ -173,7 +175,8 @@ function Editor({ campaign, onClose, onChanged }: { campaign: Campaign | null; o
   const [preview, setPreview] = useState<Preview | null>(null);
   const set = (patch: Partial<Form>) => setForm({ ...form, ...patch });
   const business = form.roles.some((r) => r === 'business_owner' || r === 'business_staff');
-  const smsLength = form.smsBody.length + (form.kind === 'marketing' ? STOP_SUFFIX.length : 0);
+  const smsOptOut = form.kind === 'marketing' ? (preview?.smsOptOutLength ?? 0) : 0;
+  const smsLength = form.smsBody.length + smsOptOut;
 
   useEffect(() => {
     if (!editable) return;
@@ -400,8 +403,8 @@ function Editor({ campaign, onClose, onChanged }: { campaign: Campaign | null; o
             </>
           )}
           {form.channels.sms && (
-            <Field label="Text message" hint={`${smsLength} characters · ${smsLength <= 160 ? 1 : Math.ceil(smsLength / 153)} part(s)${form.kind === 'marketing' ? ' (includes “Reply STOP to opt out.”)' : ''}`}>
-              <textarea className={inputClass} rows={3} maxLength={459} value={form.smsBody} onChange={(e) => set({ smsBody: e.target.value })} />
+            <Field label="Text message" hint={editable ? `${smsLength} characters · ${smsLength <= 160 ? 1 : Math.ceil(smsLength / 153)} part(s)${smsOptOut ? ` (includes ${smsOptOut} for the unsubscribe link)` : ''}` : undefined}>
+              <textarea className={inputClass} rows={3} maxLength={SMS_MAX - smsOptOut} value={form.smsBody} onChange={(e) => set({ smsBody: e.target.value })} />
             </Field>
           )}
         </fieldset>

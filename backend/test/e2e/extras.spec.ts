@@ -10,6 +10,7 @@ import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { unsubscribeLink } from '../../src/campaigns/campaigns.service';
 import { BusinessMemberRole, Role, VerificationLevel } from '../../src/common/enums';
+import { textOptOut } from '../../src/platform/text-opt-out';
 import { deriveBusinessIdentity } from '../../src/common/business-identity';
 import { Business } from '../../src/schemas/business.schema';
 import { EmailLog } from '../../src/schemas/email.schema';
@@ -207,7 +208,7 @@ describe('Blog, support, campaigns and account', () => {
     const sent = await emails.find({ template: `campaign:${id}`, subject: { $ne: 'SMS' } }).lean();
     expect(sent.map((e) => e.to)).toEqual(['in@extras.test']);
     const texts = await emails.find({ template: `campaign:${id}`, subject: 'SMS' }).lean();
-    expect(texts.map((t) => [t.to, t.body])).toEqual([['+447911123456', 'Curry week: 20% off. Reply STOP to opt out.']]);
+    expect(texts.map((t) => [t.to, t.body])).toEqual([['+447911123456', `Curry week: 20% off.${textOptOut(String(ids.optedIn), 'marketing')}`]]);
     expect(sent[0].subject).toBe('Curry week, optedIn');
     expect(sent[0].body).toContain('Unsubscribe: ');
     expect(await notifications.countDocuments({ type: 'campaign' })).toBe(2);
@@ -220,6 +221,33 @@ describe('Blog, support, campaigns and account', () => {
     expect((await users.findById(ids.optedIn).lean())?.marketingEmails).toBe(false);
     const after = await request(http).post('/api/admin/campaigns/preview').set(as('admin')).send({ kind: 'marketing', audience }).expect(201);
     expect(after.body.email).toBe(0);
+    expect(after.body.sms).toBe(1);
+
+    // The short link in the text goes to the /u/<token> page, which posts the token; it turns off texts only.
+    await users.updateOne({ _id: ids.optedIn }, { $set: { marketingEmails: true, offerAlertsSms: true } });
+    const token = /\/u\/([0-9A-Za-z]+)$/.exec(texts[0].body)![1];
+    await request(http).post('/api/users/unsubscribe').send({ t: `${token.slice(0, -1)}${token.endsWith('a') ? 'b' : 'a'}` }).expect(400);
+    expect((await request(http).post('/api/users/unsubscribe').send({ t: token }).expect(200)).body).toEqual({ unsubscribed: true, channel: 'sms' });
+    expect(await users.findById(ids.optedIn).lean()).toMatchObject({ marketingSms: false, marketingEmails: true, offerAlertsSms: true });
+    // The longer link still works for texts too
+    await users.updateOne({ _id: ids.optedIn }, { $set: { marketingSms: true } });
+    await request(http).post('/api/users/unsubscribe').send(Object.fromEntries(new URL(unsubscribeLink(String(ids.optedIn), 'sms')).searchParams)).expect(200);
+    expect((await users.findById(ids.optedIn).lean())?.marketingSms).toBe(false);
+    const noTexts = await request(http).post('/api/admin/campaigns/preview').set(as('admin')).send({ kind: 'marketing', audience }).expect(201);
+    expect(noTexts.body.sms).toBe(0);
+  });
+
+  it('keeps a marketing text to 3 parts with its unsubscribe link', async () => {
+    const { smsOptOutLength } = (await request(http).post('/api/admin/campaigns/preview').set(as('admin')).send({ kind: 'marketing' }).expect(201)).body;
+    const max = 459 - smsOptOutLength;
+    const at = new Date(Date.now() + 86_400_000).toISOString();
+    const schedule = async (kind: string, length: number) => {
+      const created = await request(http).post('/api/admin/campaigns').set(as('admin')).send({ name: 'Long text', kind, channels: { sms: true, email: false, inApp: false }, smsBody: 'x'.repeat(length) }).expect(201);
+      return request(http).post(`/api/admin/campaigns/${created.body._id}/schedule`).set(as('admin')).send({ at });
+    };
+    expect((await schedule('marketing', max)).status).toBe(201);
+    expect((await schedule('marketing', max + 1)).status).toBe(400);
+    expect((await schedule('service', 459)).status).toBe(201);
   });
 
   it('targets business owners by plan and verification level', async () => {
