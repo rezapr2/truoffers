@@ -20,6 +20,7 @@ import { Business, BusinessDocument } from '../schemas/business.schema';
 import { MenuItem, MenuItemDocument } from '../schemas/menu.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { User, UserDocument, UserStatus } from '../schemas/user.schema';
+import { FoodbellError, NOT_FROM_API } from './foodbell.error';
 import { dealToOffer, FoodbellSnapshot, offerHash, openingHoursFrom } from './foodbell.mapping';
 import { SIGNATURE_HEADER, signRequest, verifyRequest } from './foodbell.signature';
 
@@ -111,12 +112,23 @@ export class FoodbellService {
       this.logger.warn(`Foodbell ${method} ${path} failed: ${(err as Error).message}`);
       throw new ServiceUnavailableException('We could not reach Foodbell. Please try again in a few minutes.');
     }
-    const payload = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
-    if (!res.ok) {
-      const error = Object.assign(new Error(payload.message || `Foodbell answered ${res.status}`), { status: res.status, code: payload.code });
-      throw error;
-    }
-    return payload as T;
+    const payload = (await res.json().catch(() => null)) as { code?: string; message?: string } | null;
+    if (!res.ok) throw this.refused(method, path, res.status, payload ? payload.code : NOT_FROM_API, payload?.message);
+    return (payload ?? {}) as T;
+  }
+
+  /** A call answered with a store snapshot. A web page or anything else (a wrong API address, say) is an error. */
+  private async callForSnapshot(method: 'GET' | 'POST', path: string, body?: unknown): Promise<FoodbellSnapshot> {
+    const snapshot = await this.call<Partial<FoodbellSnapshot>>(method, path, body);
+    if (!snapshot.store?.id) throw this.refused(method, path, 200, NOT_FROM_API, 'The answer has no store in it. Is the Foodbell API address right?');
+    return snapshot as FoodbellSnapshot;
+  }
+
+  /** Logs what Foodbell answered, which the owner's message leaves out, and returns the error to throw. */
+  private refused(method: string, path: string, status: number, code?: string, message?: string): FoodbellError {
+    const reason = message ? String(message).replace(/\s+/g, ' ').slice(0, 300) : `Foodbell answered ${status}`;
+    this.logger.warn(`Foodbell ${method} ${path} answered ${status}${code ? ` ${code}` : ''}: ${reason}`);
+    return new FoodbellError(status, code, reason);
   }
 
   // ---------------------------------------------------------------------------------------------------
@@ -165,14 +177,13 @@ export class FoodbellService {
     if (business.foodbell?.status === 'connected') throw new ConflictException('This business is already connected to Foodbell. Disconnect it first.');
     let snapshot: FoodbellSnapshot;
     try {
-      snapshot = await this.call<FoodbellSnapshot>('POST', '/partners/truoffers/connect', {
+      snapshot = await this.callForSnapshot('POST', '/partners/truoffers/connect', {
         code: code.trim(),
         businessId: String(business._id),
         businessName: business.name,
       });
     } catch (err) {
-      const e = err as { status?: number; message: string };
-      if (e.status === 404) throw new BadRequestException('That code is not valid or has expired. Create a new one in your Foodbell dashboard.');
+      if (err instanceof FoodbellError && err.foodbellStatus === 404 && err.foodbellCode !== NOT_FROM_API) throw new BadRequestException('That code is not valid or has expired. Create a new one in your Foodbell dashboard.');
       throw err;
     }
     // One Foodbell store mirrors into one listing. Foodbell only issues a code while the store isn't connected, so
@@ -224,17 +235,17 @@ export class FoodbellService {
   private async sync(business: BusinessDocument, rethrow = false) {
     const storeId = business.foodbell!.storeId;
     try {
-      const snapshot = await this.call<FoodbellSnapshot>('GET', `/partners/truoffers/stores/${storeId}/snapshot?businessId=${business._id}`);
+      const snapshot = await this.callForSnapshot('GET', `/partners/truoffers/stores/${storeId}/snapshot?businessId=${business._id}`);
       await this.apply(business, snapshot);
     } catch (err) {
-      const e = err as { status?: number; code?: string; message: string };
-      if (e.status === 404 && e.code === 'NOT_CONNECTED') {
+      if (err instanceof FoodbellError && err.foodbellStatus === 404 && err.foodbellCode === 'NOT_CONNECTED') {
         await this.markDisconnected(business, 'Disconnected in Foodbell');
         if (rethrow) throw new BadRequestException('Foodbell says this store is no longer connected.');
         return;
       }
-      await this.businesses.updateOne({ _id: business._id }, { $set: { 'foodbell.lastSyncError': e.message.slice(0, 300) } });
-      this.logger.warn(`Foodbell sync for ${String(business._id)} failed: ${e.message}`);
+      const reason = err instanceof FoodbellError ? err.reason : (err as Error).message;
+      await this.businesses.updateOne({ _id: business._id }, { $set: { 'foodbell.lastSyncError': reason.slice(0, 300) } });
+      this.logger.warn(`Foodbell sync for ${String(business._id)} failed: ${reason}`);
       if (rethrow) throw err;
     }
   }
