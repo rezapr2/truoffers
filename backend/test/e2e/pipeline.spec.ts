@@ -158,7 +158,8 @@ describe('scraping pipeline, end to end', () => {
 
     const { job, created } = await runs.startRun(site);
     expect(created).toBe(true);
-    const stages = await waitForRun(job.runId, finished);
+    // The last stage is marked completed just before the run's hand-over data is cleared: wait for both
+    const stages = await waitForRun(job.runId, (all) => finished(all) && all.every((s) => s.output === undefined));
 
     expect(stages.map((s) => s.type)).toEqual(STAGE_ORDER);
     expect(stages.every((s) => s.status === ImportJobStatus.COMPLETED)).toBe(true);
