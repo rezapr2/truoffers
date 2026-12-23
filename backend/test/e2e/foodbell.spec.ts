@@ -31,6 +31,8 @@ function fakeFoodbell() {
     snapshot: null as unknown as Record<string, unknown>,
     seen: [] as { method: string; path: string; signatureOk: boolean }[],
     connectedBusiness: null as string | null,
+    // Answers every request with this instead, when set
+    refuse: null as { status: number; body: string } | null,
   };
   const server: HttpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
     let body = '';
@@ -42,6 +44,10 @@ function fakeFoodbell() {
         res.writeHead(status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(payload));
       };
+      if (state.refuse) {
+        res.writeHead(state.refuse.status);
+        return res.end(state.refuse.body);
+      }
       if (!ok) return send(401, { code: 'UNAUTHORIZED', message: 'Invalid or missing signature' });
       if (req.method === 'POST' && req.url === '/api/partners/truoffers/connect') {
         const { code, businessId } = JSON.parse(body);
@@ -213,6 +219,28 @@ describe('Foodbell integration', () => {
     expect(wrong.body.message).toContain('not valid or has expired');
   });
 
+  // Foodbell's own words and status stay in the log: the owner gets a message, and never a 401 (it signs them out)
+  it.each([
+    ['a signature it rejects', 401, '{"code":"UNAUTHORIZED","message":"Invalid or missing signature"}', 503, 'setup problem'],
+    ['a store that is connected elsewhere', 409, '{"code":"CONFLICT","message":"internal words"}', 409, 'already be connected'],
+    ['too many requests', 429, '{"message":"internal words"}', 503, 'too many requests'],
+    ['a crash', 500, '{"message":"internal words"}', 503, 'problem on its side'],
+    ['no secret on its side', 503, '{"code":"NOT_CONFIGURED","message":"internal words"}', 503, 'problem on its side'],
+    ['a proxy error page', 502, '<html>Bad gateway</html>', 503, 'problem on its side'],
+    ['a page that is not the API', 200, '<html></html>', 503, 'unexpected answer'],
+    ['a missing route, which is not a bad code', 404, '<pre>Cannot POST</pre>', 503, 'unexpected answer'],
+  ])('explains a connection Foodbell refuses: %s', async (_name, status, body, expected, message) => {
+    fake.state.refuse = { status, body };
+    try {
+      const res = await request(http).post(`/api/businesses/${businessId}/foodbell/connect`).set(as('owner')).send({ code: CODE }).expect(expected);
+      expect(res.body.message).toContain(message);
+      expect(res.body.message).not.toMatch(/internal|signature/i);
+      expect((await businesses.findById(businessId).lean())?.foodbell).toBeUndefined();
+    } finally {
+      fake.state.refuse = null;
+    }
+  });
+
   it('connects and mirrors the profile, hours, menu and deals', async () => {
     const res = await request(http).post(`/api/businesses/${businessId}/foodbell/connect`).set(as('owner')).send({ code: CODE }).expect(201);
     expect(res.body.connection).toMatchObject({ storeId: STORE_ID, status: 'connected', domain: 'bellanapoli.foodbell.co.uk' });
@@ -280,6 +308,19 @@ describe('Foodbell integration', () => {
     expect(d1).toMatchObject({ value: 25, displayLabel: '25% off', status: OfferStatus.ACTIVE });
   });
 
+  it('explains a failed "Sync now", and keeps the connection and Foodbell’s reason', async () => {
+    fake.state.refuse = { status: 401, body: '{"code":"UNAUTHORIZED","message":"Invalid or missing signature"}' };
+    try {
+      const res = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(503);
+      expect(res.body.message).toContain('setup problem');
+      expect((await businesses.findById(businessId).lean())?.foodbell).toMatchObject({ status: 'connected', lastSyncError: 'Invalid or missing signature' });
+    } finally {
+      fake.state.refuse = null;
+    }
+    const again = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(201);
+    expect(again.body.lastSyncError).toBeNull();
+  });
+
   it('counts orders Foodbell reports, once each, in the owner’s insights', async () => {
     const d1 = await offers.findOne({ businessId, 'external.id': 'd1' }).lean();
     const order = { id: 'e2', type: 'order.completed', storeId: STORE_ID, data: { orderId: 'o1', clickId: 'clk_123456', campaign: String(d1!._id), total: 24.5, orderType: 'delivery' } };
@@ -311,5 +352,13 @@ describe('Foodbell integration', () => {
     expect((await businesses.findById(businessId).lean())?.isFoodbellClient).toBe(false);
     // The owner's own menu shows again; the Foodbell copy goes
     expect((await menuItems.find({ businessId }).lean()).map((m) => m.name)).toEqual(['House salad']);
+  });
+
+  it('notices on a sync that the store was disconnected in Foodbell', async () => {
+    await request(http).post(`/api/businesses/${businessId}/foodbell/connect`).set(as('owner')).send({ code: CODE }).expect(201);
+    fake.state.connectedBusiness = null;
+    const res = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(400);
+    expect(res.body.message).toContain('no longer connected');
+    expect((await businesses.findById(businessId).lean())?.foodbell?.status).toBe('disconnected');
   });
 });
