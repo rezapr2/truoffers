@@ -1,15 +1,36 @@
+import { headers } from 'next/headers';
+
 // Server-side fetch helper for public (unauthenticated) API data.
 // In containers the API is reached directly over the internal network via
 // INTERNAL_API_URL, so server renders don't round-trip through the proxy.
 const API_URL =
   process.env.INTERNAL_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
 
-export async function serverApi<T = unknown>(path: string): Promise<T | null> {
+export type ServerResult<T> =
+  | { status: 'ok'; data: T }
+  // The API answered that there is no such thing
+  | { status: 'missing' }
+  // The API is down, restarting or refusing: says nothing about whether the thing exists
+  | { status: 'unavailable' };
+
+/**
+ * For pages about one thing (a takeaway, an offer): only `missing` may be shown as "not found" and kept out of search
+ * results. Treating a brief API failure the same way would have search engines drop a page that is still there.
+ */
+export async function serverApiResult<T = unknown>(path: string): Promise<ServerResult<T>> {
+  // The visitor's address, as the proxy in front gave it: the API limits requests per address, and without this every
+  // page the server renders would count against one address, the web server's own
+  const visitor = (await headers()).get('x-forwarded-for');
   try {
-    const res = await fetch(`${API_URL}${path}`, { cache: 'no-store' });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
+    const res = await fetch(`${API_URL}${path}`, { cache: 'no-store', headers: visitor ? { 'x-forwarded-for': visitor } : undefined });
+    if (res.ok) return { status: 'ok', data: (await res.json()) as T };
+    return { status: res.status === 404 ? 'missing' : 'unavailable' };
   } catch {
-    return null;
+    return { status: 'unavailable' };
   }
+}
+
+export async function serverApi<T = unknown>(path: string): Promise<T | null> {
+  const result = await serverApiResult<T>(path);
+  return result.status === 'ok' ? result.data : null;
 }

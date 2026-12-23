@@ -489,8 +489,18 @@ Unless provider review is on, it also releases websites held for a provider that
   (`npx web-push generate-vapid-keys`, set once, never rotate); without them the site never asks. The service
   worker only registers in production builds (`NEXT_PUBLIC_SW_IN_DEV=1` to try it under `next dev`).
 - **Titles and structured data.** Every page has its own title (`%s | TruOffers`; business pages
-  `… | TruOffers for Business`), e.g. "Bella Napoli, Leeds – Offers & Deals | TruOffers". Takeaway pages get
-  their title, description and Restaurant + Offer JSON-LD from a server layout; private pages are noindex.
+  `… | TruOffers for Business`), e.g. "Bella Napoli, Leeds – Offers & Deals | TruOffers"; private pages are noindex.
+- **Takeaway pages in search results.** Someone searching for a takeaway by name should find its offers here, so
+  `/takeaway/{slug}` is rendered whole on the server: name, offers, menu, address and hours, every tab included
+  (the closed ones are only hidden). Its description in results lists its live offers (`lib/takeaway-seo.ts`), and it
+  carries Restaurant + Offer and breadcrumb JSON-LD. Only a 404 from the API makes a takeaway or offer noindex: when
+  the API doesn't answer, `serverApiResult` says `unavailable`, so a restart can't get listings dropped from Google.
+  Server renders pass on the visitor's address (`X-Forwarded-For`), so the API's per-IP limit applies to visitors
+  rather than to the web server.
+- **Finding every takeaway.** `sitemap.xml` lists all takeaways and live offers, from `GET /api/businesses/sitemap`.
+  Town pages (`/takeaways/west-bromwich`) link to each one; a town typed with stray spaces or in another case counts as
+  the same town, and towns with nothing listed are noindex. The homepage's WebSite JSON-LD gives Google the site's name,
+  with "True Offers" as another way to write it.
 - **Cookies (UK GDPR / PECR).** A banner with equal Accept / Reject before anything optional is stored. The
   only optional item is an anonymous visit ID for analytics; events are still counted without it (Insights
   needs the totals) but carry no ID. Details and the choice live at `/cookies` (`lib/consent.ts`).
@@ -692,7 +702,7 @@ Campaign emails carry `List-Unsubscribe` and one-click `List-Unsubscribe-Post` h
   and syncs Google reviews nightly (batched to respect Places API quotas).
 - **Ops**: `GET /api/health` (DB state, Redis and scraper worker status, uptime — only the DB affects
   `status`), graceful shutdown hooks, `.env.example` files.
-- **SEO** (§17.2): `sitemap.xml` (static + town + business pages), `robots.txt` (dashboards
+- **SEO** (§17.2): `sitemap.xml` (static + town pages, every takeaway and live offer), `robots.txt` (dashboards
   disallowed), OpenGraph metadata with title template, schema.org Restaurant/Offer JSON-LD on
   business profiles.
 - **UX resilience**: branded 404 and error pages, global loading state, stale-token auto-logout

@@ -1,6 +1,7 @@
 import type { Business, Offer } from '@/lib/types';
 import { hhmm, hourRanges, offerPrice } from '@/lib/offer-display';
 import { offerHref } from '@/lib/offer-url';
+import JsonLd from './JsonLd';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
 
@@ -32,7 +33,6 @@ export default function BusinessJsonLd({ business, offers }: { business: Busines
   const url = `${SITE_URL}/takeaway/${business.slug}`;
   const image = [business.coverUrl, ...(business.photos ?? []), business.logoUrl].map(absolute).filter(Boolean);
   const data: Record<string, unknown> = {
-    '@context': 'https://schema.org',
     '@type': 'Restaurant',
     '@id': `${url}#business`,
     name: business.name,
@@ -93,11 +93,5 @@ export default function BusinessJsonLd({ business, offers }: { business: Busines
     }));
   }
 
-  return (
-    <script
-      type="application/ld+json"
-      // `<` is escaped so a name containing "</script>" cannot end the tag early
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, '\\u003c') }}
-    />
-  );
+  return <JsonLd data={data} />;
 }

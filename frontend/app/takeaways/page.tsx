@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { serverApi } from '@/lib/server-api';
 import { serverLocation } from '@/lib/server-location';
+import { townHref } from '@/lib/town-url';
 import type { Business, Category } from '@/lib/types';
 import BusinessCard from '@/components/BusinessCard';
 import PageHero from '@/components/PageHero';
@@ -84,7 +85,7 @@ export default async function TakeawaysPage({
           {(towns || []).map((t) => (
             <Link
               key={t.town}
-              href={`/takeaways/${encodeURIComponent(t.town.toLowerCase())}`}
+              href={townHref(t.town)}
               className="bg-white/12 text-white text-sm font-bold px-4 py-2.5 rounded-full hover:bg-white hover:text-brand-deep transition-colors"
             >
               {t.town} · {t.count}

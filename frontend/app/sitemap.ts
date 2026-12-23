@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { serverApi } from '@/lib/server-api';
-import type { Business } from '@/lib/types';
+import { offerHref } from '@/lib/offer-url';
+import { townHref } from '@/lib/town-url';
 import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
@@ -25,11 +26,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: path === '' ? 1 : 0.8,
   }));
 
-  const [businesses, towns, help, offers, blog] = await Promise.all([
-    serverApi<{ items: Business[] }>('/businesses?limit=50'),
+  const [listings, towns, help, blog] = await Promise.all([
+    // Every takeaway and live offer: the directory and offer lists stop at 50 and 100
+    serverApi<{ businesses: { slug: string; updatedAt?: string }[]; offers: { _id: string; slug?: string; updatedAt?: string }[] }>('/businesses/sitemap'),
     serverApi<{ town: string }[]>('/businesses/towns'),
     serverApi<{ slug: string }[]>('/content/help'),
-    serverApi<{ _id: string; slug?: string }[]>('/offers?limit=100'),
     // Every live post (the paged /blog list stops at 12)
     serverApi<{ slug: string; updatedAt: string; tags: string[] }[]>('/blog/feed/all'),
   ]);
@@ -41,20 +42,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const helpPages: MetadataRoute.Sitemap = (help || []).map((p) => ({ url: `${SITE_URL}/help/${p.slug}`, changeFrequency: 'weekly', priority: 0.5 }));
   // Shareable offer pages, /offer/{id}-{slug}
-  const offerPages: MetadataRoute.Sitemap = (Array.isArray(offers) ? offers : []).map((o) => ({
-    url: `${SITE_URL}/offer/${o._id}${o.slug ? `-${o.slug}` : ''}`,
+  const offerPages: MetadataRoute.Sitemap = (listings?.offers ?? []).map((o) => ({
+    url: `${SITE_URL}${offerHref(o)}`,
+    lastModified: o.updatedAt,
     changeFrequency: 'daily',
     priority: 0.6,
   }));
 
-  const businessPages: MetadataRoute.Sitemap = (businesses?.items || []).map((b) => ({
+  const businessPages: MetadataRoute.Sitemap = (listings?.businesses ?? []).map((b) => ({
     url: `${SITE_URL}/takeaway/${b.slug}`,
+    lastModified: b.updatedAt,
     changeFrequency: 'daily',
-    priority: 0.7,
+    priority: 0.8,
   }));
 
   const townPages: MetadataRoute.Sitemap = (towns || []).map((t) => ({
-    url: `${SITE_URL}/takeaways/${encodeURIComponent(t.town.toLowerCase())}`,
+    url: `${SITE_URL}${townHref(t.town)}`,
     changeFrequency: 'daily',
     priority: 0.7,
   }));

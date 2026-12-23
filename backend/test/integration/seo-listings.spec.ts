@@ -1,0 +1,96 @@
+import { Test } from '@nestjs/testing';
+import mongoose from 'mongoose';
+import request from 'supertest';
+import { BusinessesController } from '../../src/businesses/businesses.controller';
+import { BusinessesService, townPattern } from '../../src/businesses/businesses.service';
+import { IS_PUBLIC_KEY } from '../../src/common/decorators';
+import { MenuItem, MenuItemSchema } from '../../src/schemas/menu.schema';
+import { Category, CategorySchema } from '../../src/schemas/category.schema';
+import { testModels } from '../helpers/models';
+import { connectTestMongo, disconnectTestMongo, resetTestMongo } from '../helpers/mongo';
+
+// What search engines are given: the sitemap feed, the towns that link to each takeaway, and the takeaway itself
+describe('listings for search engines', () => {
+  let businesses: any;
+  let offers: any;
+  let service: BusinessesService;
+  let n = 0;
+
+  const listing = (fields: Record<string, unknown> = {}) => {
+    n += 1;
+    return businesses.create({ name: `Shop ${n}`, slug: `shop-${n}`, postcode: 'B1 1AA', status: 'active', ...fields });
+  };
+  const offer = (businessId: unknown, fields: Record<string, unknown> = {}) =>
+    offers.create({ businessId, title: '20% off', displayLabel: '20% off', discountType: 'percent', value: 20, redemptionType: 'show_in_store', status: 'active', ...fields });
+
+  beforeAll(async () => {
+    await connectTestMongo();
+    ({ businesses, offers } = testModels() as any);
+    if (!mongoose.models[Category.name]) mongoose.model(Category.name, CategorySchema as any);
+    const menu = mongoose.models[MenuItem.name] ?? mongoose.model(MenuItem.name, MenuItemSchema as any);
+    const deps = [businesses, undefined, menu, offers];
+    service = new (BusinessesService as any)(...deps);
+  });
+  beforeEach(resetTestMongo);
+  afterAll(disconnectTestMongo);
+
+  it('serves the feed at /businesses/sitemap, not as a takeaway called "sitemap"', async () => {
+    await listing({ slug: 'apna-pizza' });
+    const module = await Test.createTestingModule({ controllers: [BusinessesController], providers: [{ provide: BusinessesService, useValue: service }] }).compile();
+    const app = module.createNestApplication();
+    await app.init();
+    const feed = await request(app.getHttpServer()).get('/businesses/sitemap').expect(200);
+    expect(feed.body.businesses).toEqual([{ slug: 'apna-pizza', updatedAt: expect.any(String) }]);
+    await app.close();
+    // No sign-in, like the other public lists
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, BusinessesController.prototype.sitemap)).toBe(true);
+  });
+
+  it('lists every public takeaway, past the 50 the directory gives at a time', async () => {
+    for (let i = 0; i < 60; i++) await listing();
+    await listing({ slug: 'gone', status: 'suspended' });
+    const { businesses: listed } = await service.sitemap();
+    expect(listed).toHaveLength(60);
+    expect(listed.map((b) => b.slug)).not.toContain('gone');
+  });
+
+  it('lists live offers only, and dates a takeaway by its newest one', async () => {
+    const shop = await listing({ name: 'Apna Pizza', slug: 'apna-pizza' });
+    const hidden = await listing({ status: 'suspended' });
+    const published = new Date(Date.now() + 60_000);
+    const live = await offer(shop._id, { title: '2x Regular Pizzas', publishedAt: published });
+    await offer(shop._id, { title: 'Paused', status: 'paused' });
+    await offer(shop._id, { title: 'Ended', endsAt: new Date(Date.now() - 1000) });
+    await offer(hidden._id);
+    const feed = await service.sitemap();
+    expect(feed.offers).toEqual([{ _id: live._id, slug: '2x-regular-pizzas-apna-pizza', updatedAt: published }]);
+    expect(feed.businesses).toEqual([{ slug: 'apna-pizza', updatedAt: published }]);
+  });
+
+  it("gives a takeaway's offers the address their own page uses", async () => {
+    const shop = await listing({ name: 'Apna Pizza', slug: 'apna-pizza' });
+    await offer(shop._id, { title: '2x Regular Pizzas' });
+    expect((await service.findBySlug('apna-pizza')).offers[0].slug).toBe('2x-regular-pizzas-apna-pizza');
+  });
+
+  it('counts one town however it was typed', async () => {
+    for (const town of ['Birmingham', 'Birmingham', 'birmingham', 'Leeds', undefined]) await listing({ town });
+    // Saved before the field was trimmed
+    const old = await listing();
+    await businesses.collection.updateOne({ _id: old._id }, { $set: { town: 'Birmingham ' } });
+    expect(await service.towns()).toEqual([
+      { town: 'Birmingham', count: 4 },
+      { town: 'Leeds', count: 1 },
+    ]);
+    expect((await service.list({ town: 'birmingham' })).total).toBe(4);
+  });
+
+  it('finds towns by the hyphenated name in their address', () => {
+    expect('West Bromwich').toMatch(townPattern('west-bromwich'));
+    expect('Stoke-on-Trent').toMatch(townPattern('stoke-on-trent'));
+    expect('Stoke on Trent').toMatch(townPattern('Stoke-on-Trent'));
+    expect('Birmingham ').toMatch(townPattern('birmingham'));
+    expect('West Bromwich').not.toMatch(townPattern('bromwich'));
+    expect('St. Helens').toMatch(townPattern('st.-helens'));
+  });
+});

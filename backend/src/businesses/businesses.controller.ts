@@ -58,6 +58,13 @@ export class BusinessesController {
     return this.service.towns();
   }
 
+  // For the website's sitemap.xml: every public takeaway and live offer, unpaged
+  @Public()
+  @Get('sitemap')
+  sitemap() {
+    return this.service.sitemap();
+  }
+
   @Public()
   @Get('stats')
   stats() {

@@ -183,7 +183,7 @@ export class Business {
   @Prop({ uppercase: true, index: true })
   postcodeArea?: string;
 
-  @Prop({ index: true })
+  @Prop({ index: true, trim: true })
   town?: string;
 
   @Prop({ type: GeoPoint })

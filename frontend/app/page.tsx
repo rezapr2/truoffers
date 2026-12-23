@@ -1,6 +1,9 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
+import { SITE_NAME, SITE_URL } from '@/lib/blog';
 import { serverApi } from '@/lib/server-api';
 import { serverLocation } from '@/lib/server-location';
+import JsonLd from '@/components/JsonLd';
 import { HomeSearch } from '@/components/LocationSearch';
 import { ArrowRightIcon, BadgeCheckIcon, HeartIcon, PinIcon, StoreIcon, TagIcon } from '@/components/icons';
 
@@ -30,12 +33,38 @@ const TRUST = [
   { Icon: StoreIcon, label: 'Order direct from the shop' },
 ];
 
+export const metadata: Metadata = { alternates: { canonical: '/' } };
+
+// The name search engines show above every result from this site. "True Offers" is how people say and type it.
+const SITE_JSON_LD = {
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      '@id': `${SITE_URL}/#website`,
+      name: SITE_NAME,
+      alternateName: ['True Offers', 'TruOffers.co.uk'],
+      url: `${SITE_URL}/`,
+      inLanguage: 'en-GB',
+      publisher: { '@id': `${SITE_URL}/#organization` },
+    },
+    {
+      '@type': 'Organization',
+      '@id': `${SITE_URL}/#organization`,
+      name: SITE_NAME,
+      alternateName: 'True Offers',
+      url: `${SITE_URL}/`,
+      logo: `${SITE_URL}/icon-512.png`,
+    },
+  ],
+};
+
 export default async function HomePage() {
   const [home, location] = await Promise.all([serverApi<HomeContent>('/content/home'), serverLocation()]);
   const banners = home?.banners ?? [];
 
   return (
     <div>
+      <JsonLd data={SITE_JSON_LD} />
       {/* The announcement strips and the hero share exactly the first screen under the sticky header
           (h-16, lg:h-20) and, on phones, above the bottom tab bar (4rem), so nothing else shows until you scroll */}
       <div className="flex flex-col min-h-[calc(100svh-8rem-env(safe-area-inset-bottom))] lg:min-h-[calc(100svh-5rem)]">

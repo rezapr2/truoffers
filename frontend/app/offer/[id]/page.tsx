@@ -3,20 +3,23 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { offerPrice } from '@/lib/offer-display';
-import { serverApi } from '@/lib/server-api';
+import { serverApiResult } from '@/lib/server-api';
 import type { Business, CheckingOffer, Offer } from '@/lib/types';
 import OfferDetail from './OfferDetail';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
 
 // generateMetadata and the page share one request.
-const loadOffer = cache((id: string) => serverApi<Offer | CheckingOffer>(`/offers/${encodeURIComponent(id)}`));
+const loadOffer = cache((id: string) => serverApiResult<Offer | CheckingOffer>(`/offers/${encodeURIComponent(id)}`));
 
 const businessOf = (offer: Offer) => (typeof offer.businessId === 'object' ? (offer.businessId as Business) : null);
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const offer = await loadOffer(id);
+  const result = await loadOffer(id);
+  // The API didn't answer: not a reason to have search engines drop an offer that may well be live
+  if (result.status === 'unavailable') return { title: 'Offer' };
+  const offer = result.status === 'ok' ? result.data : null;
   if (!offer || 'availability' in offer) return { title: 'Offer', robots: { index: false } };
   const business = businessOf(offer);
   const title = `${offer.displayLabel} at ${business?.name ?? 'a local takeaway'}: ${offer.title}`;
@@ -37,8 +40,11 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function OfferPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const offer = await loadOffer(id);
-  if (!offer) notFound();
+  const result = await loadOffer(id);
+  if (result.status === 'missing') notFound();
+  // Shows "Something went wrong" with Try again (app/error.tsx)
+  if (result.status === 'unavailable') throw new Error('The offer could not be loaded');
+  const offer = result.data;
 
   // An imported offer the robot could not find on the business's website is hidden while it checks again.
   if ('availability' in offer) {

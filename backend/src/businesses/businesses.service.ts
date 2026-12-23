@@ -29,7 +29,7 @@ import {
 import { AuthUser } from '../common/decorators';
 import { BusinessAccessService, memberRole } from '../common/business-access';
 import { Capability, can } from '../common/permissions';
-import { BUSINESS_INTERNAL_FIELDS, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
+import { BUSINESS_INTERNAL_FIELDS, offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '../common/postcode.util';
 import { shownNear } from '../common/search-radius';
 import { deriveBusinessIdentity } from '../common/business-identity';
@@ -62,6 +62,19 @@ function assertOwnMenuItem(item: { source?: string }) {
 export function escapeRegex(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+/**
+ * Matches a town however it was typed or linked: any case, stray spaces around it, and hyphens for spaces, so
+ * /takeaways/west-bromwich finds "West Bromwich" and /takeaways/stoke-on-trent finds "Stoke-on-Trent".
+ */
+export function townPattern(town: string): RegExp {
+  const words = town.split(/[\s-]+/).filter(Boolean).map(escapeRegex);
+  return new RegExp(`^\\s*${words.join('[\\s-]+')}\\s*$`, 'i');
+}
+
+// A sitemap file may hold 50,000 addresses; the website puts takeaways, offers and its other pages in one
+const SITEMAP_TAKEAWAYS = 15_000;
+const SITEMAP_OFFERS = 30_000;
 
 // Spec "Locked fields": once verified, changes to these wait for a moderator. The phone is the line we proved,
 // so it is locked as soon as the claim passed the phone check.
@@ -157,7 +170,7 @@ export class BusinessesService {
       const geo = await geocodePostcode(params.from);
       if (geo) point = [geo.lng, geo.lat];
     }
-    if (params.town) filter.town = new RegExp(`^${escapeRegex(params.town)}$`, 'i');
+    if (params.town?.trim()) filter.town = townPattern(params.town);
     if (params.verified) filter.verificationLevel = { $gte: VerificationLevel.VERIFIED };
     if (params.featured) filter.featured = true;
     if (params.hasOffers) filter.activeOfferCount = { $gt: 0 };
@@ -251,13 +264,50 @@ export class BusinessesService {
     return { listed, verified, liveOffers };
   }
 
+  /** Towns with a public takeaway, most first. "Birmingham", "birmingham" and "Birmingham " are one, spelt as most listings do. */
   async towns() {
-    return this.businessModel.aggregate([
-      { $match: { status: BusinessStatus.ACTIVE, town: { $ne: null } } },
-      { $group: { _id: '$town', count: { $sum: 1 } } },
-      { $sort: { count: -1 } },
-      { $project: { town: '$_id', count: 1, _id: 0 } },
+    return this.businessModel.aggregate<{ town: string; count: number }>([
+      { $match: { status: BusinessStatus.ACTIVE, town: { $type: 'string' } } },
+      { $group: { _id: { $trim: { input: '$town' } }, count: { $sum: 1 } } },
+      { $match: { _id: { $ne: '' } } },
+      { $sort: { count: -1, _id: 1 } },
+      { $group: { _id: { $toLower: '$_id' }, town: { $first: '$_id' }, count: { $sum: '$count' } } },
+      { $sort: { count: -1, town: 1 } },
+      { $project: { town: 1, count: 1, _id: 0 } },
     ]);
+  }
+
+  /**
+   * Every public takeaway and live offer, for the website's sitemap.xml (the directory and the offer list are paged or
+   * capped, so they can't cover everything). `updatedAt` is when the page last gained something to read: the listing
+   * itself or an offer. The documents' own updatedAt moves with every view counted, and search engines stop trusting
+   * dates like that.
+   */
+  async sitemap() {
+    const businesses = await this.businessModel
+      .find({ status: BusinessStatus.ACTIVE })
+      .select('name slug createdAt')
+      .sort({ _id: -1 })
+      .limit(SITEMAP_TAKEAWAYS)
+      .lean<{ _id: Types.ObjectId; name: string; slug: string; createdAt?: Date }[]>();
+    const byId = new Map(businesses.map((b) => [String(b._id), { name: b.name, slug: b.slug, updatedAt: b.createdAt }]));
+    const live = await this.offerModel
+      .find({
+        businessId: { $in: businesses.map((b) => b._id) },
+        status: { $in: PUBLIC_OFFER_STATUSES },
+        $or: [{ endsAt: null }, { endsAt: { $gte: new Date() } }],
+      })
+      .select('title businessId publishedAt createdAt')
+      .sort({ _id: -1 })
+      .limit(SITEMAP_OFFERS)
+      .lean<{ _id: Types.ObjectId; title: string; businessId: Types.ObjectId; publishedAt?: Date; createdAt?: Date }[]>();
+    const offers = live.map((o) => {
+      const business = byId.get(String(o.businessId))!;
+      const updatedAt = o.publishedAt ?? o.createdAt;
+      if (updatedAt && (!business.updatedAt || updatedAt > business.updatedAt)) business.updatedAt = updatedAt;
+      return { _id: o._id, slug: offerSlug(o.title, business.name), updatedAt };
+    });
+    return { businesses: [...byId.values()].map(({ slug, updatedAt }) => ({ slug, updatedAt })), offers };
   }
 
   // Suspended, pending and closed listings are not public, including by direct link.
@@ -286,7 +336,13 @@ export class BusinessesService {
       // Spec §9: imported offers hidden while a recheck confirms whether they are still offered.
       this.offerModel.countDocuments({ businessId: business._id, status: OfferStatus.POSSIBLY_REMOVED, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] }),
     ]);
-    return { business: { ...business, claimState: claimState(business.verificationLevel) }, offers, menu, checkingAvailability };
+    return {
+      business: { ...business, claimState: claimState(business.verificationLevel) },
+      // With the slug, so links to an offer use the address its own page and the sitemap give
+      offers: offers.map((o) => ({ ...o, slug: offerSlug(o.title, business.name) })),
+      menu,
+      checkingAvailability,
+    };
   }
 
   // ---------------------------------------------------------------------------------------------------

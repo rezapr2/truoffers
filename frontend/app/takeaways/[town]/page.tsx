@@ -1,6 +1,8 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cache } from 'react';
 import { serverApi } from '@/lib/server-api';
+import { townHref, townSlug } from '@/lib/town-url';
 import type { Business } from '@/lib/types';
 import BusinessCard from '@/components/BusinessCard';
 import HelpBody from '@/components/HelpBody';
@@ -12,28 +14,35 @@ interface Area {
   seoText?: string;
 }
 
-const loadArea = cache((slug: string) => serverApi<Area>(`/taxonomy/areas/${encodeURIComponent(slug)}`));
+// generateMetadata and the page share these requests
+const loadTown = cache(async (param: string) => {
+  const slug = townSlug(decodeURIComponent(param));
+  const [area, data] = await Promise.all([
+    serverApi<Area>(`/taxonomy/areas/${encodeURIComponent(slug)}`),
+    // The API matches town names in any case, with hyphens for spaces
+    serverApi<{ items: Business[]; total: number }>(`/businesses?town=${encodeURIComponent(slug)}&limit=48`),
+  ]);
+  // Named as its takeaways spell it ("Stoke-on-Trent"), else made from the address
+  const title = area?.name || data?.items[0]?.town?.trim() || slug.replace(/(^|-)(\p{L})/gu, (_, gap: string, letter: string) => `${gap && ' '}${letter.toUpperCase()}`);
+  return { area, data, title };
+});
 
-function titleOf(town: string, area: Area | null) {
-  if (area?.name) return area.name;
-  const name = decodeURIComponent(town);
-  return name.charAt(0).toUpperCase() + name.slice(1);
-}
-
-export async function generateMetadata({ params }: { params: Promise<{ town: string }> }) {
+export async function generateMetadata({ params }: { params: Promise<{ town: string }> }): Promise<Metadata> {
   const { town } = await params;
-  const title = titleOf(town, await loadArea(decodeURIComponent(town)));
+  const { area, data, title } = await loadTown(town);
   return {
     title: `Takeaways in ${title} – Live Offers & Deals`,
     description: `Find the best takeaway offers in ${title}. Verified businesses, real reviews and direct ordering.`,
+    // One address per town, however it was linked ("West%20Bromwich", "west-bromwich")
+    alternates: { canonical: townHref(decodeURIComponent(town)) },
+    // Any word makes a town page: the empty ones are kept out of search results until a takeaway is listed there
+    ...(data && data.total === 0 && !area?.name ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
 export default async function TownPage({ params }: { params: Promise<{ town: string }> }) {
   const { town } = await params;
-  const name = decodeURIComponent(town);
-  const [area, data] = await Promise.all([loadArea(name), serverApi<{ items: Business[]; total: number }>(`/businesses?town=${encodeURIComponent(townName(name))}&limit=48`)]);
-  const title = titleOf(town, area);
+  const { area, data, title } = await loadTown(town);
 
   return (
     <div className="mx-auto max-w-7xl px-5 md:px-10 py-8">
@@ -69,9 +78,4 @@ export default async function TownPage({ params }: { params: Promise<{ town: str
       )}
     </div>
   );
-}
-
-// Town names are matched case-insensitively by the API; slugs use hyphens for spaces.
-function townName(slug: string) {
-  return slug.replace(/-/g, ' ');
 }
