@@ -16,6 +16,7 @@ import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Category, CategoryDocument } from '../schemas/category.schema';
 import { User, UserDocument } from '../schemas/user.schema';
 import {
+  BoostPlace,
   BusinessMemberRole,
   BusinessSource,
   BusinessStatus,
@@ -43,6 +44,7 @@ import { SettingsService } from '../platform/settings.service';
 import { StorageService } from '../platform/storage.service';
 import { releaseWebsiteLogo } from '../common/website-logo';
 import { PlansService } from '../plans/plans.service';
+import { BoostsService, inPlace } from '../promotions/boosts.service';
 import { ReviewsService } from '../reviews/reviews.module';
 import { CreateBusinessDto, CreateMenuItemDto, UpdateBusinessDto, UpdateMenuItemDto } from './businesses.dto';
 
@@ -132,6 +134,7 @@ export class BusinessesService {
     private readonly plans: PlansService,
     private readonly storage: StorageService,
     private readonly reviews: ReviewsService,
+    private readonly boosts: BoostsService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------
@@ -191,56 +194,73 @@ export class BusinessesService {
 
     const page = Math.max(1, params.page || 1);
     const limit = Math.min(50, params.limit || 20);
-    const skip = (page - 1) * limit;
+    const byDistance = params.sort === 'nearest' && !!point;
+    // Listings without a map position can't be ranked by distance, so they sit "Nearest" out
+    if (byDistance) filter.location = { $exists: true };
+    // Takeaways an admin boosted come first, labelled Promoted, when they match the filters. A search by name and the
+    // Following page's suggestions are left as they are.
+    const boosted = params.q || params.sort === 'popular' ? [] : inPlace(await this.boosts.live(), BoostPlace.TAKEAWAYS).map((b) => String(b.businessId));
+    const lead = boosted.length
+      ? (await this.businessModel.find({ $and: [filter, { _id: { $in: boosted } }] }).select(PUBLIC_BUSINESS_PROJECTION).populate('categories', 'name slug emoji').lean()).sort(
+          (a, b) => boosted.indexOf(String(a._id)) - boosted.indexOf(String(b._id)),
+        )
+      : [];
+    const start = (page - 1) * limit;
+    const leadHere = lead.slice(start, start + limit);
+    // The rest of the page, from the others: they start further back by as many as were boosted
+    const skip = Math.max(0, start - lead.length);
+    const left = limit - leadHere.length;
+    const others = lead.length ? { $and: [filter, { _id: { $nin: lead.map((b) => b._id) } }] } : filter;
     let items: (Business & { _id: Types.ObjectId })[];
-    let total: number;
+    const total = await this.businessModel.countDocuments(filter);
 
-    if (params.sort === 'nearest' && point) {
-      // Closest first. Listings without a map position can't be ranked by distance, so they sit this sort out.
+    if (!left) {
+      items = [];
+    } else if (byDistance) {
+      // Closest first
       const hidden = Object.fromEntries(BUSINESS_INTERNAL_FIELDS.map((f) => [f, 0]));
-      const [rows, count] = await Promise.all([
-        this.businessModel.aggregate([
-          {
-            $geoNear: {
-              near: { type: 'Point', coordinates: point },
-              distanceField: 'distanceMeters',
-              spherical: true,
-              query: filter,
-            },
+      const rows = await this.businessModel.aggregate([
+        {
+          $geoNear: {
+            near: { type: 'Point', coordinates: point! },
+            distanceField: 'distanceMeters',
+            spherical: true,
+            query: others,
           },
-          { $sort: { distanceMeters: 1, _id: 1 } },
-          { $skip: skip },
-          { $limit: limit },
-          { $project: { ...hidden, distanceMeters: 0 } },
-        ]),
-        this.businessModel.countDocuments({ ...filter, location: { $exists: true } }),
+        },
+        { $sort: { distanceMeters: 1, _id: 1 } },
+        { $skip: skip },
+        { $limit: left },
+        { $project: { ...hidden, distanceMeters: 0 } },
       ]);
       items = (await this.businessModel.populate(rows, { path: 'categories', select: 'name slug emoji', options: { lean: true } })) as typeof items;
-      total = count;
     } else {
       const sorts: Record<string, Record<string, 1 | -1>> = {
         popular: { followerCount: -1, activeOfferCount: -1, 'reviews.rating': -1, _id: 1 },
         rating: { 'reviews.rating': -1, 'reviews.count': -1, verificationLevel: -1, _id: 1 },
         offers: { activeOfferCount: -1, verificationLevel: -1, 'reviews.rating': -1, _id: 1 },
       };
-      [items, total] = await Promise.all([
-        this.businessModel
-          .find(filter)
-          .select(PUBLIC_BUSINESS_PROJECTION)
-          .sort(sorts[params.sort ?? ''] ?? { featured: -1, verificationLevel: -1, trustScore: -1, 'reviews.rating': -1, _id: 1 })
-          .skip(skip)
-          .limit(limit)
-          .populate('categories', 'name slug emoji')
-          .lean(),
-        this.businessModel.countDocuments(filter),
-      ]);
+      items = await this.businessModel
+        .find(others)
+        .select(PUBLIC_BUSINESS_PROJECTION)
+        .sort(sorts[params.sort ?? ''] ?? { featured: -1, verificationLevel: -1, trustScore: -1, 'reviews.rating': -1, _id: 1 })
+        .skip(skip)
+        .limit(left)
+        .populate('categories', 'name slug emoji')
+        .lean();
     }
+    const promoted = new Set(leadHere.map((b) => String(b._id)));
     const distanceOf = (b: (typeof items)[number]) => {
       const there = b.location?.coordinates;
       return point && there?.length === 2 ? milesBetween(point, there) : null;
     };
     return {
-      items: items.map((b) => ({ ...b, claimState: claimState(b.verificationLevel), ...(point ? { distanceMiles: distanceOf(b) } : {}) })),
+      items: [...leadHere, ...items].map((b) => ({
+        ...b,
+        claimState: claimState(b.verificationLevel),
+        ...(point ? { distanceMiles: distanceOf(b) } : {}),
+        ...(promoted.has(String(b._id)) ? { promoted: true } : {}),
+      })),
       total,
       page,
       pages: Math.ceil(total / limit),

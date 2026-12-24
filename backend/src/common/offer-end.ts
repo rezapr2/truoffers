@@ -8,6 +8,8 @@ const HOUR = 3600_000;
 export const COUNTDOWN_HOURS = 24;
 /** How many deals the "Flash deals" section shows: paid ones first, then offers about to end. */
 export const FLASH_DEALS_SHOWN = 6;
+/** An admin's boost puts an offer in "Flash deals" only this close to its end, so "before they end" is always true. */
+export const FLASH_BOOST_DAYS = 7;
 
 type EndingOffer = Pick<Offer, 'endsAt' | 'eligibleWeekdays' | 'dailyStartTime' | 'dailyEndTime'>;
 
@@ -42,25 +44,35 @@ export function isCountingDown(offer: EndingOffer & Partial<Pick<Offer, 'startsA
   return !!last && last > now && last.getTime() - now.getTime() <= COUNTDOWN_HOURS * HOUR;
 }
 
+/** True in the last days of an offer, when a boost can show it in "Flash deals". */
+export function inFlashDays(offer: EndingOffer, now = new Date()): boolean {
+  const last = lastUsable(offer);
+  return !!last && last > now && last.getTime() - now.getTime() <= FLASH_BOOST_DAYS * 24 * HOUR;
+}
+
 /** Every redemption of a capped offer has gone. */
 export const allClaimed = (offer: Partial<Pick<Offer, 'maxRedemptions' | 'redemptionCount'>>): boolean =>
   !!offer.maxRedemptions && (offer.redemptionCount ?? 0) >= offer.maxRedemptions;
 
+/** Customers can still use it: not over, and not all claimed. */
+export const stillOn = (offer: EndingOffer & Partial<Pick<Offer, 'maxRedemptions' | 'redemptionCount'>>, now = new Date()): boolean =>
+  !allClaimed(offer) && (lastUsable(offer) ?? Infinity) > now;
+
 /**
  * The "Flash deals" section: paid flash deals in the order they were booked, then offers in their last 24 hours, the
- * soonest to end first. Only the paid ones are labelled Promoted here.
+ * soonest to end first. Only the first are labelled Promoted here: those paid for, and those an admin boosted.
  */
 export function flashDealsFrom<T extends EndingOffer & { _id: unknown; startsAt?: Date; maxRedemptions?: number; redemptionCount?: number }>(
   offers: T[],
-  paidIds: string[],
+  promotedIds: string[],
   now = new Date(),
 ): (T & { promoted: boolean })[] {
   const byId = new Map(offers.map((o) => [String(o._id), o]));
-  const running = (o: T | undefined): o is T => !!o && !allClaimed(o) && (lastUsable(o) ?? Infinity) > now;
-  const paid = paidIds.map((id) => byId.get(id)).filter(running);
-  const taken = new Set(paid.map((o) => String(o._id)));
+  const running = (o: T | undefined): o is T => !!o && stillOn(o, now);
+  const promoted = promotedIds.map((id) => byId.get(id)).filter(running);
+  const taken = new Set(promoted.map((o) => String(o._id)));
   const ending = offers
     .filter((o) => !taken.has(String(o._id)) && running(o) && isCountingDown(o, now))
     .sort((a, b) => lastUsable(a)!.getTime() - lastUsable(b)!.getTime());
-  return [...paid.map((o) => ({ ...o, promoted: true })), ...ending.map((o) => ({ ...o, promoted: false }))].slice(0, FLASH_DEALS_SHOWN);
+  return [...promoted.map((o) => ({ ...o, promoted: true })), ...ending.map((o) => ({ ...o, promoted: false }))].slice(0, FLASH_DEALS_SHOWN);
 }

@@ -24,6 +24,7 @@ export default function BusinessCard({ business }: { business: Business }) {
       </div>
       <div className="flex-1 min-w-0">
         {/* Up to two lines, so long names read in full */}
+        {business.promoted && <div className="text-[10.5px] font-extrabold uppercase tracking-wide text-muted">Promoted</div>}
         <Link
           href={`/takeaway/${business.slug}`}
           title={business.name}

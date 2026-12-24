@@ -131,10 +131,16 @@ Where the two disagree, the MVP spec wins.
   `/admin/plans`. Stripe webhooks are the source of truth for subscriptions.
 - **Promotions**: Top of search (per postcode area), Category feature (per category and city) and
   Flash deal, with slots, optional approval and a "Promoted" label. They replace the old ad wallet.
-  The Homepage spot is off sale: the homepage has no offers on it, so there is nowhere to show one.
-  `/dashboard/promote` draws where each one shows; keep `PlacementPreview` in step with the offers page.
-- **Flash deals**: the section above the results on `/offers`. Paid flash deals come first, then
-  offers in their last 24 hours from takeaways near the visitor (`backend/src/common/offer-end.ts`).
+  The Homepage spot ("Featured offers" on the homepage) is off sale until an admin puts it on sale.
+  `/dashboard/promote` draws where each one shows; keep `PlacementPreview` in step with those pages.
+- **Boosts**: in `/admin/promotions` a super admin puts a takeaway or its offer first on the homepage, the
+  offers page, its cuisine, Flash deals, the takeaways page, or all of them, from any day for up to a year:
+  a kick-start for a new client, or a sponsorship. Each place can be narrowed (postcode areas, cuisines) or,
+  on the homepage, widened to everyone. Boosts can be changed, stopped and put in order while they run. They
+  come after paid promotions, never use up a paid slot, and carry the same "Promoted" label. The homepage
+  shows "Featured offers" only while something is promoted there.
+- **Flash deals**: the section above the results on `/offers`. Paid flash deals come first, then boosted
+  ones (in an offer's last 7 days), then offers in their last 24 hours from takeaways near the visitor (`backend/src/common/offer-end.ts`).
   Only an offer that ends by the last day of the booking can be booked as one.
 - **Countdowns**: an offer counts down on its card for its last 24 hours, to the last moment it can be
   used (an end date can carry a time). Owners can't make it end later once it is counting down, so the

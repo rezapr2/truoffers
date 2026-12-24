@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Alert, btn, Detail, Drawer, Feedback, Field, inputClass, SectionTitle, Spinner, StatusPill, Tag, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
+import { can, useAuth } from '@/lib/auth-context';
 import { useAction, useApi } from '@/lib/hooks';
 import { dateTime, humanise } from '@/lib/format';
 import type { Offer } from '@/lib/types';
@@ -26,6 +27,7 @@ const toDateInput = (value?: string) => (value ? new Date(value).toISOString().s
 /** Detail drawer for one offer: everything a moderator needs, edit before approve, and the audit trail. */
 export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { data, error, reload } = useApi<{ offer: AdminOffer; history: AuditEntry[] }>(`/admin/offers/${id}`);
+  const { user } = useAuth();
   const action = useAction();
   const [mode, setMode] = useState<Mode>('view');
   const [edit, setEdit] = useState<Partial<AdminOffer>>({});
@@ -275,6 +277,14 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
                   hint="Listed first in search results, after paid placements, and in the app’s top picks"
                   disabled={!!action.busy}
                 />
+                {can(user, 'promotions.manage') && offer.businessId && ['active', 'scheduled', 'revision_pending'].includes(offer.status) && (
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <Link className={btn.smallPrimary} href={`/admin/promotions?boost=${offer.businessId._id}&offer=${offer._id}`}>
+                      Boost
+                    </Link>
+                    <span className="text-[12.5px] text-muted">Put it first where you choose, for as long as you choose. Labelled “Promoted”.</span>
+                  </div>
+                )}
                 <div className="flex gap-3 items-end flex-wrap">
                     <Field label="End date" hint="Leave empty for ongoing" className="flex-1 min-w-[180px]">
                       <input type="date" className={inputClass} value={endsAt || toDateInput(offer.endsAt)} onChange={(e) => setEndsAt(e.target.value)} />

@@ -24,8 +24,8 @@ export class OffersController {
 
   @Public()
   @Get('offers')
-  list(@Query('businessId') businessId?: string, @Query('limit') limit?: string) {
-    return this.service.listPublic({ businessId, limit: limit ? parseInt(limit, 10) : undefined });
+  list(@Query('businessId') businessId?: string, @Query('limit') limit?: string, @Query('category') category?: string) {
+    return this.service.listPublic({ businessId, category, limit: limit ? parseInt(limit, 10) : undefined });
   }
 
   @Public()

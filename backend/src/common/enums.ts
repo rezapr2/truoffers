@@ -236,6 +236,20 @@ export enum PromotionPlacement {
   HOMEPAGE_SPOT = 'homepage_spot',
 }
 
+/** Where a super admin can boost a takeaway or its offer (promotions/boosts.service.ts). */
+export enum BoostPlace {
+  // "Featured offers", under the homepage's search
+  HOMEPAGE = 'homepage',
+  // First in the results on the offers page
+  OFFERS = 'offers',
+  // First when customers pick the takeaway's cuisine
+  CUISINE = 'cuisine',
+  // "Flash deals", above the results
+  FLASH = 'flash',
+  // First on the takeaways page
+  TAKEAWAYS = 'takeaways',
+}
+
 export enum PromotionStatus {
   PENDING_PAYMENT = 'pending_payment',
   PENDING_APPROVAL = 'pending_approval',

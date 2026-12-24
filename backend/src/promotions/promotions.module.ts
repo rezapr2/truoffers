@@ -11,6 +11,7 @@ import { Business, BusinessSchema } from '../schemas/business.schema';
 import { Category, CategorySchema } from '../schemas/category.schema';
 import { Offer, OfferSchema } from '../schemas/offer.schema';
 import { Promotion, PromotionProduct, PromotionProductSchema, PromotionSchema } from '../schemas/promotion.schema';
+import { BoostsModule } from './boosts.module';
 import { PromotionsAdminService } from './promotions-admin.service';
 import { PromotionsService } from './promotions.service';
 
@@ -31,12 +32,6 @@ class AvailabilityQuery {
 class BookDto extends AvailabilityQuery {
   @IsMongoId() offerId: string;
   @IsOptional() @IsBoolean() useCredit?: boolean;
-}
-
-class GrantDto extends AvailabilityQuery {
-  @IsMongoId() businessId: string;
-  @IsMongoId() offerId: string;
-  @IsOptional() @IsString() @MaxLength(300) note?: string;
 }
 
 class PriceDto {
@@ -88,12 +83,13 @@ export class PromotionsController {
     return this.service.availability(query);
   }
 
-  // "Flash deals" (paid ones first, labelled Promoted, then offers in their last 24 hours) and homepage spots
+  // "Flash deals" (promoted ones first, labelled so, then offers in their last 24 hours), and the homepage's "Featured
+  // offers", for a visitor near a postcode when they've set one
   @Public()
   @Get('placements/:type')
-  placement(@Param('type') type: string) {
+  placement(@Param('type') type: string, @Query('near') near?: string) {
     if (type === 'flash') return this.service.flashDeals();
-    return type === 'homepage' ? this.service.placementOffers(PromotionPlacement.HOMEPAGE_SPOT) : [];
+    return type === 'homepage' ? this.service.homepageOffers(near?.slice(0, 10)) : [];
   }
 
   @Post(':id/cancel')
@@ -143,12 +139,6 @@ export class AdminPromotionsController {
   @Get('calendar')
   calendar() {
     return this.admin.calendar();
-  }
-
-  @RequireCapability(Capability.PROMOTIONS_MANAGE)
-  @Post('grant')
-  grant(@Body() dto: GrantDto, @CurrentUser('userId') userId: string) {
-    return this.admin.grant(dto, userId);
   }
 
   @RequireCapability(Capability.PROMOTIONS_MANAGE)
@@ -206,6 +196,7 @@ export class PromotionsJobs {
 @Module({
   imports: [
     BillingModule,
+    BoostsModule,
     MongooseModule.forFeature([
       { name: Promotion.name, schema: PromotionSchema },
       { name: PromotionProduct.name, schema: PromotionProductSchema },
@@ -216,6 +207,6 @@ export class PromotionsJobs {
   ],
   controllers: [PromotionsController, BusinessPromotionsController, AdminPromotionsController],
   providers: [PromotionsService, PromotionsAdminService, PromotionsJobs],
-  exports: [PromotionsService],
+  exports: [PromotionsService, BoostsModule],
 })
 export class PromotionsModule {}

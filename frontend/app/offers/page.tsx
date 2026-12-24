@@ -101,10 +101,12 @@ function OffersPageInner() {
   const runSearch = useCallback(async () => {
     setError(null);
     setLocationError(null);
+    // With a cuisine picked, the API puts the offers promoted for it first
+    const everywhere = (limit: number) => api<Offer[]>(`/offers?limit=${limit}${activeCategory ? `&category=${encodeURIComponent(activeCategory)}` : ''}`).catch(() => []);
     // No location at all → show latest offers nationwide
     if (!searchedPostcode && !lat) {
       setLoading(true);
-      const offers = await api<Offer[]>('/offers?limit=60').catch(() => []);
+      const offers = await everywhere(60);
       setAllOffers(offers);
       setResult(null);
       setLoading(false);
@@ -133,7 +135,7 @@ function OffersPageInner() {
       if (searchedPostcode && e instanceof ApiError && e.status === 400) {
         setLocationError(`We couldn’t find ${searchedPostcode.toUpperCase()}. Check the postcode and try again; meanwhile here are offers from everywhere.`);
         setResult(null);
-        setAllOffers(await api<Offer[]>('/offers?limit=40').catch(() => []));
+        setAllOffers(await everywhere(40));
       } else {
         setError(e instanceof Error ? e.message : 'Search failed');
       }
@@ -175,7 +177,8 @@ function OffersPageInner() {
         newest: (a, b) => (b.publishedAt ?? b.createdAt ?? '').localeCompare(a.publishedAt ?? a.createdAt ?? ''),
         ending: (a, b) => (a.endsAt ? Date.parse(a.endsAt) : Infinity) - (b.endsAt ? Date.parse(b.endsAt) : Infinity),
       };
-      if (by[sort]) list = [...list].sort(by[sort]);
+      // Promoted offers stay first whatever the sort, as in a search
+      if (by[sort]) list = [...list.filter((o) => o.promoted), ...list.filter((o) => !o.promoted).sort(by[sort])];
     }
     if (openNow) {
       const open = (o: Offer) => openStatus(offerBusiness(o).openingHours)?.open;
@@ -369,7 +372,7 @@ function OffersPageInner() {
         </div>
       )}
 
-      {/* Flash deals: every paid one, then offers in their last 24 hours. One row that scrolls sideways on phones, so
+      {/* Flash deals: the promoted ones, then offers in their last 24 hours. One row that scrolls sideways on phones, so
           the results stay near the top */}
       {!loading && view === 'list' && flash.length > 0 && (
         <section id="flash-deals" className="mb-10 scroll-mt-24" aria-labelledby="flash-deals-title">

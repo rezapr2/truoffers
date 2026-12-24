@@ -8,7 +8,7 @@ import { useBusiness } from '@/lib/business-context';
 import { useApi, useDebounced } from '@/lib/hooks';
 import { ukDate, ukDateInputValue } from '@/lib/dates';
 import { date, humanise, money } from '@/lib/format';
-import type { Category, Offer, PromotionBooking, PromotionProduct } from '@/lib/types';
+import type { Boost, BoostPlace, Category, Offer, PromotionBooking, PromotionProduct } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, SectionTitle, Spinner, StatusPill, Toggle } from '@/components/ui';
 import PlacementPreview from '../_components/PlacementPreview';
 import { DashboardPage, OwnerOnly } from '../_components/shared';
@@ -17,6 +17,8 @@ interface Data {
   items: PromotionBooking[];
   products: PromotionProduct[];
   credits: { allowance: number; used: number; left: number };
+  /** Promotions the TruOffers team gave this takeaway */
+  boosts: Pick<Boost, '_id' | 'offerId' | 'places' | 'startsAt' | 'endsAt' | 'stoppedAt'>[];
   business: { town?: string; postcodeArea?: string; categories: string[] };
 }
 
@@ -30,6 +32,8 @@ interface Availability {
   calendar: { date: string; taken: number; free: number }[];
   nextFreeDate: string | null;
 }
+
+const BOOST_PLACES: Record<BoostPlace, string> = { homepage: 'Homepage', offers: 'Offers page', cuisine: 'Your cuisine', flash: 'Flash deals', takeaways: 'Takeaways page' };
 
 const UNIT_LABELS: Record<string, [string, string]> = { day: ['day', 'days'], week: ['week', 'weeks'], deal: ['deal (48 h)', 'deals'] };
 
@@ -120,6 +124,7 @@ function PromoteInner() {
   const seen: Partial<Record<PromotionProduct['key'], { text: string; href: string }>> = {
     top_of_search: { text: `Customers see this when they search ${place || 'your postcode area'}: the first 3 results.`, href: `/offers?postcode=${encodeURIComponent(place)}` },
     category_feature: { text: `Customers see this when they pick ${cuisine?.name ?? 'your cuisine'} in ${data.business.town ?? 'your town'}: the first 2 results.`, href: `/offers?postcode=${near}&category=${cuisine?.slug ?? ''}` },
+    homepage_spot: { text: 'Customers near you see this on the homepage, right under the search.', href: '/' },
     flash_deal: { text: 'Customers near you see this above all the results, with a clock counting down to the end of the offer.', href: `/offers?postcode=${near}#flash-deals` },
   };
   const where = seen[productKey];
@@ -311,10 +316,23 @@ function PromoteInner() {
 
           <section>
             <SectionTitle>Your promotions</SectionTitle>
-            {data.items.length === 0 ? (
+            {data.items.length + data.boosts.length === 0 ? (
               <p className="text-sm text-muted">No promotions yet.</p>
             ) : (
               <div className="border border-line rounded-3xl overflow-hidden">
+                {data.boosts.map((b) => {
+                  const now = new Date().toISOString();
+                  const status = b.stoppedAt || b.endsAt <= now ? 'ended' : b.startsAt > now ? 'scheduled' : 'active';
+                  return (
+                    <div key={b._id} className="flex items-center gap-4 px-5 py-3 border-t border-line first:border-t-0 text-sm flex-wrap">
+                      <span className="font-bold w-40">From TruOffers</span>
+                      <span className="flex-1 min-w-0 truncate">{b.offerId?.title ?? business.name}</span>
+                      <span className="text-muted">{b.places.map((p) => BOOST_PLACES[p]).join(', ')}</span>
+                      <span className="text-muted">{date(b.startsAt, { day: 'numeric', month: 'short' })} – {date(b.stoppedAt ?? b.endsAt, { day: 'numeric', month: 'short' })}</span>
+                      <StatusPill status={status} />
+                    </div>
+                  );
+                })}
                 {data.items.map((p) => (
                   <div key={p._id} className="flex items-center gap-4 px-5 py-3 border-t border-line first:border-t-0 text-sm flex-wrap">
                     <span className="font-bold w-40">{data.products.find((x) => x.key === p.productKey)?.name ?? humanise(p.productKey)}</span>

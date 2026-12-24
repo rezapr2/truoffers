@@ -616,6 +616,11 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
               </dl>
 
               <div className="flex gap-2 flex-wrap">
+                {can(user, 'promotions.manage') && b.status === 'active' && (
+                  <Link className={btn.smallPrimary} href={`/admin/promotions?boost=${b._id}`}>
+                    Boost
+                  </Link>
+                )}
                 {can(user, 'business.manage') && (
                   <>
                     <button className={btn.small} onClick={() => open('level')}>

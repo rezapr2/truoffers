@@ -6,14 +6,17 @@ import { AuthUser } from '../common/decorators';
 import { BusinessAccessService } from '../common/business-access';
 import {
   BusinessStatus,
+  BoostPlace,
   OfferStatus,
   PromotionPlacement,
   PromotionStatus,
   PUBLIC_OFFER_STATUSES,
   SLOT_HOLDING_PROMOTION_STATUSES,
 } from '../common/enums';
-import { flashDealsFrom } from '../common/offer-end';
+import { flashDealsFrom, inFlashDays, stillOn } from '../common/offer-end';
+import { geocodePostcode } from '../common/postcode.util';
 import { offerSlug, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
+import { shownNear } from '../common/search-radius';
 import { BillingService } from '../billing/billing.service';
 import { siteUrl } from '../platform/email.service';
 import { NotificationsService } from '../platform/notifications.service';
@@ -24,11 +27,16 @@ import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Category, CategoryDocument } from '../schemas/category.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Promotion, PromotionDocument, PromotionProduct, PromotionProductDocument } from '../schemas/promotion.schema';
+import { BoostsService, inPlace } from './boosts.service';
 
 const HOUR = 3600_000;
 // An unpaid booking holds its slot while the owner is on the payment page.
 const PAYMENT_HOLD_MINUTES = 30;
 const DISTRICT = /^[A-Z]{1,2}\d[A-Z\d]?$/;
+/** How many offers the homepage's "Featured offers" shows. */
+export const HOMEPAGE_OFFERS_SHOWN = 6;
+// The homepage doesn't wait longer than this to place a visitor's postcode
+const HOMEPAGE_GEOCODE_MS = 1500;
 
 export const DEFAULT_PROMOTION_PRODUCTS: Array<Omit<PromotionProduct, 'active'> & { active?: boolean }> = [
   {
@@ -73,9 +81,9 @@ export const DEFAULT_PROMOTION_PRODUCTS: Array<Omit<PromotionProduct, 'active'> 
   {
     key: PromotionPlacement.HOMEPAGE_SPOT,
     name: 'Homepage spot',
-    // The homepage is only the search, so there is nowhere to show it: off sale until it has a place again
+    // Off sale until an admin puts it on sale; admins can boost an offer there either way (BoostsService)
     active: false,
-    description: 'Not shown at the moment: the homepage has no offers on it',
+    description: 'In “Featured offers” on the homepage, for customers near you',
     prices: [{ unit: 'week', price: 49.99, hours: 168 }],
     scope: 'site',
     slots: 5,
@@ -114,6 +122,7 @@ export class PromotionsService implements OnModuleInit {
     private readonly access: BusinessAccessService,
     readonly notifications: NotificationsService,
     readonly audit: AuditService,
+    private readonly boosts: BoostsService,
   ) {}
 
   onModuleInit() {
@@ -256,7 +265,7 @@ export class PromotionsService implements OnModuleInit {
 
   async businessPromotions(businessId: string, user: AuthUser) {
     const business = await this.access.load(businessId, user, 'owner');
-    const [items, products, credits] = await Promise.all([
+    const [items, products, credits, boosts] = await Promise.all([
       this.promotions
         .find({ businessId: business._id, productKey: { $exists: true } })
         .sort({ createdAt: -1 })
@@ -266,8 +275,9 @@ export class PromotionsService implements OnModuleInit {
         .lean(),
       this.catalogue(),
       this.creditsLeft(business._id),
+      this.boosts.forBusiness(business._id),
     ]);
-    return { items, products, credits, business: { town: business.town, postcodeArea: business.postcodeArea, categories: business.categories } };
+    return { items, products, credits, boosts, business: { town: business.town, postcodeArea: business.postcodeArea, categories: business.categories } };
   }
 
   async book(businessId: string, input: BookingInput, user: AuthUser) {
@@ -449,18 +459,51 @@ export class PromotionsService implements OnModuleInit {
   }
 
   /**
+   * The homepage's "Featured offers": paid Homepage spots, then the ones admins boosted there. When we know where the
+   * visitor is, only offers they can use (and boosts meant for everyone), each with its distance; empty hides the section.
+   */
+  async homepageOffers(near?: string) {
+    const [paid, live] = await Promise.all([this.promotedOfferIds(PromotionPlacement.HOMEPAGE_SPOT), this.boosts.live()]);
+    const boosted = inPlace(live, BoostPlace.HOMEPAGE);
+    const ids = [...new Set([...paid, ...boosted.map((b) => String(b.offerId))])];
+    if (!ids.length) return [];
+    const everyone = new Set(boosted.filter((b) => b.everyone).map((b) => String(b.offerId)));
+    const businessOf = (o: { businessId: unknown }) => o.businessId as { _id: Types.ObjectId };
+    const offers = (await this.publicOffers({ _id: { $in: ids } })).filter((o) => stillOn(o));
+    const geo = near?.trim() && offers.length ? await Promise.race([geocodePostcode(near), new Promise<null>((done) => setTimeout(() => done(null), HOMEPAGE_GEOCODE_MS).unref())]) : null;
+    const reaching = geo
+      ? new Map(
+          (
+            await this.businesses.aggregate<{ _id: Types.ObjectId; distanceMeters: number }>([
+              ...shownNear([geo.lng, geo.lat], { _id: { $in: offers.map((o) => businessOf(o)._id) } }),
+              { $project: { distanceMeters: 1 } },
+            ])
+          ).map((b) => [String(b._id), Math.round((b.distanceMeters / 1609.34) * 10) / 10]),
+        )
+      : null;
+    const turn = new Map(ids.map((id, i) => [id, i]));
+    return offers
+      .map((o) => ({ ...o, businessId: { ...businessOf(o), distanceMiles: reaching?.get(String(businessOf(o)._id)) ?? null }, promoted: true }))
+      .filter((o) => !reaching || o.businessId.distanceMiles !== null || everyone.has(String(o._id)))
+      .sort((a, b) => turn.get(String(a._id))! - turn.get(String(b._id))!)
+      .slice(0, HOMEPAGE_OFFERS_SHOWN);
+  }
+
+  /**
    * "Flash deals" when we don't know where the visitor is, or they chose the whole UK. A search near somewhere gets
    * its own, from the takeaways that reach the visitor (SearchService).
    */
   async flashDeals() {
     const now = Date.now();
-    const ids = await this.promotedOfferIds(PromotionPlacement.FLASH_DEAL);
-    const [paid, ending] = await Promise.all([
+    const [paid, live] = await Promise.all([this.promotedOfferIds(PromotionPlacement.FLASH_DEAL), this.boosts.live()]);
+    const ids = [...new Set([...paid, ...inPlace(live, BoostPlace.FLASH).map((b) => String(b.offerId))])];
+    const [promoted, ending] = await Promise.all([
       ids.length ? this.publicOffers({ _id: { $in: ids } }) : [],
       // An offer for some days of the week can be used for the last time up to a week before its end date
       this.publicOffers({ _id: { $nin: ids }, endsAt: { $ne: null, $lte: new Date(now + 8 * 24 * HOUR) } }, 200),
     ]);
-    return flashDealsFrom([...paid, ...ending], ids);
+    const near = new Set(promoted.filter((o) => paid.includes(String(o._id)) || inFlashDays(o)).map((o) => String(o._id)));
+    return flashDealsFrom([...promoted, ...ending], ids.filter((id) => near.has(id)));
   }
 
   /** Live offers of live takeaways, as offer cards show them, the soonest to end first. */

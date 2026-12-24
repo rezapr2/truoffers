@@ -4,13 +4,14 @@ import { Model, Types } from 'mongoose';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Category, CategoryDocument } from '../schemas/category.schema';
-import { BusinessStatus, isVerifiedLevel, PromotionPlacement, PUBLIC_OFFER_STATUSES, VerificationLevel } from '../common/enums';
+import { BoostPlace, BusinessStatus, isVerifiedLevel, PromotionPlacement, PUBLIC_OFFER_STATUSES, VerificationLevel } from '../common/enums';
 import { autocompletePostcodes, geocodePostcode, lookupPostcode, outwardCode, PlaceLookup, POSTCODE_START, reversePostcode } from '../common/postcode.util';
 import { Area, AreaDocument } from '../schemas/taxonomy.schema';
-import { flashDealsFrom } from '../common/offer-end';
+import { flashDealsFrom, inFlashDays, stillOn } from '../common/offer-end';
 import { offerSlug, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { shownNear } from '../common/search-radius';
 import { PlansService } from '../plans/plans.service';
+import { BoostsService, inPlace, leadingOffers } from '../promotions/boosts.service';
 import { PromotionsService } from '../promotions/promotions.service';
 
 export interface SearchParams {
@@ -68,6 +69,7 @@ export class SearchService {
     @InjectModel(Area.name) private areaModel: Model<AreaDocument>,
     private readonly plans: PlansService,
     private readonly promotions: PromotionsService,
+    private readonly boosts: BoostsService,
   ) {}
 
   /**
@@ -187,19 +189,21 @@ export class SearchService {
     const offers = await this.offerModel.find(offerFilter).select(PUBLIC_OFFER_PROJECTION).sort({ createdAt: -1 }).lean();
 
     // 3. Promoted slots: Top of search for the searched postcode area, Category feature for the cuisine in the
-    // towns being shown.
+    // towns being shown. Offers an admin boosted come after them, so a paid slot is always where it was sold.
     const towns = [...new Set(businesses.map((b) => b.town).filter(Boolean) as string[])];
-    const [topOfSearch, categoryFeature, paidFlashDeals, plans] = await Promise.all([
+    const [topOfSearch, categoryFeature, paidFlashDeals, plans, boosts] = await Promise.all([
       area ? this.promotions.promotedOfferIds(PromotionPlacement.TOP_OF_SEARCH, { area }) : Promise.resolve([] as string[]),
       category ? this.promotions.promotedOfferIds(PromotionPlacement.CATEGORY_FEATURE, { categoryId: String(category._id), cities: towns }) : Promise.resolve([] as string[]),
       this.promotions.promotedOfferIds(PromotionPlacement.FLASH_DEAL),
       this.plans.plansFor(businesses.map((b) => b._id)),
+      this.boosts.live(),
     ]);
-    const promotedRank = new Map<string, number>();
-    topOfSearch.forEach((id, i) => promotedRank.set(id, i));
-    categoryFeature.forEach((id, i) => {
-      if (!promotedRank.has(id)) promotedRank.set(id, topOfSearch.length + i);
-    });
+    const offerById = new Map(offers.map((o) => [String(o._id), o]));
+    const boosted = leadingOffers(boosts, { area, categoryId: category ? String(category._id) : undefined }).filter((id) => offerById.has(id) && stillOn(offerById.get(id)!, now));
+    const promotedRank = new Map([...new Set([...topOfSearch, ...categoryFeature, ...boosted])].map((id, i) => [id, i]));
+    const boostedFlash = inPlace(boosts, BoostPlace.FLASH)
+      .map((b) => String(b.offerId))
+      .filter((id) => offerById.has(id) && inFlashDays(offerById.get(id)!, now));
 
     const enriched = offers.map((o) => {
       const b = byId.get(String(o.businessId));
@@ -244,8 +248,8 @@ export class SearchService {
         },
       };
     });
-    // Paid "Top of search" slots stay first (labelled Promoted) whatever the sort; on the default order, offers an
-    // admin marked Featured come next.
+    // Promoted offers stay first (labelled so) whatever the sort; on the default order, offers an admin marked
+    // Featured come next.
     const sorts: Record<SearchSort, (a: (typeof enriched)[number], b: (typeof enriched)[number]) => number> = {
       nearest: (a, b) => a.rank.distance - b.rank.distance,
       discount: (a, b) => b.rank.discount - a.rank.discount || a.rank.distance - b.rank.distance,
@@ -268,7 +272,7 @@ export class SearchService {
     return {
       offers: found.slice(0, limit),
       // From the same takeaways and filters as the results, so every flash deal is one the visitor can use
-      flashDeals: flashDealsFrom(found, paidFlashDeals, now),
+      flashDeals: flashDealsFrom(found, [...new Set([...paidFlashDeals, ...boostedFlash])], now),
       businesses: businesses
         .slice()
         .sort((a, b) => Number(isVerifiedLevel(b.verificationLevel)) - Number(isVerifiedLevel(a.verificationLevel)) || (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0))

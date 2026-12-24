@@ -38,7 +38,7 @@ async function main() {
 
   const collections = [
     'users', 'businesses', 'offers', 'categories', 'claims', 'claimdocuments', 'menuitems', 'suppliers', 'leads',
-    'plans', 'subscriptions', 'payments', 'coupons', 'stripeevents', 'analyticsevents', 'redemptions', 'promotions',
+    'plans', 'subscriptions', 'payments', 'coupons', 'stripeevents', 'analyticsevents', 'redemptions', 'promotions', 'boosts',
     'promotionproducts', 'reports', 'reportcases', 'businessstrikes', 'reportblocks', 'notifications', 'emaillogs',
     'emailtemplates', 'sitesettings', 'sitecontents', 'helppages', 'areas', 'offertypes', 'businessinvites',
     'businesschangerequests', 'loginevents', 'migrations', 'wallets', 'wallettransactions',
@@ -334,9 +334,11 @@ async function main() {
   const promoPaymentId = (await db.collection('payments').insertOne({ ...promoPayment, kind: 'promotion' })).insertedId;
   await db.collection('promotions').insertMany([
     withTimestamps({ businessId: biz['bella-napoli'], offerId: offerIds['bella-10'], productKey: 'top_of_search', scope: { area: 'LS6' }, startsAt: inDays(-2), endsAt: inDays(5), unit: 'week', quantity: 1, price: 24.99, status: 'active', source: 'purchase', paymentId: promoPaymentId, createdBy: user.owner, totalSpent: 0, liveNotifiedAt: inDays(-2) }),
-    withTimestamps({ businessId: biz['spice-route'], offerId: offerIds['spice-freedel'], productKey: 'flash_deal', scope: {}, startsAt: inDays(-1), endsAt: inDays(1), unit: 'deal', quantity: 1, price: 0, status: 'active', source: 'admin_grant', grantedBy: user.admin, note: 'Launch thank-you', totalSpent: 0, liveNotifiedAt: inDays(-1) }),
   ]);
-  console.log('Seeded promotions: Top of search (LS6) and a flash deal');
+  await db.collection('boosts').insertOne(
+    withTimestamps({ businessId: biz['spice-route'], offerId: offerIds['spice-freedel'], places: ['homepage', 'flash'], everyone: false, areas: [], categoryIds: [], startsAt: inDays(-1), endsAt: inDays(6), createdBy: user.admin, note: 'New client kick-start', tellOwner: true, liveNotifiedAt: inDays(-1) }),
+  );
+  console.log('Seeded promotions: Top of search (LS6), and a boost on the homepage and in Flash deals');
 
   // ---- An offer report case (two reports on Smokestack's 2 for 1) ----
   const caseId = new Types.ObjectId();

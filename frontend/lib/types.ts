@@ -90,6 +90,8 @@ export interface Business {
   followerCount: number;
   activeOfferCount: number;
   featured: boolean;
+  // First in the directory because an admin boosted it: always labelled
+  promoted?: boolean;
   frozen?: boolean;
   // Food hygiene rating from the Food Standards Agency's register; the scheme picks the official badge
   fhrsId?: string;
@@ -364,6 +366,28 @@ export interface PromotionBooking {
   source: 'purchase' | 'admin_grant' | 'plan_credit';
   note?: string;
   createdAt: string;
+}
+
+/** Where a super admin can boost a takeaway or its offer (backend: BoostPlace). */
+export type BoostPlace = 'homepage' | 'offers' | 'cuisine' | 'flash' | 'takeaways';
+
+export interface Boost {
+  _id: string;
+  businessId: { _id: string; name: string; slug: string; town?: string; postcode: string; postcodeArea?: string; isFoodbellClient?: boolean; categories: string[] } | null;
+  offerId?: { _id: string; title: string; displayLabel: string; status: string; endsAt?: string } | null;
+  places: BoostPlace[];
+  everyone: boolean;
+  areas: string[];
+  categoryIds: Pick<Category, '_id' | 'name' | 'slug'>[];
+  startsAt: string;
+  endsAt: string;
+  stoppedAt?: string;
+  status: 'live' | 'scheduled' | 'ended' | 'stopped';
+  /** Places it isn't showing in at the moment, with the reason */
+  hidden: Partial<Record<BoostPlace, string>>;
+  note?: string;
+  tellOwner: boolean;
+  createdBy?: { name: string };
 }
 
 export interface Paged<T> {

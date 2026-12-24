@@ -15,6 +15,7 @@
  * 6. Promotion products, offer types, site settings, starter content and blog posts (once); missing settings
  *    get defaults.
  * 6c. Promotion descriptions say where each one shows now; the Homepage spot comes off sale (once).
+ * 6d. The Homepage spot's description says where it shows now that the homepage has "Featured offers" (once).
  * 7. Wallet-funded daily promotions end (their wallet balances are reported, not touched).
  * 8. Cuisines get the taxonomy fields; the starter cuisines the database doesn't have are added (once).
  * 9. Websites waiting for a weekly import check move to the daily schedule (once).
@@ -30,6 +31,7 @@ import { DEFAULT_OFFER_TYPES } from '../content/content.service';
 import { DEFAULT_PROMOTION_PRODUCTS } from '../promotions/promotions.service';
 import { AdminAuditLog, AdminAuditLogSchema } from '../schemas/admin-audit-log.schema';
 import { BlogPost, BlogPostSchema } from '../schemas/blog.schema';
+import { Boost, BoostSchema } from '../schemas/boost.schema';
 import { Campaign, CampaignSchema } from '../schemas/campaign.schema';
 import { SupportTicket, SupportTicketSchema } from '../schemas/support.schema';
 import { Business, BusinessSchema } from '../schemas/business.schema';
@@ -236,6 +238,15 @@ async function main() {
     return `${reworded} description(s) updated; Homepage spot off sale; ${open.length} Homepage spot booking(s) still open, ${paid.length} of them paid${paid.length ? ' (cancel them in /admin/promotions to refund)' : ''}`;
   });
 
+  // 6d. The homepage has "Featured offers" now. The spot stays off sale until an admin puts it on sale.
+  await once(db, 'homepage-spot-shown-v1', async () => {
+    const description = DEFAULT_PROMOTION_PRODUCTS.find((p) => p.key === PromotionPlacement.HOMEPAGE_SPOT)!.description;
+    const reworded = await db
+      .collection('promotionproducts')
+      .updateOne({ key: PromotionPlacement.HOMEPAGE_SPOT, description: 'Not shown at the moment: the homepage has no offers on it' }, { $set: { description, updatedAt: new Date() } });
+    return `${reworded.modifiedCount} description(s) updated`;
+  });
+
   // 7. Wallet promotions
   const legacy = await db.collection('promotions').updateMany(
     { dailyRate: { $exists: true }, productKey: { $exists: false }, status: { $in: ['active', 'paused'] } },
@@ -358,6 +369,7 @@ async function main() {
     [StripeEvent.name, StripeEventSchema],
     [Promotion.name, PromotionSchema],
     [PromotionProduct.name, PromotionProductSchema],
+    [Boost.name, BoostSchema],
     [Report.name, ReportSchema],
     [ReportCase.name, ReportCaseSchema],
     [BusinessStrike.name, BusinessStrikeSchema],

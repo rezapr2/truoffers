@@ -1,6 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
-import { OfferStatus, PromotionPlacement, PromotionStatus } from '../common/enums';
+import { PromotionStatus } from '../common/enums';
 import { BillingAdminService } from '../billing/billing-admin.service';
 import { PromotionPrice } from '../schemas/promotion.schema';
 import { PromotionsService } from './promotions.service';
@@ -17,7 +17,7 @@ export interface ProductInput {
   sortOrder?: number;
 }
 
-/** /admin/promotions: products, prices and slots; the booking calendar; free grants; approvals. */
+/** /admin/promotions: products, prices and slots; the booking calendar; approvals. Free placements are boosts (BoostsService). */
 @Injectable()
 export class PromotionsAdminService {
   constructor(private readonly promotions: PromotionsService, private readonly billingAdmin: BillingAdminService) {}
@@ -85,37 +85,6 @@ export class PromotionsAdminService {
       }),
       bookings,
     };
-  }
-
-  /** "Admin can grant a free promotion": same checks for the slot, no payment. */
-  async grant(input: { businessId: string; offerId: string; productKey: PromotionPlacement; area?: string; categoryId?: string; city?: string; startsAt: string; unit: string; quantity: number; note?: string }, adminId: string) {
-    const offer = Types.ObjectId.isValid(input.offerId) ? await this.promotions.offers.findOne({ _id: input.offerId, businessId: input.businessId }) : null;
-    if (!offer) throw new NotFoundException('Offer not found for that business');
-    if (![OfferStatus.ACTIVE, OfferStatus.SCHEDULED].includes(offer.status)) throw new BadRequestException('Only live or scheduled offers can be promoted');
-    const product = await this.promotions.products.findOne({ key: input.productKey }).select('name active').lean();
-    // The owner is told it's live, so it has to be a placement the site shows
-    if (product && !product.active) throw new BadRequestException(`${product.name} is off sale, so it can’t be granted`);
-    const availability = await this.promotions.availability(input);
-    this.promotions.assertOfferFits({ key: input.productKey }, offer, availability);
-    if (!availability.available) throw new ConflictException('That slot is taken. Pick other dates.');
-    const booking = await this.promotions.promotions.create({
-      businessId: new Types.ObjectId(input.businessId),
-      offerId: offer._id,
-      productKey: input.productKey,
-      scope: { area: input.area?.toUpperCase().replace(/\s+/g, ''), categoryId: input.categoryId ? new Types.ObjectId(input.categoryId) : undefined, city: input.city?.toLowerCase() },
-      startsAt: availability.startsAt,
-      endsAt: availability.endsAt,
-      unit: input.unit,
-      quantity: input.quantity,
-      price: 0,
-      source: 'admin_grant',
-      grantedBy: new Types.ObjectId(adminId),
-      note: input.note,
-      status: availability.startsAt <= new Date() ? PromotionStatus.ACTIVE : PromotionStatus.SCHEDULED,
-    });
-    await this.promotions.audit.record({ action: 'promotion.granted', targetType: 'Promotion', targetId: booking._id, after: { business: input.businessId, product: input.productKey, startsAt: booking.startsAt, endsAt: booking.endsAt }, note: input.note });
-    if (booking.status === PromotionStatus.ACTIVE) await this.promotions.announceLive(booking);
-    return booking;
   }
 
   async approve(id: string) {

@@ -9,6 +9,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Business, BusinessDocument } from '../schemas/business.schema';
+import { Category, CategoryDocument } from '../schemas/category.schema';
 import { Promotion, PromotionDocument } from '../schemas/promotion.schema';
 import { Redemption, RedemptionDocument } from '../schemas/redemption.schema';
 import { BusinessStatus, DiscountType, OfferStatus, PromotionPlacement, PUBLIC_OFFER_STATUSES, RedemptionType, SLOT_HOLDING_PROMOTION_STATUSES } from '../common/enums';
@@ -16,7 +17,7 @@ import { AuthUser } from '../common/decorators';
 import { ActorContext } from '../common/actor-context';
 import { BusinessAccessService } from '../common/business-access';
 import { recountActiveOffers } from '../common/offer-counts';
-import { isCountingDown, lastUsable } from '../common/offer-end';
+import { isCountingDown, lastUsable, stillOn } from '../common/offer-end';
 import { offerSlug, PUBLIC_OFFER_PROJECTION, withImportNotice } from '../common/public-offer';
 import { normaliseUrl } from '../common/order-link';
 import { milesBetween } from '../common/postcode.util';
@@ -26,6 +27,7 @@ import { fingerprintOfPublishedOffer } from '../scraper/lifecycle/offer-mapping'
 import { removeAsMerchant, takeOverAsMerchant } from '../scraper/lifecycle/merchant-management';
 import { AuditService } from '../scraper/audit/audit.service';
 import { PlanLean, PlansService } from '../plans/plans.service';
+import { BoostsService, leadingOffers } from '../promotions/boosts.service';
 import { CreateOfferDto, DISPLAY_LABEL_MAX, RedeemOfferDto, UpdateOfferDto } from './offers.dto';
 import { OfferPublishingService } from './offer-publishing.service';
 
@@ -103,6 +105,8 @@ export class OffersService {
     @InjectModel(Business.name) private businessModel: Model<BusinessDocument>,
     @InjectModel(Redemption.name) private redemptionModel: Model<RedemptionDocument>,
     @InjectModel(Promotion.name) private promotionModel: Model<PromotionDocument>,
+    @InjectModel(Category.name) private categoryModel: Model<CategoryDocument>,
+    private readonly boosts: BoostsService,
     private readonly access: BusinessAccessService,
     private readonly plans: PlansService,
     private readonly publishing: OfferPublishingService,
@@ -113,9 +117,12 @@ export class OffersService {
   // Public
   // -------------------------------------------------------------------------------------------------
 
-  async listPublic(params: { businessId?: string; limit?: number }) {
+  /** Live offers from everywhere, or one takeaway's. From everywhere, the ones an admin boosted come first. */
+  async listPublic(params: { businessId?: string; category?: string; limit?: number }) {
     const now = new Date();
-    const activeBusinesses = await this.businessModel.distinct('_id', { status: BusinessStatus.ACTIVE });
+    const category = params.category ? await this.categoryModel.findOne({ slug: params.category }).select('_id').lean() : null;
+    if (params.category && !category) return [];
+    const activeBusinesses = await this.businessModel.distinct('_id', { status: BusinessStatus.ACTIVE, ...(category ? { categories: category._id } : {}) });
     const filter: Record<string, unknown> = {
       status: { $in: PUBLIC_OFFER_STATUSES },
       businessId: { $in: activeBusinesses },
@@ -125,14 +132,20 @@ export class OffersService {
       if (!Types.ObjectId.isValid(params.businessId)) return [];
       filter.businessId = new Types.ObjectId(params.businessId);
     }
-    const offers = await this.offerModel
-      .find(filter)
-      .select(PUBLIC_OFFER_PROJECTION)
-      .sort({ featured: -1, createdAt: -1 })
-      .limit(Math.min(100, params.limit || 24))
-      .populate({ path: 'businessId', select: OFFER_CARD_BUSINESS_FIELDS, populate: { path: 'categories', select: 'name slug emoji' } })
-      .lean();
-    return offers.map((o) => this.publicShape(o));
+    const limit = Math.min(100, params.limit || 24);
+    const find = (extra: Record<string, unknown> = {}) =>
+      this.offerModel
+        .find({ $and: [filter, extra] })
+        .select(PUBLIC_OFFER_PROJECTION)
+        .sort({ featured: -1, createdAt: -1 })
+        .limit(limit)
+        .populate({ path: 'businessId', select: OFFER_CARD_BUSINESS_FIELDS, populate: { path: 'categories', select: 'name slug emoji' } })
+        .lean();
+    const boosted = params.businessId ? [] : leadingOffers(await this.boosts.live(now), { categoryId: category ? String(category._id) : undefined });
+    if (!boosted.length) return (await find()).map((o) => this.publicShape(o));
+    const lead = (await find({ _id: { $in: boosted } })).filter((o) => stillOn(o, now)).sort((a, b) => boosted.indexOf(String(a._id)) - boosted.indexOf(String(b._id)));
+    const rest = await find({ _id: { $nin: lead.map((o) => o._id) } });
+    return [...lead.map((o) => ({ ...this.publicShape(o), promoted: true })), ...rest.map((o) => this.publicShape(o))].slice(0, limit);
   }
 
   publicShape<T extends { _id: Types.ObjectId; title: string; businessId?: unknown }>(offer: T) {

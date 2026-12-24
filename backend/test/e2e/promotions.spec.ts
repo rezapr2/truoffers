@@ -8,9 +8,13 @@ import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { deriveBusinessIdentity } from '../../src/common/business-identity';
-import { BusinessMemberRole, DiscountType, OfferStatus, PromotionPlacement, PromotionStatus, RedemptionType, Role, SubscriptionStatus, VerificationLevel } from '../../src/common/enums';
+import { BoostPlace, BusinessMemberRole, DiscountType, OfferStatus, PromotionPlacement, PromotionStatus, RedemptionType, Role, SubscriptionStatus, VerificationLevel } from '../../src/common/enums';
+import { BoostsService } from '../../src/promotions/boosts.service';
 import { MVP_PLANS } from '../../src/seed/mvp-defaults';
+import { Boost } from '../../src/schemas/boost.schema';
 import { Business } from '../../src/schemas/business.schema';
+import { Category } from '../../src/schemas/category.schema';
+import { Notification } from '../../src/schemas/notification.schema';
 import { Offer } from '../../src/schemas/offer.schema';
 import { Plan } from '../../src/schemas/plan.schema';
 import { Promotion, PromotionProduct } from '../../src/schemas/promotion.schema';
@@ -20,6 +24,7 @@ import { User } from '../../src/schemas/user.schema';
 /**
  * Promotions show where owners are told they do, and "Flash deals": paid ones first, then offers in their last
  * 24 hours, only from takeaways that reach the visitor. A countdown customers can see is never moved later.
+ * Boosts: a super admin puts a takeaway or its offer first in the places they choose, after anything paid for.
  */
 describe('promotions and flash deals', () => {
   const LEEDS = 'lat=53.8188&lng=-1.5734';
@@ -29,7 +34,9 @@ describe('promotions and flash deals', () => {
   let http: Server;
   let offers: Model<Offer>;
   let promotions: Model<Promotion>;
-  const ids = { admin: new Types.ObjectId(), owner: new Types.ObjectId() };
+  let boosts: Model<Boost>;
+  let businesses: Model<Business>;
+  const ids = { admin: new Types.ObjectId(), staff: new Types.ObjectId(), owner: new Types.ObjectId() };
   const tokens = {} as Record<keyof typeof ids, string>;
   const as = (who: keyof typeof ids) => ({ Authorization: `Bearer ${tokens[who]}` });
   let leeds: { _id: Types.ObjectId };
@@ -54,6 +61,12 @@ describe('promotions and flash deals', () => {
       .set(as('owner'))
       .send({ offerId: String(offer._id), productKey, startsAt: new Date().toISOString().slice(0, 10), unit: productKey === 'flash_deal' ? 'deal' : 'week', quantity: 1, ...extra });
   const titles = (list: { title: string }[]) => list.map((o) => o.title);
+  const boost = (business: { _id: Types.ObjectId }, places: BoostPlace[], extra: Record<string, unknown> = {}) =>
+    request(http)
+      .post('/api/admin/boosts')
+      .set(as('admin'))
+      .send({ businessId: String(business._id), places, endsAt: inHours(24 * 7).toISOString(), ...extra });
+  const get = async (path: string) => (await request(http).get(`/api${path}`).expect(200)).body;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -65,11 +78,18 @@ describe('promotions and flash deals', () => {
     http = app.getHttpServer();
     offers = app.get(getModelToken(Offer.name));
     promotions = app.get(getModelToken(Promotion.name));
+    boosts = app.get(getModelToken(Boost.name));
+    businesses = app.get(getModelToken(Business.name));
+    const categories = await app.get<Model<Category>>(getModelToken(Category.name)).create([
+      { name: 'Pizza', slug: 'pizza' },
+      { name: 'Grill', slug: 'grill' },
+    ]);
 
     await app.get<Model<Plan>>(getModelToken(Plan.name)).insertMany(MVP_PLANS.map((p) => ({ ...p, stripe: {} })));
     const jwt = app.get(JwtService, { strict: false });
     const people = [
       { key: 'admin' as const, role: Role.SUPER_ADMIN, email: 'admin@promo.test' },
+      { key: 'staff' as const, role: Role.ADMIN, email: 'staff@promo.test' },
       { key: 'owner' as const, role: Role.BUSINESS_OWNER, email: 'owner@promo.test' },
     ];
     await app
@@ -87,9 +107,9 @@ describe('promotions and flash deals', () => {
       ...deriveBusinessIdentity({ name, postcode, phone }),
       ...extra,
     });
-    [leeds, manchester] = await app.get<Model<Business>>(getModelToken(Business.name)).create([
-      listing('Leeds Pizza', 'LS6 1AA', '0113 496 0111', [-1.5734, 53.8188], { town: 'Leeds', ownerId: ids.owner, members: [{ userId: ids.owner, role: BusinessMemberRole.OWNER, addedAt: new Date() }] }),
-      listing('Manchester Grill', 'M14 5TQ', '0161 496 0222', [-2.2338, 53.4451], { town: 'Manchester' }),
+    [leeds, manchester] = await businesses.create([
+      listing('Leeds Pizza', 'LS6 1AA', '0113 496 0111', [-1.5734, 53.8188], { town: 'Leeds', categories: [categories[0]._id], ownerId: ids.owner, members: [{ userId: ids.owner, role: BusinessMemberRole.OWNER, addedAt: new Date() }] }),
+      listing('Manchester Grill', 'M14 5TQ', '0161 496 0222', [-2.2338, 53.4451], { town: 'Manchester', categories: [categories[1]._id] }),
     ]);
     await app.get<Model<Subscription>>(getModelToken(Subscription.name)).create({
       businessId: leeds._id,
@@ -107,18 +127,18 @@ describe('promotions and flash deals', () => {
   });
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     await promotions.deleteMany({});
+    await boosts.deleteMany({});
     await offers.deleteMany({});
   });
 
-  it('does not sell or grant the Homepage spot, which has nowhere to show', async () => {
+  it('does not sell the Homepage spot until an admin puts it on sale', async () => {
     const offer = await post(leeds, 'Ongoing deal');
     const onSale = (await request(http).get('/api/promotions/products').expect(200)).body as PromotionProduct[];
     expect(onSale.map((p) => p.key)).toEqual(['top_of_search', 'category_feature', 'flash_deal']);
     const refused = await book(offer, 'homepage_spot').expect(400);
     expect(refused.body.message).toContain('not available');
-    const grant = { businessId: String(leeds._id), offerId: String(offer._id), productKey: 'homepage_spot', startsAt: new Date().toISOString().slice(0, 10), unit: 'week', quantity: 1 };
-    expect((await request(http).post('/api/admin/promotions/grant').set(as('admin')).send(grant).expect(400)).body.message).toContain('off sale');
     expect(await promotions.countDocuments()).toBe(0);
   });
 
@@ -198,5 +218,218 @@ describe('promotions and flash deals', () => {
     // A draft customers never saw is free to change
     const draft = await post(leeds, 'Draft ends today', { endsAt: inHours(3), status: OfferStatus.DRAFT, publishedAt: undefined });
     await edit(draft, { endsAt: inHours(100).toISOString() }).expect(200);
+  });
+
+  describe('boosts', () => {
+    // Postcodes are placed from the built-in table, as when postcodes.io is down
+    const offline = () => {
+      const real = globalThis.fetch;
+      jest.spyOn(globalThis, 'fetch').mockImplementation((input, init) => (String(input).includes('postcodes.io') ? Promise.reject(new Error('down')) : real(input, init)));
+    };
+
+    it('are for super admins only', async () => {
+      const offer = await post(leeds, 'Kick-start');
+      const body = { businessId: String(leeds._id), offerId: String(offer._id), places: ['homepage'], endsAt: inHours(48).toISOString() };
+      await request(http).post('/api/admin/boosts').send(body).expect(401);
+      for (const who of ['owner', 'staff'] as const) await request(http).post('/api/admin/boosts').set(as(who)).send(body).expect(403);
+      // The rest of the team can see what's promoted
+      await request(http).get('/api/admin/boosts').set(as('staff')).expect(200);
+      await request(http).get('/api/admin/boosts').set(as('owner')).expect(403);
+      expect(await boosts.countDocuments()).toBe(0);
+    });
+
+    it('show in every place chosen and nowhere else, and go when the boost ends or is stopped', async () => {
+      offline();
+      await post(leeds, 'Older');
+      const kick = await post(leeds, 'Kick-start', { endsAt: inHours(24 * 5) });
+      await businesses.updateOne({ _id: leeds._id }, { $set: { verificationLevel: 0 } });
+      await post(leeds, 'Newest', { featured: true });
+      const seen = async () => ({
+        homepage: titles(await get('/promotions/placements/homepage')),
+        offers: titles((await get(`/search/offers?${LEEDS}&sort=newest`)).offers)[0],
+        everywhere: titles(await get('/offers?limit=60'))[0],
+        cuisine: titles((await get(`/search/offers?${LEEDS}&category=pizza`)).offers)[0],
+        cuisineEverywhere: titles(await get('/offers?category=pizza'))[0],
+        flash: titles((await get(`/search/offers?${LEEDS}`)).flashDeals),
+        flashEverywhere: titles(await get('/promotions/placements/flash')),
+        takeaways: (await get('/businesses')).items[0].name,
+      });
+      const nowhere = { homepage: [], offers: 'Newest', everywhere: 'Newest', cuisine: 'Newest', cuisineEverywhere: 'Newest', flash: [], flashEverywhere: [], takeaways: 'Manchester Grill' };
+      expect(await seen()).toEqual(nowhere);
+
+      const only: [BoostPlace, Partial<typeof nowhere> | { homepage: string[] }][] = [
+        [BoostPlace.HOMEPAGE, { homepage: ['Kick-start'] }],
+        // Boosting the offers page leads a cuisine's results there too
+        [BoostPlace.OFFERS, { offers: 'Kick-start', everywhere: 'Kick-start', cuisine: 'Kick-start', cuisineEverywhere: 'Kick-start' }],
+        [BoostPlace.CUISINE, { cuisine: 'Kick-start', cuisineEverywhere: 'Kick-start' }],
+        [BoostPlace.FLASH, { flash: ['Kick-start'], flashEverywhere: ['Kick-start'] } as never],
+        [BoostPlace.TAKEAWAYS, { takeaways: 'Leeds Pizza' }],
+      ];
+      for (const [place, change] of only) {
+        const { _id } = (await boost(leeds, [place], { offerId: String(kick._id) }).expect(201)).body;
+        expect([place, await seen()]).toEqual([place, { ...nowhere, ...change }]);
+        await request(http).post(`/api/admin/boosts/${_id}/stop`).set(as('admin')).expect(201);
+      }
+      expect(await seen()).toEqual(nowhere);
+
+      const all = (await boost(leeds, Object.values(BoostPlace), { offerId: String(kick._id) }).expect(201)).body;
+      expect(await seen()).toEqual(only.reduce((sum, [, change]) => ({ ...sum, ...change }), nowhere));
+      expect((await get(`/search/offers?${LEEDS}`)).offers[0]).toMatchObject({ title: 'Kick-start', promoted: true });
+      expect((await get('/businesses')).items[0]).toMatchObject({ name: 'Leeds Pizza', promoted: true });
+      await boosts.updateOne({ _id: all._id }, { $set: { endsAt: inHours(-0.01) } });
+      expect(await seen()).toEqual(nowhere);
+      await businesses.updateOne({ _id: leeds._id }, { $set: { verificationLevel: VerificationLevel.VERIFIED } });
+    });
+
+    it('show on the homepage to people the takeaway reaches, or to everyone when the admin says so', async () => {
+      offline();
+      const near = await post(leeds, 'For Leeds');
+      const wide = await post(manchester, 'For everyone');
+      await boost(leeds, [BoostPlace.HOMEPAGE], { offerId: String(near._id) }).expect(201);
+      const everyone = (await boost(manchester, [BoostPlace.HOMEPAGE], { offerId: String(wide._id), everyone: true }).expect(201)).body;
+      expect(titles(await get('/promotions/placements/homepage'))).toEqual(['For Leeds', 'For everyone']);
+      const fromLeeds = await get('/promotions/placements/homepage?near=LS6');
+      expect(titles(fromLeeds)).toEqual(['For Leeds', 'For everyone']);
+      expect(fromLeeds.map((o: { businessId: { distanceMiles: number | null } }) => o.businessId.distanceMiles)).toEqual([0, null]);
+      expect(titles(await get('/promotions/placements/homepage?near=M14'))).toEqual(['For everyone']);
+      // Taken back to people nearby
+      await request(http).put(`/api/admin/boosts/${everyone._id}`).set(as('admin')).send({ offerId: String(wide._id), places: ['homepage'], everyone: false, endsAt: everyone.endsAt }).expect(200);
+      expect(titles(await get('/promotions/placements/homepage?near=LS6'))).toEqual(['For Leeds']);
+      // Nothing kept for admins gets out
+      expect(fromLeeds[0]).not.toHaveProperty('origin');
+      expect(fromLeeds[0].businessId).not.toHaveProperty('ownerId');
+    });
+
+    it('can be kept to some postcode areas, and never push a paid slot down', async () => {
+      const paid = await post(leeds, 'Paid for');
+      const boosted = await post(leeds, 'Boosted');
+      await book(paid, 'top_of_search', { area: 'LS6' }).expect(201);
+      const { _id } = (await boost(leeds, [BoostPlace.OFFERS], { offerId: String(boosted._id), areas: [' ls6', 'LS1', 'LS6'] }).expect(201)).body;
+      expect((await boosts.findById(_id).lean())!.areas).toEqual(['LS6', 'LS1']);
+      expect(titles((await get(`/search/offers?${LEEDS}&postcode=LS6`)).offers)).toEqual(['Paid for', 'Boosted']);
+      const elsewhere = (await get(`/search/offers?${LEEDS}&postcode=LS7`)).offers as { promoted: boolean }[];
+      expect(elsewhere.map((o) => o.promoted)).toEqual([false, false]);
+      expect((await get('/offers')).some((o: { promoted?: boolean }) => o.promoted)).toBe(false);
+      // It doesn't use up a slot, or the owner's own allowance
+      const free = (await request(http).get(`/api/promotions/availability?productKey=top_of_search&area=LS6&unit=week&quantity=1&startsAt=${new Date().toISOString().slice(0, 10)}`).set(as('owner')).expect(200)).body;
+      expect(free).toMatchObject({ used: 1, available: true });
+      expect((await boost(leeds, [BoostPlace.OFFERS], { offerId: String(paid._id), areas: ['Leeds'] }).expect(400)).body.message).toContain('postcode area');
+    });
+
+    it('show in the order an admin puts them in, place by place', async () => {
+      const [a, b, c] = await Promise.all(['A', 'B', 'C'].map((t) => post(leeds, t)));
+      const made: string[] = [];
+      for (const offer of [a, b, c]) made.push((await boost(leeds, [BoostPlace.OFFERS, BoostPlace.HOMEPAGE], { offerId: String(offer._id) }).expect(201)).body._id);
+      const order = (place: string, list: string[]) => request(http).put(`/api/admin/boosts/order/${place}`).set(as('admin')).send({ ids: list });
+      await order('offers', [made[2], made[0], made[1]]).expect(200);
+      expect(titles((await get(`/search/offers?${LEEDS}`)).offers)).toEqual(['C', 'A', 'B']);
+      expect(titles(await get('/promotions/placements/homepage'))).toEqual(['A', 'B', 'C']);
+      const list = (await request(http).get('/api/admin/boosts').set(as('admin')).expect(200)).body;
+      expect(list.lineup).toMatchObject({ offers: [made[2], made[0], made[1]], homepage: made, flash: [] });
+      await order('nowhere', made).expect(400);
+    });
+
+    it('page through the takeaways with nothing missed or shown twice', async () => {
+      const extra = await businesses.create(
+        Array.from({ length: 7 }, (_, i) => {
+          const at = { name: `Extra ${i}`, postcode: 'LS6 1AA', phone: `0113 496 03${10 + i}` };
+          return { ...at, slug: `extra-${i}`, town: 'Leeds', location: { type: 'Point', coordinates: [-1.57 + i / 1000, 53.8188] }, ...deriveBusinessIdentity(at) };
+        }),
+      );
+      offline();
+      for (const b of [extra[6], extra[2], extra[4], extra[0]]) await boost(b, [BoostPlace.TAKEAWAYS]).expect(201);
+      for (const query of ['', '&from=LS6&sort=nearest', '&sort=rating']) {
+        const pages = await Promise.all([1, 2, 3].map((page) => get(`/businesses?limit=3&page=${page}${query}`)));
+        const names = pages.flatMap((p) => p.items.map((b: { name: string }) => b.name)) as string[];
+        expect(names.slice(0, 4)).toEqual(['Extra 6', 'Extra 2', 'Extra 4', 'Extra 0']);
+        expect(new Set(names).size).toBe(9);
+        expect(pages[0]).toMatchObject({ total: 9, pages: 3 });
+      }
+      // A name search and the Following page's suggestions are left alone, and filters still apply
+      expect((await get('/businesses?q=extra')).items.some((b: { promoted?: boolean }) => b.promoted)).toBe(false);
+      expect((await get('/businesses?sort=popular')).items.some((b: { promoted?: boolean }) => b.promoted)).toBe(false);
+      expect((await get('/businesses?category=grill')).items.map((b: { name: string }) => b.name)).toEqual(['Manchester Grill']);
+      await businesses.deleteMany({ _id: { $in: extra.map((b) => b._id) } });
+    });
+
+    it('refuse what would never show, and say why', async () => {
+      const ongoing = await post(leeds, 'Ongoing');
+      const later = await post(leeds, 'Ends in a month', { endsAt: inHours(24 * 30) });
+      const draft = await post(leeds, 'Draft', { status: OfferStatus.DRAFT });
+      const theirs = await post(manchester, 'Not theirs');
+      const refused = async (places: BoostPlace[], extra: Record<string, unknown>, status = 400) => (await boost(leeds, places, extra).expect(status)).body.message as string;
+      expect(await refused([BoostPlace.FLASH], { offerId: String(ongoing._id) })).toContain('no end date');
+      expect(await refused([BoostPlace.FLASH], { offerId: String(later._id) })).toContain('last 7 days');
+      expect(await refused([BoostPlace.OFFERS], { offerId: String(draft._id) })).toContain('live or scheduled');
+      expect(await refused([BoostPlace.OFFERS], { offerId: String(theirs._id) })).toContain('this takeaway’s offers');
+      expect(await refused([BoostPlace.OFFERS], {})).toContain('this takeaway’s offers');
+      expect(await refused([BoostPlace.CUISINE], { offerId: String(ongoing._id), categoryIds: [String(new Types.ObjectId())] })).toContain('own cuisines');
+      expect(await refused([BoostPlace.OFFERS], { offerId: String(ongoing._id), endsAt: inHours(-1).toISOString() })).toContain('later than the start');
+      await boost(leeds, []).expect(400);
+      await boost(leeds, ['everywhere' as BoostPlace]).expect(400);
+
+      // One boost per offer and place at a time; the takeaways page needs no offer
+      await boost(leeds, [BoostPlace.OFFERS, BoostPlace.TAKEAWAYS], { offerId: String(ongoing._id) }).expect(201);
+      expect(await refused([BoostPlace.OFFERS], { offerId: String(ongoing._id) }, 409)).toContain('already a boost');
+      expect(await refused([BoostPlace.TAKEAWAYS], {}, 409)).toContain('already a boost');
+      await boost(leeds, [BoostPlace.HOMEPAGE], { offerId: String(ongoing._id) }).expect(201);
+      await boost(leeds, [BoostPlace.TAKEAWAYS], { startsAt: inHours(24 * 8).toISOString(), endsAt: inHours(24 * 9).toISOString() }).expect(201);
+      expect(await boosts.countDocuments()).toBe(3);
+    });
+
+    it('tell an admin when something stops one showing, and can be changed while they run', async () => {
+      const offer = await post(leeds, 'Kick-start', { endsAt: inHours(24 * 5) });
+      const made = (await boost(leeds, [BoostPlace.OFFERS, BoostPlace.FLASH], { offerId: String(offer._id), note: 'New client' }).expect(201)).body;
+      const row = async () => (await request(http).get('/api/admin/boosts').set(as('admin')).expect(200)).body.boosts[0];
+      expect(await row()).toMatchObject({ status: 'live', hidden: {}, note: 'New client', businessId: { name: 'Leeds Pizza' }, offerId: { title: 'Kick-start' } });
+      await offers.updateOne({ _id: offer._id }, { $unset: { endsAt: 1 } });
+      expect((await row()).hidden).toEqual({ flash: 'the offer has no end date now' });
+      expect((await get(`/search/offers?${LEEDS}`)).flashDeals).toEqual([]);
+      await offers.updateOne({ _id: offer._id }, { $set: { status: OfferStatus.PAUSED } });
+      expect((await row()).hidden).toEqual({ offers: 'the offer isn’t live', flash: 'the offer isn’t live' });
+
+      // Another offer, other places, two more weeks; it keeps its start
+      const other = await post(leeds, 'Better one');
+      const endsAt = inHours(24 * 21).toISOString();
+      const changed = (await request(http).put(`/api/admin/boosts/${made._id}`).set(as('admin')).send({ offerId: String(other._id), places: ['homepage'], startsAt: inHours(50).toISOString(), endsAt }).expect(200)).body;
+      expect(changed).toMatchObject({ places: ['homepage'], startsAt: made.startsAt, endsAt });
+      expect(titles(await get('/promotions/placements/homepage'))).toEqual(['Better one']);
+
+      await request(http).post(`/api/admin/boosts/${made._id}/stop`).set(as('admin')).expect(201);
+      expect((await request(http).put(`/api/admin/boosts/${made._id}`).set(as('admin')).send({ offerId: String(other._id), places: ['homepage'], endsAt }).expect(400)).body.message).toContain('is over');
+      const past = (await request(http).get('/api/admin/boosts?past=true').set(as('admin')).expect(200)).body.boosts;
+      expect(past).toMatchObject([{ status: 'stopped', offerId: { title: 'Better one' } }]);
+    });
+
+    it('start on their day, and tell the owner once when they start and once when they end', async () => {
+      const notifications = app.get<Model<Notification>>(getModelToken(Notification.name), { strict: false });
+      const told = async () => (await notifications.find({ userId: ids.owner, type: { $in: ['promotion_live', 'promotion_ended'] } }).sort({ createdAt: 1 }).lean()).map((n) => n.title);
+      await notifications.deleteMany({});
+      const offer = await post(leeds, 'Kick-start');
+      const service = app.get(BoostsService);
+      const { _id } = (await boost(leeds, [BoostPlace.HOMEPAGE, BoostPlace.OFFERS], { offerId: String(offer._id), startsAt: inHours(24).toISOString() }).expect(201)).body;
+      await service.announceDue();
+      expect(await told()).toEqual([]);
+      expect(await get('/promotions/placements/homepage')).toEqual([]);
+
+      await boosts.updateOne({ _id }, { $set: { startsAt: inHours(-1) } });
+      await Promise.all([service.announceDue(), service.announceDue()]);
+      expect(await told()).toEqual(['We’re promoting you']);
+      expect(titles(await get('/promotions/placements/homepage'))).toEqual(['Kick-start']);
+      // The owner sees it on their Promote page, without the admin's note
+      const mine = (await request(http).get(`/api/businesses/${leeds._id}/promotions`).set(as('owner')).expect(200)).body.boosts;
+      expect(mine).toHaveLength(1);
+      expect(Object.keys(mine[0]).sort()).toEqual(['_id', 'endsAt', 'offerId', 'places', 'startsAt']);
+
+      await boosts.updateOne({ _id }, { $set: { endsAt: inHours(-0.01) } });
+      await service.announceDue();
+      await service.announceDue();
+      expect(await told()).toEqual(['We’re promoting you', 'Your promotion has ended']);
+
+      // Or not at all
+      await boost(leeds, [BoostPlace.TAKEAWAYS], { tellOwner: false }).expect(201);
+      await service.announceDue();
+      expect(await told()).toHaveLength(2);
+    });
   });
 });

@@ -28,7 +28,9 @@ describe('listings for search engines', () => {
     ({ businesses, offers } = testModels() as any);
     if (!mongoose.models[Category.name]) mongoose.model(Category.name, CategorySchema as any);
     const menu = mongoose.models[MenuItem.name] ?? mongoose.model(MenuItem.name, MenuItemSchema as any);
-    const deps = [businesses, undefined, menu, offers];
+    const deps: unknown[] = [businesses, undefined, menu, offers];
+    // Its last one: no takeaway is boosted here
+    deps[BusinessesService.length - 1] = { live: async () => [] };
     service = new (BusinessesService as any)(...deps);
   });
   beforeEach(resetTestMongo);

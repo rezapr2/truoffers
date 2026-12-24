@@ -3,12 +3,15 @@ import Link from 'next/link';
 import { SITE_NAME, SITE_URL } from '@/lib/blog';
 import { serverApi } from '@/lib/server-api';
 import { serverLocation } from '@/lib/server-location';
+import type { Offer } from '@/lib/types';
 import JsonLd from '@/components/JsonLd';
+import OfferCard from '@/components/OfferCard';
 import { HomeSearch } from '@/components/LocationSearch';
 import { ArrowRightIcon, BadgeCheckIcon, HeartIcon, PinIcon, StoreIcon, TagIcon } from '@/components/icons';
 
 // Content → Homepage, resolved by the API. The homepage is kept to the search, so only the announcement
 // strips are shown; the API's figures, featured takeaways, top picks and flash deals are not used here.
+// "Featured offers" is separate: it's there only while an offer is promoted on the homepage (admin → Promotions).
 interface HomeContent {
   banners: { id: string; text: string; link?: string; tone?: 'sun' | 'leaf' | 'tomato' }[];
 }
@@ -59,15 +62,27 @@ const SITE_JSON_LD = {
 };
 
 export default async function HomePage() {
-  const [home, location] = await Promise.all([serverApi<HomeContent>('/content/home'), serverLocation()]);
+  const location = await serverLocation();
+  const [home, promoted] = await Promise.all([
+    serverApi<HomeContent>('/content/home'),
+    serverApi<Offer[]>(`/promotions/placements/homepage${location ? `?near=${encodeURIComponent(location.near)}` : ''}`),
+  ]);
   const banners = home?.banners ?? [];
+  const featured = promoted ?? [];
 
   return (
     <div>
       <JsonLd data={SITE_JSON_LD} />
       {/* The announcement strips and the hero share exactly the first screen under the sticky header
-          (h-16, lg:h-20) and, on phones, above the bottom tab bar (4rem), so nothing else shows until you scroll */}
-      <div className="flex flex-col min-h-[calc(100svh-8rem-env(safe-area-inset-bottom))] lg:min-h-[calc(100svh-5rem)]">
+          (h-16, lg:h-20) and, on phones, above the bottom tab bar (4rem), so nothing else shows until you scroll.
+          With featured offers they stop short, so the top of the first ones shows */}
+      <div
+        className={`flex flex-col ${
+          featured.length
+            ? 'min-h-[calc(100svh-19rem-env(safe-area-inset-bottom))] lg:min-h-[calc(100svh-19rem)]'
+            : 'min-h-[calc(100svh-8rem-env(safe-area-inset-bottom))] lg:min-h-[calc(100svh-5rem)]'
+        }`}
+      >
         {banners.length > 0 && (
           <div className="flex flex-col">
             {banners.map((b) => {
@@ -89,7 +104,7 @@ export default async function HomePage() {
 
         {/* ---------------- Hero: one job, the search ---------------- */}
         <section className="flex-1 flex items-center bg-brand-deep hero-pattern text-white rounded-b-[2rem] md:rounded-b-[3rem]">
-          <div className="w-full mx-auto max-w-3xl px-5 md:px-10 py-16 md:py-20 text-center">
+          <div className={`w-full mx-auto max-w-3xl px-5 md:px-10 text-center ${featured.length ? 'py-10 md:py-12' : 'py-16 md:py-20'}`}>
             <h1 className="rise font-display text-[40px] leading-[1.06] md:text-[64px] font-extrabold tracking-tight mb-4 md:mb-5">
               Delicious deals
               <br />
@@ -109,6 +124,28 @@ export default async function HomePage() {
       </div>
 
       <div className="mx-auto max-w-7xl">
+        {/* ---------------- Featured offers: the ones promoted on the homepage, each labelled so ---------------- */}
+        {featured.length > 0 && (
+          <section id="featured-offers" className="px-5 md:px-10 pt-7 md:pt-9 scroll-mt-20" aria-labelledby="featured-offers-title">
+            <div className="flex items-baseline justify-between gap-4 mb-4 md:mb-5">
+              <h2 id="featured-offers-title" className="font-display text-2xl md:text-[30px] font-extrabold tracking-tight">
+                Featured offers
+              </h2>
+              <Link href={location ? `/offers?postcode=${encodeURIComponent(location.near)}` : '/offers'} className="flex-none text-sm font-extrabold text-primary">
+                See all offers
+              </Link>
+            </div>
+            {/* One row that scrolls sideways on phones, as Flash deals does on the offers page */}
+            <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-px-5 -mx-5 px-5 pb-2 sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:gap-4 sm:mx-0 sm:px-0 sm:pb-0 sm:overflow-visible">
+              {featured.map((offer) => (
+                <div key={offer._id} className={`grid flex-none snap-start sm:w-auto ${featured.length > 1 ? 'w-[86%]' : 'w-full'}`}>
+                  <OfferCard offer={offer} />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* ---------------- How it works, straight under the search ---------------- */}
         <section className="px-5 md:px-10 pt-12 md:pt-16" aria-labelledby="how-it-works">
           <h2

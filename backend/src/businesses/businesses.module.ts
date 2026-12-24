@@ -12,6 +12,7 @@ import { MenuItem, MenuItemSchema } from '../schemas/menu.schema';
 import { Offer, OfferSchema } from '../schemas/offer.schema';
 import { Category, CategorySchema } from '../schemas/category.schema';
 import { User, UserSchema } from '../schemas/user.schema';
+import { BoostsModule } from '../promotions/boosts.module';
 import { ReviewsModule } from '../reviews/reviews.module';
 import { BusinessesController, TeamInvitesController } from './businesses.controller';
 import { BusinessesService } from './businesses.service';
@@ -28,7 +29,7 @@ export const BUSINESS_MODELS = MongooseModule.forFeature([
 ]);
 
 @Module({
-  imports: [BUSINESS_MODELS, ReviewsModule],
+  imports: [BUSINESS_MODELS, ReviewsModule, BoostsModule],
   controllers: [BusinessesController, TeamInvitesController],
   providers: [BusinessesService],
   exports: [BusinessesService, BUSINESS_MODELS],

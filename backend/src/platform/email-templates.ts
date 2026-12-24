@@ -247,6 +247,22 @@ export const EMAIL_TEMPLATES: TemplateDefinition[] = [
     body: 'Your {{productName}} promotion for "{{offerTitle}}" has ended. Book it again to keep the spot:\n\n{{link}}',
   },
   {
+    key: 'boost_live',
+    name: 'Promoted by us',
+    audience: 'business',
+    variables: ['businessName', 'what', 'places', 'endsOn', 'link'],
+    subject: 'We’re promoting {{businessName}} on {{siteName}}',
+    body: '{{what}} is now promoted on {{siteName}} until {{endsOn}}. Customers see it on {{places}}, and there is nothing you need to do.\n\nSee your promotions:\n\n{{link}}',
+  },
+  {
+    key: 'boost_ended',
+    name: 'Promoted by us: ended',
+    audience: 'business',
+    variables: ['businessName', 'what', 'link'],
+    subject: 'Your promotion on {{siteName}} has ended',
+    body: '{{what}} is no longer promoted on {{siteName}}. To stay in front of more customers, you can book your own spot:\n\n{{link}}',
+  },
+  {
     key: 'business_suspended',
     name: 'Business suspended',
     audience: 'business',

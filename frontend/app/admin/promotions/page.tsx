@@ -1,18 +1,21 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-import { btn, Card, EmptyState, Feedback, Field, inputClass, Modal, Spinner, StatusPill, Tabs, Tag, Toggle } from '@/components/ui';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { btn, Card, EmptyState, Feedback, Field, inputClass, Spinner, StatusPill, Tabs, Tag, Toggle } from '@/components/ui';
 import { PlusIcon } from '@/components/icons';
 import { api } from '@/lib/api';
 import { can, useAuth } from '@/lib/auth-context';
-import { useAction, useApi, useDebounced } from '@/lib/hooks';
+import { useAction, useApi } from '@/lib/hooks';
 import { date, dateTime, humanise, money } from '@/lib/format';
-import type { Category, PromotionBooking, PromotionPrice, PromotionProduct } from '@/lib/types';
+import type { Boost, PromotionBooking, PromotionPrice, PromotionProduct } from '@/lib/types';
 import { AdminPage, ListToolbar, qs, Table, Td, Th } from '../_components/admin-ui';
+import Boosts, { BoostModal, type BoostDraft } from './Boosts';
 
 const TABS = [
-  { value: 'bookings', label: 'Bookings' },
+  { value: 'boosts', label: 'Boosts' },
+  { value: 'bookings', label: 'Paid bookings' },
   { value: 'calendar', label: 'Calendar' },
   { value: 'products', label: 'Products & prices' },
 ] as const;
@@ -268,161 +271,42 @@ function ProductCard({ product, manage, onSaved }: { product: PromotionProduct; 
   );
 }
 
-function GrantModal({ products, onClose, onDone }: { products: PromotionProduct[]; onClose: () => void; onDone: () => void }) {
-  const action = useAction();
-  const [businessQuery, setBusinessQuery] = useState('');
-  const [business, setBusiness] = useState<{ _id: string; name: string } | null>(null);
-  const [form, setForm] = useState({ productKey: products[0]?.key ?? 'top_of_search', offerId: '', area: '', categoryId: '', city: '', startsAt: new Date().toISOString().slice(0, 10), unit: 'week', quantity: 1, note: '' });
-  const q = useDebounced(businessQuery);
-  const results = useApi<{ items: { _id: string; name: string; town?: string; postcode: string }[] }>(!business && q.length >= 2 ? `/admin/businesses?q=${encodeURIComponent(q)}` : null);
-  const offers = useApi<{ items: { _id: string; title: string }[] }>(business ? `/admin/offers?status=active,scheduled&businessId=${business._id}` : null);
-  const categories = useApi<Category[]>('/categories');
-  const product = products.find((p) => p.key === form.productKey);
-
-  const grant = async () => {
-    if (!business) return;
-    const r = await action.run('grant', () =>
-      api('/admin/promotions/grant', {
-        method: 'POST',
-        body: JSON.stringify({
-          businessId: business._id,
-          offerId: form.offerId,
-          productKey: form.productKey,
-          area: product?.scope === 'area' ? form.area : undefined,
-          categoryId: product?.scope === 'category_city' ? form.categoryId : undefined,
-          city: product?.scope === 'category_city' ? form.city : undefined,
-          startsAt: form.startsAt,
-          unit: form.unit,
-          quantity: Number(form.quantity),
-          note: form.note || undefined,
-        }),
-      }),
-    );
-    if (r !== undefined) onDone();
-  };
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Grant a free promotion"
-      footer={
-        <>
-          <button className={btn.secondary} onClick={onClose}>
-            Cancel
-          </button>
-          <button className={btn.primary} disabled={!business || !form.offerId || !!action.busy} onClick={grant}>
-            Grant
-          </button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <Feedback error={action.error} />
-        {business ? (
-          <div className="flex items-center gap-3 bg-surface rounded-2xl px-4 py-3">
-            <span className="flex-1 font-extrabold">{business.name}</span>
-            <button className={btn.link} onClick={() => setBusiness(null)}>
-              Change
-            </button>
-          </div>
-        ) : (
-          <Field label="Business">
-            <input className={inputClass} placeholder="Search by name or postcode" value={businessQuery} onChange={(e) => setBusinessQuery(e.target.value)} />
-            <div className="flex flex-col gap-1 mt-1">
-              {results.data?.items.slice(0, 6).map((b) => (
-                <button key={b._id} type="button" className="text-left text-sm font-bold rounded-xl px-3 py-2 hover:bg-tint-blue cursor-pointer" onClick={() => setBusiness(b)}>
-                  {b.name} <span className="text-muted">· {b.town ?? b.postcode}</span>
-                </button>
-              ))}
-            </div>
-          </Field>
-        )}
-        {business && (
-          <Field label="Offer" hint="Only live or scheduled offers can be promoted.">
-            <select className={inputClass} value={form.offerId} onChange={(e) => setForm({ ...form, offerId: e.target.value })}>
-              <option value="">Choose…</option>
-              {offers.data?.items.map((o) => (
-                <option key={o._id} value={o._id}>
-                  {o.title}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
-        <Field label="Product">
-          <select className={inputClass} value={form.productKey} onChange={(e) => setForm({ ...form, productKey: e.target.value as PromotionProduct['key'] })}>
-            {products.map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {product?.scope === 'area' && (
-          <Field label="Postcode area" hint="e.g. M14">
-            <input className={inputClass} value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value.toUpperCase() })} />
-          </Field>
-        )}
-        {product?.scope === 'category_city' && (
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Category">
-              <select className={inputClass} value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })}>
-                <option value="">Choose…</option>
-                {categories.data?.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="City">
-              <input className={inputClass} value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-            </Field>
-          </div>
-        )}
-        <div className="grid grid-cols-3 gap-4">
-          <Field label="Starts">
-            <input type="date" className={inputClass} value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} />
-          </Field>
-          <Field label="Unit">
-            <select className={inputClass} value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
-              {(product?.prices ?? []).map((p) => (
-                <option key={p.unit} value={p.unit}>
-                  {humanise(p.unit)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="How many">
-            <input type="number" min={1} max={30} className={inputClass} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })} />
-          </Field>
-        </div>
-        <Field label="Note (audit log)">
-          <input className={inputClass} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-        </Field>
-      </div>
-    </Modal>
-  );
-}
-
-export default function AdminPromotionsPage() {
+function Promotions() {
   const { user } = useAuth();
   const manage = can(user, 'promotions.manage');
-  const [tab, setTab] = useState<Tab>('bookings');
-  const [granting, setGranting] = useState(false);
+  const params = useSearchParams();
+  // "Boost" on a takeaway's or an offer's admin page opens the form here, filled in
+  const [asked, setAsked] = useState(params.get('boost'));
+  const linked = useApi<{ business: Omit<NonNullable<Boost['businessId']>, 'categories'> & { categories: { _id: string }[] } }>(asked && manage ? `/admin/businesses/${asked}` : null);
+  const [tab, setTab] = useState<Tab>('boosts');
+  const [chosen, setDraft] = useState<BoostDraft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const products = useApi<PromotionProduct[]>('/admin/promotions/products');
+  const draft =
+    chosen ??
+    (asked && linked.data ? { business: { ...linked.data.business, categories: linked.data.business.categories.map((c) => c._id) }, offerId: params.get('offer') ?? undefined } : null);
+
+  const open = (next: BoostDraft) => {
+    setNotice(null);
+    setDraft(next);
+  };
+  const close = () => {
+    setDraft(null);
+    if (asked) {
+      setAsked(null);
+      window.history.replaceState(null, '', '/admin/promotions');
+    }
+  };
 
   return (
     <AdminPage
       title="Promotions"
-      subtitle="Paid placements, labelled “Promoted” on the site."
+      subtitle="Who comes first, and where. Always labelled “Promoted” on the site."
       actions={
         manage && (
-          <button className={btn.primary} onClick={() => setGranting(true)} disabled={!products.data}>
-            <PlusIcon className="w-4 h-4" /> Grant free promotion
+          <button className={btn.primary} onClick={() => open({})}>
+            <PlusIcon className="w-4 h-4" /> Boost a takeaway
           </button>
         )
       }
@@ -430,13 +314,15 @@ export default function AdminPromotionsPage() {
       <div className="mb-5">
         <Tabs tabs={TABS} active={tab} onChange={setTab} />
       </div>
-      <Feedback error={products.error} notice={notice} className="mb-4" />
-      {!products.data ? (
+      <Feedback error={products.error ?? linked.error} notice={notice} className="mb-4" />
+      {tab === 'boosts' ? (
+        <Boosts key={version} manage={manage} onOpen={open} />
+      ) : !products.data ? (
         <Spinner />
       ) : tab === 'bookings' ? (
-        <Bookings key={version} products={products.data} manage={manage} />
+        <Bookings products={products.data} manage={manage} />
       ) : tab === 'calendar' ? (
-        <CalendarView key={version} />
+        <CalendarView />
       ) : (
         <div className="grid lg:grid-cols-2 gap-6">
           {products.data.map((p) => (
@@ -444,17 +330,26 @@ export default function AdminPromotionsPage() {
           ))}
         </div>
       )}
-      {granting && products.data && (
-        <GrantModal
-          products={products.data.filter((p) => p.active)}
-          onClose={() => setGranting(false)}
-          onDone={() => {
-            setGranting(false);
-            setNotice('Promotion granted');
+      {draft && manage && (
+        <BoostModal
+          draft={draft}
+          onClose={close}
+          onDone={(message) => {
+            close();
+            setTab('boosts');
+            setNotice(message);
             setVersion((v) => v + 1);
           }}
         />
       )}
     </AdminPage>
+  );
+}
+
+export default function AdminPromotionsPage() {
+  return (
+    <Suspense fallback={<Spinner />}>
+      <Promotions />
+    </Suspense>
   );
 }
