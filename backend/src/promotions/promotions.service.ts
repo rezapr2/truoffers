@@ -502,8 +502,9 @@ export class PromotionsService implements OnModuleInit {
       // An offer for some days of the week can be used for the last time up to a week before its end date
       this.publicOffers({ _id: { $nin: ids }, endsAt: { $ne: null, $lte: new Date(now + 8 * 24 * HOUR) } }, 200),
     ]);
-    const near = new Set(promoted.filter((o) => paid.includes(String(o._id)) || inFlashDays(o)).map((o) => String(o._id)));
-    return flashDealsFrom([...promoted, ...ending], ids.filter((id) => near.has(id)));
+    const offers = [...promoted, ...ending];
+    const near = new Set(offers.filter((o) => paid.includes(String(o._id)) || inFlashDays(o)).map((o) => String(o._id)));
+    return flashDealsFrom(offers, ids.filter((id) => near.has(id)));
   }
 
   /** Live offers of live takeaways, as offer cards show them, the soonest to end first. */
