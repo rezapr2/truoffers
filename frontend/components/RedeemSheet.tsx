@@ -5,10 +5,11 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
 import { track } from '@/lib/analytics';
-import { offerBusiness, offerTiming, openStatus } from '@/lib/offer-display';
+import { offerBusiness, offerTiming, openStatus, timeLeft } from '@/lib/offer-display';
 import { offerHref } from '@/lib/offer-url';
 import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Offer } from '@/lib/types';
+import { useNow } from '@/lib/use-now';
 import BusinessLogo from './BusinessLogo';
 import FollowButton from './FollowButton';
 import { SaveOfferHeart } from './SaveOfferButton';
@@ -31,11 +32,12 @@ function sessionId() {
  */
 export default function RedeemSheet({ offer, open, onClose }: { offer: Offer; open: boolean; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  const now = useNow();
   if (!open) return null;
   const business = offerBusiness(offer);
   const businessId = typeof offer.businessId === 'string' ? offer.businessId : business._id;
   const orderUrl = offer.redemptionUrl || business.orderUrl;
-  const timing = offerTiming(offer);
+  const timing = offerTiming(offer, now ?? undefined, now && timeLeft(offer, now));
   const status = openStatus(business.openingHours);
 
   const redeemed = (channel: string) =>

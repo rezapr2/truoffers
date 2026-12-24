@@ -311,6 +311,8 @@ export interface User {
 
 export interface SearchResult {
   offers: Offer[];
+  // Paid flash deals, then offers in their last 24 hours, from the takeaways found
+  flashDeals: Offer[];
   businesses: Business[];
   searchedArea: string | null;
   count: number;

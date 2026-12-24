@@ -6,8 +6,8 @@ import { useMemo, useState } from 'react';
 import { api, ApiError, assetUrl, upload } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useBusiness } from '@/lib/business-context';
-import { ukDateInputValue, ukDayMonth } from '@/lib/dates';
-import { DISPLAY_LABEL_MAX, isLongLabel, offerPrice, priceInput, priceText, shownPrice } from '@/lib/offer-display';
+import { endTime, ukDateInputValue, ukDateTime, ukDayMonth } from '@/lib/dates';
+import { DISPLAY_LABEL_MAX, isLongLabel, offerPrice, priceInput, priceText, shownPrice, timeLeft } from '@/lib/offer-display';
 import type { Offer } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, Toggle } from '@/components/ui';
 import { CheckIcon, GiftIcon, MealBoxIcon, SparklesIcon, UploadIcon } from '@/components/icons';
@@ -57,6 +57,8 @@ interface FormState {
   redemptionUrl: string;
   startsAt: string;
   endsAt: string;
+  // Empty = the end of that day
+  endsTime: string;
   ongoing: boolean;
   eligibleWeekdays: string[];
   dailyStartTime: string;
@@ -85,6 +87,7 @@ function fromOffer(offer?: Offer): FormState {
     redemptionUrl: offer?.redemptionUrl ?? '',
     startsAt: offer?.startsAt && new Date(offer.startsAt).getTime() > Date.now() ? ukDateInputValue(offer.startsAt) : '',
     endsAt: offer?.endsAt ? ukDateInputValue(offer.endsAt) : '',
+    endsTime: (offer?.endsAt && endTime(offer.endsAt)) || '',
     ongoing: !offer?.endsAt,
     eligibleWeekdays: offer?.eligibleWeekdays ?? [],
     dailyStartTime: offer?.dailyStartTime ?? '',
@@ -125,12 +128,19 @@ function autoLabel(f: FormState): string {
   }
 }
 
+/** When the offer ends: the time given, or the last minute of that day. Null while it's ongoing or no date is picked. */
+function endOf(f: FormState): Date | null {
+  return f.ongoing || !f.endsAt ? null : ukDateTime(f.endsAt, f.endsTime || '23:59');
+}
+
 /** The card as customers will see it (spec: "Live preview card on the right"). */
 function Preview({ form, businessName, level, orderUrl }: { form: FormState; businessName: string; level: number; orderUrl?: string }) {
+  const [now] = useState(() => new Date());
   const label = form.displayLabel || autoLabel(form);
   // As the card shows it: not again when the badge already says it
   const price = shownPrice({ discountType: form.discountType, value: valueOf(form), promotionalPrice: priceOf(form) ?? null, displayLabel: label });
-  const ends = form.ongoing || !form.endsAt ? 'Ongoing' : `Ends ${ukDayMonth(form.endsAt)}`;
+  const end = endOf(form);
+  const ends = !end ? 'Ongoing' : ((!form.startsAt && timeLeft({ endsAt: end.toISOString() }, now)) || `Ends ${ukDayMonth(end)}${form.endsTime ? ` at ${form.endsTime}` : ''}`);
   const how =
     form.redemptionType === 'code'
       ? form.code || 'YOURCODE'
@@ -191,6 +201,9 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
   const flags = manage?.plan.flags;
   const verified = (business?.verificationLevel ?? 0) >= 2;
   const editingLive = offer && ['active', 'scheduled', 'pending', 'revision_pending'].includes(offer.status);
+  // Customers can see it counting down, so the API won't let it end later
+  const [openedAt] = useState(() => new Date());
+  const countingDown = !!offer?.publishedAt && !!timeLeft(offer, openedAt);
   const submitLabel = !verified
     ? 'Save — goes live once verified'
     : editingLive
@@ -209,9 +222,10 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
     if (form.redemptionType === 'direct_link' && !form.redemptionUrl.trim() && !business?.orderUrl) errors[2] = 'Add the link to your ordering page';
     if (!form.ongoing && !form.endsAt) errors[3] = 'Pick an end date, or make it ongoing';
     if (form.startsAt && !form.ongoing && form.endsAt && form.endsAt < form.startsAt) errors[3] = 'The end date must be after the start date';
+    else if ((endOf(form)?.getTime() ?? Infinity) <= openedAt.getTime()) errors[3] = 'That end time has already passed';
     if ((form.dailyStartTime && !form.dailyEndTime) || (!form.dailyStartTime && form.dailyEndTime)) errors[3] = 'Set both times of the time window';
     return errors;
-  }, [form, business?.orderUrl]);
+  }, [form, business?.orderUrl, openedAt]);
 
   // The offer's own words against "Available for": "first collection order" shouldn't be offered for delivery too
   const mentioned = channelsMentioned(form.title, form.description, form.terms);
@@ -280,12 +294,12 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
       redemptionUrl: form.redemptionType === 'direct_link' ? form.redemptionUrl.trim() || undefined : undefined,
       terms: form.terms.trim() || undefined,
       imageUrl: form.imageUrl || '',
-      // Calendar days: the API starts them at 00:00 and ends them at 23:59 UK time.
+      // Calendar days: the API starts them at 00:00 and ends them at 23:59 UK time. Null takes off an end set before.
       startsAt: form.startsAt || undefined,
-      endsAt: form.ongoing ? undefined : form.endsAt || undefined,
+      endsAt: form.ongoing || !form.endsAt ? null : form.endsTime ? endOf(form)!.toISOString() : form.endsAt,
       eligibleWeekdays: form.eligibleWeekdays.length && form.eligibleWeekdays.length < 7 ? form.eligibleWeekdays : [],
-      dailyStartTime: form.dailyStartTime || undefined,
-      dailyEndTime: form.dailyEndTime || undefined,
+      dailyStartTime: form.dailyStartTime || null,
+      dailyEndTime: form.dailyEndTime || null,
       maxRedemptions: Number(form.maxRedemptions) || 0,
       delivery: form.delivery,
       collection: form.collection,
@@ -510,13 +524,24 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                 <Field label="Starts" hint={flags?.scheduledOffers ? 'Leave empty to start as soon as it’s approved.' : `Scheduling for later is on Standard and above.`}>
                   <input type="date" value={form.startsAt} min={ukDateInputValue(new Date())} disabled={!flags?.scheduledOffers} onChange={(e) => set('startsAt', e.target.value)} className={inputClass} />
                 </Field>
-                <Field label="Ends">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-sm font-extrabold">Ends</span>
                   <div className="flex flex-col gap-2">
-                    <input type="date" value={form.endsAt} disabled={form.ongoing} min={form.startsAt || ukDateInputValue(new Date())} onChange={(e) => set('endsAt', e.target.value)} className={inputClass} />
-                    <Toggle checked={form.ongoing} onChange={(v) => set('ongoing', v)} label="Ongoing (no end date)" />
+                    <input type="date" aria-label="End date" value={form.endsAt} disabled={form.ongoing} min={form.startsAt || ukDateInputValue(openedAt)} onChange={(e) => set('endsAt', e.target.value)} className={inputClass} />
+                    <label className="flex items-center gap-3 text-sm font-bold">
+                      <span className="flex-none">at</span>
+                      <input type="time" aria-label="End time (optional)" value={form.endsTime} disabled={form.ongoing || !form.endsAt} onChange={(e) => set('endsTime', e.target.value)} className={`${inputClass} min-w-0`} />
+                    </label>
                   </div>
-                </Field>
+                  <span className="text-[12.5px] text-muted leading-snug">Leave the time empty to run until midnight. Customers see a countdown for the last 24 hours.</span>
+                  <Toggle checked={form.ongoing} disabled={countingDown} onChange={(v) => set('ongoing', v)} label="Ongoing (no end date)" />
+                </div>
               </div>
+              {countingDown && (
+                <Alert tone="info" title="This offer is counting down">
+                  Customers can see when it ends, so you can end it sooner but not later. Let it finish, then post a new one.
+                </Alert>
+              )}
               <Field label="Days of the week" hint="Leave all off for every day.">
                 <div className="flex gap-2 flex-wrap">
                   {WEEKDAYS.map((d) => {

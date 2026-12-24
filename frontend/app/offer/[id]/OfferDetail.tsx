@@ -5,7 +5,7 @@ import { useEffect, useState, ViewTransition } from 'react';
 import { api } from '@/lib/api';
 import { responsiveImage } from '@/lib/images';
 import { track } from '@/lib/analytics';
-import { ukDate, ukDayMonth } from '@/lib/dates';
+import { endTime, ukDate, ukDayMonth } from '@/lib/dates';
 import { offerHref } from '@/lib/offer-url';
 import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Business, Offer } from '@/lib/types';
@@ -17,7 +17,7 @@ import VerifiedBadge, { FoodbellTag } from '@/components/VerifiedBadge';
 import { CalendarIcon, CheckIcon, ClockIcon, CopyIcon, PhoneIcon, ShareIcon, StoreIcon, TruckIcon, UsersIcon } from '@/components/icons';
 import { Modal } from '@/components/ui';
 import OfferCard from '@/components/OfferCard';
-import { dayList, isLongLabel, openStatus, priceText, shownPrice, validityNow } from '@/lib/offer-display';
+import { dayList, isLongLabel, lastUsable, openStatus, priceText, shownPrice, validityNow } from '@/lib/offer-display';
 
 function sessionId() {
   try {
@@ -145,7 +145,8 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
   const days = offer.eligibleWeekdays?.length ? dayList(offer.eligibleWeekdays) : '';
   const hours = offer.dailyStartTime && offer.dailyEndTime ? `${offer.dailyStartTime}–${offer.dailyEndTime}` : '';
   // A countdown when the end is close; a date otherwise
-  const endsSoon = !!offer.endsAt && new Date(offer.endsAt).getTime() - now.getTime() < 3 * 24 * 3600_000;
+  const last = lastUsable(offer);
+  const endsSoon = !!last && last.getTime() - now.getTime() < 3 * 24 * 3600_000;
   const canOrder = !!orderUrl && offer.redemptionType !== 'phone';
   // Offers are online: Call is only offered when calling is how the offer is redeemed
   const canCall = !!business.phone && offer.redemptionType === 'phone';
@@ -178,10 +179,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
             </span>
             {offer.endsAt && validity.tone !== 'off' &&
               (endsSoon ? (
-                <span className="inline-flex items-center gap-3">
-                  <span className="text-sm font-extrabold">Ends in</span>
-                  <Countdown endsAt={offer.endsAt} size="lg" />
-                </span>
+                <Countdown endsAt={last!.toISOString()} size="lg" label="Ends in" />
               ) : (
                 <span className="text-sm font-extrabold">Ends {ukDayMonth(offer.endsAt, { weekday: 'long', day: 'numeric', month: 'long' }, now)}</span>
               ))}
@@ -434,7 +432,7 @@ function ValidityPanel({
   const rows: [React.ReactNode, string, React.ReactNode][] = [
     [<CalendarIcon key="d" className="w-4 h-4" />, 'Days', days || 'Every day'],
     [<ClockIcon key="t" className="w-4 h-4" />, 'Times', hours || 'Any time they’re open'],
-    [<CalendarIcon key="e" className="w-4 h-4" />, 'Ends', endsAt ? ukDate(endsAt, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) : 'No end date'],
+    [<CalendarIcon key="e" className="w-4 h-4" />, 'Ends', endsAt ? [ukDate(endsAt, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }), endTime(endsAt)].filter(Boolean).join(', ') : 'No end date'],
     [channels.includes('Delivery') ? <TruckIcon key="c" className="w-4 h-4" /> : <StoreIcon key="c" className="w-4 h-4" />, 'For', channels || '—'],
   ];
   if (minOrder > 0) rows.push([<StoreIcon key="m" className="w-4 h-4" />, 'Min order', `£${minOrder}`]);

@@ -3,19 +3,20 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, ViewTransition } from 'react';
 import { track } from '@/lib/analytics';
-import { distanceLabel, isLongLabel, offerBusiness, offerTiming, openStatus, priceText, shownPrice } from '@/lib/offer-display';
+import { distanceLabel, isLongLabel, offerBusiness, openStatus, priceText, shownPrice } from '@/lib/offer-display';
 import type { Offer } from '@/lib/types';
 import BusinessLogo from './BusinessLogo';
 import OfferMenu from './OfferMenu';
+import OfferTiming from './OfferTiming';
 import OfferVisual from './OfferVisual';
 import RedeemSheet from './RedeemSheet';
 import { SaveOfferHeart } from './SaveOfferButton';
 import VerifiedBadge, { FoodbellTag } from './VerifiedBadge';
-import { ClockIcon, PinIcon } from './icons';
+import { PinIcon } from './icons';
 
 /**
  * One offer: a food photo (or the cuisine illustrated) with the takeaway's logo, the discount as the biggest thing on
- * the card, then who and where: distance, open now, and when the offer can be used. "Tap to redeem" opens the
+ * the card, then who and where: distance, open now, and when the offer can be used (a countdown on its last day). "Tap to redeem" opens the
  * redeem sheet, so the grid never changes size.
  */
 export default function OfferCard({
@@ -40,7 +41,6 @@ export default function OfferCard({
   const businessId = typeof offer.businessId === 'string' ? offer.businessId : business._id;
   const distance = distanceLabel(business.distanceMiles);
   const status = openStatus(business.openingHours);
-  const timing = offerTiming(offer);
   const price = shownPrice(offer);
   const rating = business.reviews?.rating;
   const promotedBadge = offer.promoted ? (
@@ -136,12 +136,7 @@ export default function OfferCard({
             )}
           </div>
         )}
-        {timing && (
-          <div className="flex items-center gap-1.5 mt-1.5 text-[12.5px] font-bold text-[#8A5A0B]">
-            <ClockIcon className="w-3.5 h-3.5 flex-none" />
-            <span className="truncate">{timing}</span>
-          </div>
-        )}
+        <OfferTiming offer={offer} className="mt-1.5" />
 
         <div className="mt-auto pt-4 flex items-center justify-between gap-3">
           <span className="min-w-0 flex items-baseline gap-2">

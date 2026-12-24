@@ -6,10 +6,11 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { useBusiness } from '@/lib/business-context';
 import { useApi, useDebounced } from '@/lib/hooks';
-import { ukDateInputValue } from '@/lib/dates';
-import { date, money } from '@/lib/format';
+import { ukDate, ukDateInputValue } from '@/lib/dates';
+import { date, humanise, money } from '@/lib/format';
 import type { Category, Offer, PromotionBooking, PromotionProduct } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, SectionTitle, Spinner, StatusPill, Toggle } from '@/components/ui';
+import PlacementPreview from '../_components/PlacementPreview';
 import { DashboardPage, OwnerOnly } from '../_components/shared';
 
 interface Data {
@@ -107,6 +108,21 @@ function PromoteInner() {
   const verified = business.verificationLevel >= 2;
   const canUseCredit = data.credits.left > 0 && productKey === 'top_of_search' && unit === 'week' && quantity === 1;
   const myCategories = (categories ?? []).filter((c) => data.business.categories.map(String).includes(c._id));
+  const cuisine = myCategories.find((c) => c._id === categoryId) ?? myCategories[0];
+  const offer = offers.find((o) => o._id === offerId);
+  const place = area || data.business.postcodeArea || '';
+  // A flash deal has to end by the last day of its booking (the API checks the same)
+  const flashEndsBy = productKey === 'flash_deal' && offer && availability ? availability.endsAt : null;
+  const notFlash = !!flashEndsBy && (!offer!.endsAt || ukDateInputValue(offer!.endsAt) > ukDateInputValue(flashEndsBy));
+
+  // Who sees the chosen promotion, and the page it's on
+  const near = encodeURIComponent(data.business.postcodeArea || place);
+  const seen: Partial<Record<PromotionProduct['key'], { text: string; href: string }>> = {
+    top_of_search: { text: `Customers see this when they search ${place || 'your postcode area'}: the first 3 results.`, href: `/offers?postcode=${encodeURIComponent(place)}` },
+    category_feature: { text: `Customers see this when they pick ${cuisine?.name ?? 'your cuisine'} in ${data.business.town ?? 'your town'}: the first 2 results.`, href: `/offers?postcode=${near}&category=${cuisine?.slug ?? ''}` },
+    flash_deal: { text: 'Customers near you see this above all the results, with a clock counting down to the end of the offer.', href: `/offers?postcode=${near}#flash-deals` },
+  };
+  const where = seen[productKey];
 
   async function book() {
     setBusy(true);
@@ -152,18 +168,26 @@ function PromoteInner() {
             </Alert>
           )}
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className={`grid gap-3 ${data.products.length === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
             {data.products.map((p) => (
               <button
                 key={p.key}
                 type="button"
                 onClick={() => setProductKey(p.key)}
-                className={`text-left rounded-2xl border p-4 cursor-pointer transition-colors ${productKey === p.key ? 'border-primary bg-tint-blue' : 'border-line hover:border-primary'}`}
+                aria-pressed={productKey === p.key}
+                className={`text-left rounded-2xl border p-4 cursor-pointer transition-colors flex sm:flex-col items-start gap-4 sm:gap-3 ${productKey === p.key ? 'border-primary bg-tint-blue' : 'border-line hover:border-primary'}`}
               >
-                <div className="font-extrabold">{p.name}</div>
-                <div className="text-[12.5px] text-muted mb-2">{p.description}</div>
-                <div className="text-sm font-bold">{p.prices.map((pr) => `${money(pr.price)}/${UNIT_LABELS[pr.unit]?.[0] ?? pr.unit}`).join(' or ')}</div>
-                <div className="text-[12px] text-muted">{p.slots} slot{p.slots === 1 ? '' : 's'} {p.scope === 'area' ? 'per area' : p.scope === 'category_city' ? 'per cuisine per city' : 'site-wide'}</div>
+                <PlacementPreview
+                  placement={p.key}
+                  example={{ label: offer?.displayLabel ?? '20% off', businessName: business.name, area: place || 'Your area', cuisine }}
+                  className="w-36 flex-none sm:w-full sm:max-w-[13rem] sm:self-center"
+                />
+                <div className="min-w-0">
+                  <div className="font-extrabold">{p.name}</div>
+                  <div className="text-[12.5px] text-muted mb-2">{p.description}</div>
+                  <div className="text-sm font-bold">{p.prices.map((pr) => `${money(pr.price)}/${UNIT_LABELS[pr.unit]?.[0] ?? pr.unit}`).join(' or ')}</div>
+                  <div className="text-[12px] text-muted">{p.slots} slot{p.slots === 1 ? '' : 's'} {p.scope === 'area' ? 'per area' : p.scope === 'category_city' ? 'per cuisine per city' : 'site-wide'}</div>
+                </div>
               </button>
             ))}
           </div>
@@ -174,6 +198,14 @@ function PromoteInner() {
             product && (
               <Card className="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-6">
                 <div className="flex flex-col gap-4">
+                  {where && (
+                    <p className="text-sm text-ink-soft">
+                      {where.text}{' '}
+                      <Link href={where.href} target="_blank" className="font-bold text-primary whitespace-nowrap">
+                        See that page ↗
+                      </Link>
+                    </p>
+                  )}
                   <Field label="Offer">
                     <select value={offerId} onChange={(e) => setOfferId(e.target.value)} className={inputClass}>
                       {offers.map((o) => (
@@ -184,13 +216,18 @@ function PromoteInner() {
                       ))}
                     </select>
                   </Field>
+                  {notFlash && (
+                    <Alert tone="warning" title="This offer can’t be a flash deal yet" action={<Link href={`/dashboard/offers/${offer!._id}/edit`} className={btn.small}>Edit offer</Link>}>
+                      Flash deals are about to end. Choose an offer that ends by {ukDate(flashEndsBy!, { weekday: 'long', day: 'numeric', month: 'long' })}, or give this one an earlier end.
+                    </Alert>
+                  )}
                   {product.scope === 'area' && (
-                    <Field label="Postcode area" hint="The first part of a postcode, e.g. M14. You show in the first 3 results for searches there.">
+                    <Field label="Postcode area" hint="The first part of a postcode, e.g. M14.">
                       <input value={area} onChange={(e) => setArea(e.target.value.toUpperCase().replace(/\s+/g, ''))} className={`${inputClass} max-w-[160px]`} />
                     </Field>
                   )}
                   {product.scope === 'category_city' && (
-                    <Field label="Cuisine" hint={`Top of the cuisine’s results in ${data.business.town ?? 'your town'}.`}>
+                    <Field label="Cuisine">
                       <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
                         {myCategories.map((c) => (
                           <option key={c._id} value={c._id}>
@@ -260,7 +297,7 @@ function PromoteInner() {
                           </>
                         )}
                       </div>
-                      <button className={btn.primary} disabled={busy || !availability.available || !verified || !offerId} onClick={book}>
+                      <button className={btn.primary} disabled={busy || !availability.available || !verified || !offerId || notFlash} onClick={book}>
                         {busy ? 'Booking…' : useCredit && canUseCredit ? 'Book free week' : 'Pay by card'}
                       </button>
                     </>
@@ -280,7 +317,7 @@ function PromoteInner() {
               <div className="border border-line rounded-3xl overflow-hidden">
                 {data.items.map((p) => (
                   <div key={p._id} className="flex items-center gap-4 px-5 py-3 border-t border-line first:border-t-0 text-sm flex-wrap">
-                    <span className="font-bold w-40">{data.products.find((x) => x.key === p.productKey)?.name ?? p.productKey}</span>
+                    <span className="font-bold w-40">{data.products.find((x) => x.key === p.productKey)?.name ?? humanise(p.productKey)}</span>
                     <span className="flex-1 min-w-0 truncate">{typeof p.offerId === 'object' ? p.offerId.title : ''}</span>
                     <span className="text-muted">{p.scope.area ?? (typeof p.scope.categoryId === 'object' ? `${p.scope.categoryId.name}, ${p.scope.city}` : '')}</span>
                     <span className="text-muted">{date(p.startsAt, { day: 'numeric', month: 'short' })} – {date(p.endsAt, { day: 'numeric', month: 'short' })}</span>

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { Business, Category, Offer } from '@/lib/types';
 import { offerHref } from '@/lib/offer-url';
-import { isLongLabel, priceText, shownPrice } from '@/lib/offer-display';
+import { lastUsable, priceText, shownPrice } from '@/lib/offer-display';
 import Countdown from './Countdown';
 import OfferMenu from './OfferMenu';
 import CuisineArt from './CuisineArt';
@@ -32,13 +32,15 @@ function Stars({ rating }: { rating?: number }) {
   );
 }
 
-/** A small limited-time offer card, as in the Offers page's "Ending soon" row. */
+/** A small card for an offer about to end, with a ticking countdown, for the offers page's "Flash deals". */
 export default function FlashDealCard({ offer }: { offer: Offer }) {
   const business = offerBusiness(offer);
   const cuisine = cuisineOf(business);
   const rating = business.reviews?.rating;
   const price = shownPrice(offer);
-  const longLabel = isLongLabel(offer.displayLabel);
+  // Longer than "Buy 1 Get 1 Free" won't fit as a sticker on the small tile
+  const longLabel = offer.displayLabel.length > 16;
+  const last = lastUsable(offer);
 
   return (
     <div className="bg-card border border-line rounded-3xl p-3.5 flex gap-3.5 items-center hover:shadow-lg transition-shadow">
@@ -64,9 +66,10 @@ export default function FlashDealCard({ offer }: { offer: Offer }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <div className="text-[13.5px] font-extrabold truncate">
-              {business.name}
-              {offer.promoted && <span className="ml-1.5 text-[10px] font-extrabold uppercase tracking-wide text-muted">· Promoted</span>}
+            {/* The label never gives way to a long name: customers have to be able to see it's paid for */}
+            <div className="flex items-baseline gap-1.5">
+              <span className="min-w-0 truncate text-[13.5px] font-extrabold">{business.name}</span>
+              {offer.promoted && <span className="flex-none text-[10px] font-extrabold uppercase tracking-wide text-muted">· Promoted</span>}
             </div>
             <div className="text-[12px] text-muted truncate">{offer.title}</div>
           </div>
@@ -77,13 +80,7 @@ export default function FlashDealCard({ offer }: { offer: Offer }) {
           <Stars rating={rating} />
         </div>
         <div className="mt-2 flex items-center justify-between gap-2">
-          {offer.endsAt ? (
-            <Countdown endsAt={offer.endsAt} />
-          ) : (
-            <span className="text-[11.5px] font-extrabold text-muted-2">
-              {business.town ?? 'Ongoing'}
-            </span>
-          )}
+          {last ? <Countdown endsAt={last.toISOString()} /> : <span className="text-[11.5px] font-extrabold text-muted-2">{business.town}</span>}
           <Link
             href={offerHref(offer)}
             className="bg-brand text-white text-[11.5px] font-extrabold px-3 py-1.5 rounded-full hover:bg-brand-dark transition-colors whitespace-nowrap"

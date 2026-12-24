@@ -7,6 +7,7 @@ import { Category, CategoryDocument } from '../schemas/category.schema';
 import { BusinessStatus, isVerifiedLevel, PromotionPlacement, PUBLIC_OFFER_STATUSES, VerificationLevel } from '../common/enums';
 import { autocompletePostcodes, geocodePostcode, lookupPostcode, outwardCode, PlaceLookup, POSTCODE_START, reversePostcode } from '../common/postcode.util';
 import { Area, AreaDocument } from '../schemas/taxonomy.schema';
+import { flashDealsFrom } from '../common/offer-end';
 import { offerSlug, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { shownNear } from '../common/search-radius';
 import { PlansService } from '../plans/plans.service';
@@ -162,7 +163,7 @@ export class SearchService {
     }
 
     if (businesses.length === 0) {
-      return { offers: [], businesses: [], searchedArea: area || null, count: 0 };
+      return { offers: [], flashDeals: [], businesses: [], searchedArea: area || null, count: 0 };
     }
 
     // 2. Their live offers
@@ -188,9 +189,10 @@ export class SearchService {
     // 3. Promoted slots: Top of search for the searched postcode area, Category feature for the cuisine in the
     // towns being shown.
     const towns = [...new Set(businesses.map((b) => b.town).filter(Boolean) as string[])];
-    const [topOfSearch, categoryFeature, plans] = await Promise.all([
+    const [topOfSearch, categoryFeature, paidFlashDeals, plans] = await Promise.all([
       area ? this.promotions.promotedOfferIds(PromotionPlacement.TOP_OF_SEARCH, { area }) : Promise.resolve([] as string[]),
       category ? this.promotions.promotedOfferIds(PromotionPlacement.CATEGORY_FEATURE, { categoryId: String(category._id), cities: towns }) : Promise.resolve([] as string[]),
+      this.promotions.promotedOfferIds(PromotionPlacement.FLASH_DEAL),
       this.plans.plansFor(businesses.map((b) => b._id)),
     ]);
     const promotedRank = new Map<string, number>();
@@ -262,8 +264,11 @@ export class SearchService {
     );
 
     const limit = Math.min(100, params.limit || 40);
+    const found = enriched.map(({ rank: _rank, ...offer }) => offer);
     return {
-      offers: enriched.slice(0, limit).map(({ rank: _rank, ...offer }) => offer),
+      offers: found.slice(0, limit),
+      // From the same takeaways and filters as the results, so every flash deal is one the visitor can use
+      flashDeals: flashDealsFrom(found, paidFlashDeals, now),
       businesses: businesses
         .slice()
         .sort((a, b) => Number(isVerifiedLevel(b.verificationLevel)) - Number(isVerifiedLevel(a.verificationLevel)) || (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0))

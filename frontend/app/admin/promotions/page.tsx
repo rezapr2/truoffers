@@ -446,7 +446,7 @@ export default function AdminPromotionsPage() {
       )}
       {granting && products.data && (
         <GrantModal
-          products={products.data}
+          products={products.data.filter((p) => p.active)}
           onClose={() => setGranting(false)}
           onDone={() => {
             setGranting(false);

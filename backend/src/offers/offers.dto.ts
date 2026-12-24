@@ -101,10 +101,10 @@ export class CreateOfferDto {
   @IsDateString()
   startsAt?: string;
 
-  // Absent = ongoing
+  // Like startsAt. Absent = ongoing; null takes an end off when editing
   @IsOptional()
   @IsDateString()
-  endsAt?: string;
+  endsAt?: string | null;
 
   @IsOptional()
   @IsArray()

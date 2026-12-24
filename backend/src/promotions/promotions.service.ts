@@ -12,11 +12,13 @@ import {
   PUBLIC_OFFER_STATUSES,
   SLOT_HOLDING_PROMOTION_STATUSES,
 } from '../common/enums';
+import { flashDealsFrom } from '../common/offer-end';
 import { offerSlug, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { BillingService } from '../billing/billing.service';
 import { siteUrl } from '../platform/email.service';
 import { NotificationsService } from '../platform/notifications.service';
 import { PlansService } from '../plans/plans.service';
+import { londonDate } from '../scraper/extraction/london-time';
 import { AuditService } from '../scraper/audit/audit.service';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Category, CategoryDocument } from '../schemas/category.schema';
@@ -32,7 +34,7 @@ export const DEFAULT_PROMOTION_PRODUCTS: Array<Omit<PromotionProduct, 'active'> 
   {
     key: PromotionPlacement.TOP_OF_SEARCH,
     name: 'Top of search',
-    description: 'First 3 results for a postcode area (e.g. M14)',
+    description: 'First 3 results when customers search your postcode area',
     prices: [
       { unit: 'day', price: 4.99, hours: 24 },
       { unit: 'week', price: 24.99, hours: 168 },
@@ -47,7 +49,7 @@ export const DEFAULT_PROMOTION_PRODUCTS: Array<Omit<PromotionProduct, 'active'> 
   {
     key: PromotionPlacement.CATEGORY_FEATURE,
     name: 'Category feature',
-    description: 'Top of a cuisine page in a city',
+    description: 'First 2 results when customers pick your cuisine in your town',
     prices: [{ unit: 'week', price: 19.99, hours: 168 }],
     scope: 'category_city',
     slots: 2,
@@ -59,7 +61,7 @@ export const DEFAULT_PROMOTION_PRODUCTS: Array<Omit<PromotionProduct, 'active'> 
   {
     key: PromotionPlacement.FLASH_DEAL,
     name: 'Flash deal',
-    description: '“Ending soon” strip on the homepage and offers page',
+    description: 'First in “Flash deals”, above the results on the offers page, for customers near you',
     prices: [{ unit: 'deal', price: 9.99, hours: 48 }],
     scope: 'site',
     slots: 6,
@@ -71,7 +73,9 @@ export const DEFAULT_PROMOTION_PRODUCTS: Array<Omit<PromotionProduct, 'active'> 
   {
     key: PromotionPlacement.HOMEPAGE_SPOT,
     name: 'Homepage spot',
-    description: '“Our top picks” on the homepage',
+    // The homepage is only the search, so there is nowhere to show it: off sale until it has a place again
+    active: false,
+    description: 'Not shown at the moment: the homepage has no offers on it',
     prices: [{ unit: 'week', price: 49.99, hours: 168 }],
     scope: 'site',
     slots: 5,
@@ -176,6 +180,15 @@ export class PromotionsService implements OnModuleInit {
     return { startsAt: begin, endsAt: end, price: Math.round(price.price * quantity * 100) / 100, unitPrice: price };
   }
 
+  /** The offer has to run into the promotion, and a flash deal has to be one: it ends by the booking's last day. */
+  assertOfferFits(product: Pick<PromotionProduct, 'key'>, offer: Pick<Offer, 'endsAt'>, window: { startsAt: Date; endsAt: Date }) {
+    if (offer.endsAt && offer.endsAt < window.startsAt) throw new BadRequestException('The offer ends before this promotion would start');
+    if (product.key === PromotionPlacement.FLASH_DEAL && (!offer.endsAt || londonDate(offer.endsAt) > londonDate(window.endsAt))) {
+      const by = window.endsAt.toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long' });
+      throw new BadRequestException({ message: `A flash deal is for an offer that’s about to end. Choose one that ends by ${by}, or change this offer’s end date.`, code: 'flash_needs_end' });
+    }
+  }
+
   async usedSlots(product: PromotionProductDocument, scope: Record<string, unknown>, from: Date, to: Date, excludeId?: Types.ObjectId) {
     return this.promotions.countDocuments({
       productKey: product.key,
@@ -273,7 +286,7 @@ export class PromotionsService implements OnModuleInit {
       throw new BadRequestException('Choose one of your own cuisines');
     }
     const window = this.window(product, input.startsAt, input.unit, input.quantity);
-    if (offer.endsAt && offer.endsAt < window.startsAt) throw new BadRequestException('The offer ends before this promotion would start');
+    this.assertOfferFits(product, offer, window);
     const mine = await this.promotions.countDocuments({
       businessId: business._id,
       productKey: product.key,
@@ -428,16 +441,39 @@ export class PromotionsService implements OnModuleInit {
   async placementOffers(productKey: PromotionPlacement.FLASH_DEAL | PromotionPlacement.HOMEPAGE_SPOT) {
     const ids = await this.promotedOfferIds(productKey);
     if (!ids.length) return [];
-    const activeBusinesses = await this.businesses.distinct('_id', { status: BusinessStatus.ACTIVE });
-    const offers = await this.offers
-      .find({ _id: { $in: ids }, status: { $in: PUBLIC_OFFER_STATUSES }, businessId: { $in: activeBusinesses } })
-      .select(PUBLIC_OFFER_PROJECTION)
-      .populate({ path: 'businessId', select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl orderUrl phone categories', populate: { path: 'categories', select: 'name slug emoji' } })
-      .lean();
+    const offers = await this.publicOffers({ _id: { $in: ids } });
     const order = new Map(ids.map((id, i) => [id, i]));
     return offers
       .sort((a, b) => (order.get(String(a._id)) ?? 0) - (order.get(String(b._id)) ?? 0))
-      .map((o) => ({ ...o, promoted: true, slug: offerSlug(o.title, (o.businessId as unknown as { name?: string })?.name) }));
+      .map((o) => ({ ...o, promoted: true }));
+  }
+
+  /**
+   * "Flash deals" when we don't know where the visitor is, or they chose the whole UK. A search near somewhere gets
+   * its own, from the takeaways that reach the visitor (SearchService).
+   */
+  async flashDeals() {
+    const now = Date.now();
+    const ids = await this.promotedOfferIds(PromotionPlacement.FLASH_DEAL);
+    const [paid, ending] = await Promise.all([
+      ids.length ? this.publicOffers({ _id: { $in: ids } }) : [],
+      // An offer for some days of the week can be used for the last time up to a week before its end date
+      this.publicOffers({ _id: { $nin: ids }, endsAt: { $ne: null, $lte: new Date(now + 8 * 24 * HOUR) } }, 200),
+    ]);
+    return flashDealsFrom([...paid, ...ending], ids);
+  }
+
+  /** Live offers of live takeaways, as offer cards show them, the soonest to end first. */
+  private async publicOffers(filter: Record<string, unknown>, limit = 50) {
+    const activeBusinesses = await this.businesses.distinct('_id', { status: BusinessStatus.ACTIVE });
+    const offers = await this.offers
+      .find({ $and: [filter, { $or: [{ endsAt: null }, { endsAt: { $gt: new Date() } }] }], status: { $in: PUBLIC_OFFER_STATUSES }, businessId: { $in: activeBusinesses } })
+      .select(PUBLIC_OFFER_PROJECTION)
+      .sort({ endsAt: 1 })
+      .limit(limit)
+      .populate({ path: 'businessId', select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl orderUrl phone openingHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
+      .lean();
+    return offers.map((o) => ({ ...o, slug: offerSlug(o.title, (o.businessId as unknown as { name?: string })?.name) }));
   }
 
   categoryList() {

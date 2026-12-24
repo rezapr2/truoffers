@@ -1,5 +1,5 @@
 import type { Business, Category, Offer } from './types';
-import { endsLabel, ukDate, ukDayMonth } from './dates';
+import { endsLabel, endTime, ukDate, ukDateInputValue, ukDateTime, ukDayMonth } from './dates';
 import { money } from './format';
 
 // Opening hours and offer days are UK times wherever the visitor is
@@ -69,18 +69,70 @@ export function dayList(days: string[]): string {
   return sorted.map((d) => SHORT[d]).join(', ');
 }
 
+type EndingOffer = Pick<Offer, 'startsAt' | 'endsAt' | 'eligibleWeekdays' | 'dailyStartTime' | 'dailyEndTime'>;
+
+/**
+ * The last moment the offer can be used, or null when it has no end date: its end, or earlier when it only runs on
+ * some days or between some hours. Countdowns run to this. The API works it out the same way (common/offer-end.ts).
+ */
+export function lastUsable(offer: EndingOffer): Date | null {
+  if (!offer.endsAt) return null;
+  const end = new Date(offer.endsAt);
+  const days = offer.eligibleWeekdays?.length ? offer.eligibleWeekdays : null;
+  const { dailyStartTime: from, dailyEndTime: until } = offer;
+  const hours = from && until && from < until ? { from, until } : null;
+  if (!days && !hours) return end;
+  const lastDay = ukDateInputValue(end);
+  for (let back = 0; back < 8; back++) {
+    // Noon, so stepping back whole days never crosses a clock change into another date
+    const noon = new Date(new Date(`${lastDay}T12:00:00Z`).getTime() - back * 86_400_000);
+    if (days && !days.includes(WEEK[(noon.getUTCDay() + 6) % 7])) continue;
+    const day = noon.toISOString().slice(0, 10);
+    const opens = ukDateTime(day, hours?.from ?? '00:00');
+    const closes = hours ? ukDateTime(day, hours.until) : new Date(ukDateTime(day, '23:59').getTime() + 59_999);
+    const last = closes < end ? closes : end;
+    if (last > opens) return last;
+  }
+  return end;
+}
+
+const COUNTDOWN_MS = 24 * 3600_000;
+
+/**
+ * "Ends in 2h 15m", "Ends in 30m" or "Ended", once an offer has 24 hours or less to run; null before that, and for
+ * one that hasn't started or has no end.
+ */
+export function timeLeft(offer: EndingOffer, now: Date): string | null {
+  if (offer.startsAt && new Date(offer.startsAt) > now) return null;
+  const last = lastUsable(offer);
+  if (!last) return null;
+  const ms = last.getTime() - now.getTime();
+  if (ms > COUNTDOWN_MS) return null;
+  if (ms <= 0) return 'Ended';
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return 'Ends in under a minute';
+  const [h, m] = [Math.floor(minutes / 60), minutes % 60];
+  return `Ends in ${[h && `${h}h`, m && `${m}m`].filter(Boolean).join(' ')}`;
+}
+
 /**
  * When the offer can be used, in a few words: "Ends Sunday", "Mon–Wed only", "17:00–21:00 only",
  * "Starts 3 Dec", "First 50 customers". Null when it's simply on every day (no "Ongoing offer" filler).
+ * `left` (timeLeft) replaces the end date and comes first, where a narrow card can't cut it off.
  */
-export function offerTiming(offer: Pick<Offer, 'startsAt' | 'endsAt' | 'eligibleWeekdays' | 'dailyStartTime' | 'dailyEndTime' | 'maxRedemptions'>, now = new Date()): string | null {
-  const bits: string[] = [];
+export function offerTiming(
+  offer: Pick<Offer, 'startsAt' | 'endsAt' | 'eligibleWeekdays' | 'dailyStartTime' | 'dailyEndTime' | 'maxRedemptions'>,
+  now = new Date(),
+  left: string | null = null,
+): string | null {
+  const bits: string[] = left ? [left] : [];
   if (offer.startsAt && new Date(offer.startsAt) > now) bits.push(`Starts ${ukDayMonth(offer.startsAt, undefined, now)}`);
   const days = offer.eligibleWeekdays?.length ? dayList(offer.eligibleWeekdays) : '';
   const times = offer.dailyStartTime && offer.dailyEndTime ? `${offer.dailyStartTime}–${offer.dailyEndTime}` : '';
   if (days || times) bits.push(`${[days, times].filter(Boolean).join(', ')} only`);
-  if (offer.endsAt) bits.push(endsLabel(offer.endsAt, now));
-  else if (offer.maxRedemptions > 0) bits.push(`First ${offer.maxRedemptions} customers`);
+  if (offer.endsAt) {
+    if (!left) bits.push(endsLabel(offer.endsAt, now));
+  } else if (offer.maxRedemptions > 0) bits.push(`First ${offer.maxRedemptions} customers`);
   return bits.length ? bits.join(' · ') : null;
 }
 
@@ -170,7 +222,8 @@ export function validityNow(
   offer: Pick<Offer, 'startsAt' | 'endsAt' | 'eligibleWeekdays' | 'dailyStartTime' | 'dailyEndTime' | 'maxRedemptions' | 'redemptionCount'>,
   now = new Date(),
 ): { tone: 'now' | 'later' | 'off'; label: string } {
-  if (offer.endsAt && new Date(offer.endsAt) <= now) return { tone: 'off', label: 'This offer has ended' };
+  const last = lastUsable(offer);
+  if (last && last <= now) return { tone: 'off', label: 'This offer has ended' };
   if (offer.maxRedemptions > 0 && (offer.redemptionCount ?? 0) >= offer.maxRedemptions) return { tone: 'off', label: 'All claimed' };
   if (offer.startsAt && new Date(offer.startsAt) > now) return { tone: 'later', label: `Starts ${ukDate(offer.startsAt, { weekday: 'long', day: 'numeric', month: 'short' })}` };
 
@@ -188,6 +241,8 @@ export function validityNow(
   const start = offer.dailyStartTime ? toMinutes(offer.dailyStartTime) : null;
   const end = offer.dailyEndTime ? toMinutes(offer.dailyEndTime) : null;
   const endsToday = offer.endsAt && ukDate(offer.endsAt) === ukDate(now);
+  // It stops part-way through today
+  const stopsAt = endsToday ? endTime(offer.endsAt!) : null;
 
   if (!days.includes(today)) {
     const next = nextDay();
@@ -199,9 +254,9 @@ export function validityNow(
       const next = endsToday ? null : nextDay();
       return { tone: 'later', label: next ? `Finished for today · back ${next} at ${offer.dailyStartTime}` : 'Finished for today' };
     }
-    return { tone: 'now', label: `Valid now until ${offer.dailyEndTime}` };
+    return { tone: 'now', label: `Valid now until ${stopsAt && toMinutes(stopsAt) < end ? stopsAt : offer.dailyEndTime}` };
   }
-  return { tone: 'now', label: endsToday ? 'Valid now · last day today' : 'Valid now' };
+  return { tone: 'now', label: stopsAt ? `Valid now until ${stopsAt}` : endsToday ? 'Valid now · last day today' : 'Valid now' };
 }
 
 /** Today's weekday in the UK, as the opening-hours key ("monday"). */

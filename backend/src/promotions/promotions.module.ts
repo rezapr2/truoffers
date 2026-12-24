@@ -88,12 +88,12 @@ export class PromotionsController {
     return this.service.availability(query);
   }
 
-  // Flash deals ("Ending soon") and homepage spots ("Our top picks"), labelled Promoted on the site
+  // "Flash deals" (paid ones first, labelled Promoted, then offers in their last 24 hours) and homepage spots
   @Public()
   @Get('placements/:type')
   placement(@Param('type') type: string) {
-    const key = type === 'flash' ? PromotionPlacement.FLASH_DEAL : type === 'homepage' ? PromotionPlacement.HOMEPAGE_SPOT : null;
-    return key ? this.service.placementOffers(key) : [];
+    if (type === 'flash') return this.service.flashDeals();
+    return type === 'homepage' ? this.service.placementOffers(PromotionPlacement.HOMEPAGE_SPOT) : [];
   }
 
   @Post(':id/cancel')

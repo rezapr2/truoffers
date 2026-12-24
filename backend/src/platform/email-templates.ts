@@ -156,7 +156,7 @@ export const EMAIL_TEMPLATES: TemplateDefinition[] = [
     audience: 'business',
     variables: ['businessName', 'offerTitle', 'endsOn', 'link'],
     subject: '"{{offerTitle}}" ends on {{endsOn}}',
-    body: 'Your offer "{{offerTitle}}" for {{businessName}} ends on {{endsOn}}. Extend it or post a new one to stay visible:\n\n{{link}}',
+    body: 'Your offer "{{offerTitle}}" for {{businessName}} ends on {{endsOn}}. You can extend it until 24 hours before it ends, when customers start to see it counting down. After that, post a new one to stay visible:\n\n{{link}}',
   },
   {
     key: 'follower_offer_alert',

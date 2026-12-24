@@ -92,7 +92,11 @@ export class PromotionsAdminService {
     const offer = Types.ObjectId.isValid(input.offerId) ? await this.promotions.offers.findOne({ _id: input.offerId, businessId: input.businessId }) : null;
     if (!offer) throw new NotFoundException('Offer not found for that business');
     if (![OfferStatus.ACTIVE, OfferStatus.SCHEDULED].includes(offer.status)) throw new BadRequestException('Only live or scheduled offers can be promoted');
+    const product = await this.promotions.products.findOne({ key: input.productKey }).select('name active').lean();
+    // The owner is told it's live, so it has to be a placement the site shows
+    if (product && !product.active) throw new BadRequestException(`${product.name} is off sale, so it can’t be granted`);
     const availability = await this.promotions.availability(input);
+    this.promotions.assertOfferFits({ key: input.productKey }, offer, availability);
     if (!availability.available) throw new ConflictException('That slot is taken. Pick other dates.');
     const booking = await this.promotions.promotions.create({
       businessId: new Types.ObjectId(input.businessId),

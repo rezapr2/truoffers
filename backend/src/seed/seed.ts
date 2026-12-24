@@ -54,7 +54,7 @@ async function main() {
   await db.collection('plans').insertMany([...MVP_PLANS, ...SUPPLIER_PLANS].map((p) => withTimestamps({ ...p, stripe: {} })));
   console.log('Seeded plans: Free, Standard, Professional on sale; Starter and Premium hidden; 3 supplier plans');
 
-  await db.collection('promotionproducts').insertMany(DEFAULT_PROMOTION_PRODUCTS.map((p) => withTimestamps({ ...p, active: true })));
+  await db.collection('promotionproducts').insertMany(DEFAULT_PROMOTION_PRODUCTS.map((p) => withTimestamps({ active: true, ...p })));
   await db.collection('offertypes').insertMany(DEFAULT_OFFER_TYPES.map(withTimestamps));
   await db.collection('sitesettings').insertOne(
     withTimestamps({
@@ -335,9 +335,8 @@ async function main() {
   await db.collection('promotions').insertMany([
     withTimestamps({ businessId: biz['bella-napoli'], offerId: offerIds['bella-10'], productKey: 'top_of_search', scope: { area: 'LS6' }, startsAt: inDays(-2), endsAt: inDays(5), unit: 'week', quantity: 1, price: 24.99, status: 'active', source: 'purchase', paymentId: promoPaymentId, createdBy: user.owner, totalSpent: 0, liveNotifiedAt: inDays(-2) }),
     withTimestamps({ businessId: biz['spice-route'], offerId: offerIds['spice-freedel'], productKey: 'flash_deal', scope: {}, startsAt: inDays(-1), endsAt: inDays(1), unit: 'deal', quantity: 1, price: 0, status: 'active', source: 'admin_grant', grantedBy: user.admin, note: 'Launch thank-you', totalSpent: 0, liveNotifiedAt: inDays(-1) }),
-    withTimestamps({ businessId: biz['spice-route'], offerId: offerIds['spice-20'], productKey: 'homepage_spot', scope: {}, startsAt: inDays(-3), endsAt: inDays(4), unit: 'week', quantity: 1, price: 0, status: 'active', source: 'admin_grant', grantedBy: user.admin, totalSpent: 0, liveNotifiedAt: inDays(-3) }),
   ]);
-  console.log('Seeded promotions: Top of search (LS6), a flash deal and a homepage spot');
+  console.log('Seeded promotions: Top of search (LS6) and a flash deal');
 
   // ---- An offer report case (two reports on Smokestack's 2 for 1) ----
   const caseId = new Types.ObjectId();

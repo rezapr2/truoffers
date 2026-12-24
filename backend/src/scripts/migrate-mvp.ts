@@ -14,6 +14,7 @@
  *    Professional on sale; Starter and Premium hidden).
  * 6. Promotion products, offer types, site settings, starter content and blog posts (once); missing settings
  *    get defaults.
+ * 6c. Promotion descriptions say where each one shows now; the Homepage spot comes off sale (once).
  * 7. Wallet-funded daily promotions end (their wallet balances are reported, not touched).
  * 8. Cuisines get the taxonomy fields; the starter cuisines the database doesn't have are added (once).
  * 9. Websites waiting for a weekly import check move to the daily schedule (once).
@@ -24,7 +25,7 @@
  */
 import 'reflect-metadata';
 import mongoose, { Model, Schema } from 'mongoose';
-import { PromotionStatus, Role } from '../common/enums';
+import { PromotionPlacement, PromotionStatus, Role, SLOT_HOLDING_PROMOTION_STATUSES } from '../common/enums';
 import { DEFAULT_OFFER_TYPES } from '../content/content.service';
 import { DEFAULT_PROMOTION_PRODUCTS } from '../promotions/promotions.service';
 import { AdminAuditLog, AdminAuditLogSchema } from '../schemas/admin-audit-log.schema';
@@ -165,7 +166,7 @@ async function main() {
   await once(db, 'mvp-catalogues-v1', async () => {
     const products = db.collection('promotionproducts');
     for (const product of DEFAULT_PROMOTION_PRODUCTS) {
-      await products.updateOne({ key: product.key }, { $setOnInsert: { ...product, active: true, createdAt: new Date(), updatedAt: new Date() } }, { upsert: true });
+      await products.updateOne({ key: product.key }, { $setOnInsert: { active: true, ...product, createdAt: new Date(), updatedAt: new Date() } }, { upsert: true });
     }
     for (const type of DEFAULT_OFFER_TYPES) {
       await db.collection('offertypes').updateOne({ key: type.key }, { $setOnInsert: { ...type, createdAt: new Date(), updatedAt: new Date() } }, { upsert: true });
@@ -209,6 +210,30 @@ async function main() {
     const missing = Object.fromEntries(Object.entries(defaults).filter(([field]) => field !== '_id' && stored[field] === undefined));
     await db.collection('sitesettings').updateOne({ key: 'site' }, { $set: { ...missing, updatedAt: new Date() }, $setOnInsert: { createdAt: new Date() } }, { upsert: true });
     return `site settings: ${Object.keys(missing).length} default field(s) filled in`;
+  });
+
+  // 6c. What each promotion says matches where it shows, and the Homepage spot comes off sale (the homepage has no
+  // offers on it any more). Descriptions an admin has rewritten are kept. Bookings are reported, not touched.
+  await once(db, 'promotion-placements-v1', async () => {
+    const products = db.collection('promotionproducts');
+    const before: [PromotionPlacement, string][] = [
+      [PromotionPlacement.TOP_OF_SEARCH, 'First 3 results for a postcode area (e.g. M14)'],
+      [PromotionPlacement.CATEGORY_FEATURE, 'Top of a cuisine page in a city'],
+      [PromotionPlacement.FLASH_DEAL, '“Ending soon” strip on the homepage and offers page'],
+      [PromotionPlacement.HOMEPAGE_SPOT, '“Our top picks” on the homepage'],
+    ];
+    let reworded = 0;
+    for (const [key, description] of before) {
+      const now = DEFAULT_PROMOTION_PRODUCTS.find((p) => p.key === key)!.description;
+      reworded += (await products.updateOne({ key, description }, { $set: { description: now, updatedAt: new Date() } })).modifiedCount;
+    }
+    await products.updateOne({ key: PromotionPlacement.HOMEPAGE_SPOT }, { $set: { active: false, updatedAt: new Date() } });
+    const open = await db
+      .collection('promotions')
+      .find({ productKey: PromotionPlacement.HOMEPAGE_SPOT, status: { $in: [...SLOT_HOLDING_PROMOTION_STATUSES, PromotionStatus.PENDING_PAYMENT] }, endsAt: { $gt: new Date() } })
+      .toArray();
+    const paid = open.filter((b) => b.paymentId && b.price > 0);
+    return `${reworded} description(s) updated; Homepage spot off sale; ${open.length} Homepage spot booking(s) still open, ${paid.length} of them paid${paid.length ? ' (cancel them in /admin/promotions to refund)' : ''}`;
   });
 
   // 7. Wallet promotions

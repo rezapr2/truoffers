@@ -129,9 +129,16 @@ Where the two disagree, the MVP spec wins.
 - **Plans**: Free, Standard and Professional are on sale; Starter and Premium are hidden, so
   existing subscribers keep them. Prices, VAT, trials, limits and features are edited in
   `/admin/plans`. Stripe webhooks are the source of truth for subscriptions.
-- **Promotions**: Top of search (per postcode area), Category feature (per category and city),
-  Flash deal and Homepage spot, with slots, optional approval and a "Promoted" label. They replace
-  the old ad wallet.
+- **Promotions**: Top of search (per postcode area), Category feature (per category and city) and
+  Flash deal, with slots, optional approval and a "Promoted" label. They replace the old ad wallet.
+  The Homepage spot is off sale: the homepage has no offers on it, so there is nowhere to show one.
+  `/dashboard/promote` draws where each one shows; keep `PlacementPreview` in step with the offers page.
+- **Flash deals**: the section above the results on `/offers`. Paid flash deals come first, then
+  offers in their last 24 hours from takeaways near the visitor (`backend/src/common/offer-end.ts`).
+  Only an offer that ends by the last day of the booking can be booked as one.
+- **Countdowns**: an offer counts down on its card for its last 24 hours, to the last moment it can be
+  used (an end date can carry a time). Owners can't make it end later once it is counting down, so the
+  clock is always true; moderators still can.
 - **Keys in Settings**: Stripe, Twilio, Amazon SES (email) and reCAPTCHA keys can be entered in
   `/admin/settings`. They are stored encrypted and never shown again; environment variables are the
   fallback.

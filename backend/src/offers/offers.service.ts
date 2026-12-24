@@ -9,12 +9,14 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Business, BusinessDocument } from '../schemas/business.schema';
+import { Promotion, PromotionDocument } from '../schemas/promotion.schema';
 import { Redemption, RedemptionDocument } from '../schemas/redemption.schema';
-import { BusinessStatus, DiscountType, OfferStatus, PUBLIC_OFFER_STATUSES, RedemptionType } from '../common/enums';
+import { BusinessStatus, DiscountType, OfferStatus, PromotionPlacement, PUBLIC_OFFER_STATUSES, RedemptionType, SLOT_HOLDING_PROMOTION_STATUSES } from '../common/enums';
 import { AuthUser } from '../common/decorators';
 import { ActorContext } from '../common/actor-context';
 import { BusinessAccessService } from '../common/business-access';
 import { recountActiveOffers } from '../common/offer-counts';
+import { isCountingDown, lastUsable } from '../common/offer-end';
 import { offerSlug, PUBLIC_OFFER_PROJECTION, withImportNotice } from '../common/public-offer';
 import { normaliseUrl } from '../common/order-link';
 import { milesBetween } from '../common/postcode.util';
@@ -40,7 +42,7 @@ export function offerStart(value?: string): Date | undefined {
   if (!value) return undefined;
   return isIsoDate(value) ? londonStartOfDay(value) : new Date(value);
 }
-export function offerEnd(value?: string): Date | undefined {
+export function offerEnd(value?: string | null): Date | undefined {
   if (!value) return undefined;
   return isIsoDate(value) ? londonEndOfDay(value) : new Date(value);
 }
@@ -100,6 +102,7 @@ export class OffersService {
     @InjectModel(Offer.name) private offerModel: Model<OfferDocument>,
     @InjectModel(Business.name) private businessModel: Model<BusinessDocument>,
     @InjectModel(Redemption.name) private redemptionModel: Model<RedemptionDocument>,
+    @InjectModel(Promotion.name) private promotionModel: Model<PromotionDocument>,
     private readonly access: BusinessAccessService,
     private readonly plans: PlansService,
     private readonly publishing: OfferPublishingService,
@@ -338,6 +341,9 @@ export class OffersService {
     if (fields.imageUrl === '') fields.imageUrl = undefined;
     // null takes the price off
     if (fields.promotionalPrice === null) fields.promotionalPrice = undefined;
+    // null takes the time window off
+    if (fields.dailyStartTime === null) fields.dailyStartTime = undefined;
+    if (fields.dailyEndTime === null) fields.dailyEndTime = undefined;
     if (fields.eligibleWeekdays && (fields.eligibleWeekdays as string[]).length === 0) fields.eligibleWeekdays = undefined;
     return fields;
   }
@@ -359,6 +365,24 @@ export class OffersService {
     }
     if (dto?.discountType === DiscountType.COLLECTION_DISCOUNT && dto.collection === false) {
       throw new BadRequestException('A collection offer has to be available for collection');
+    }
+  }
+
+  /**
+   * A countdown customers have seen has to be true (UK law bans false "limited time" claims), so an owner can't move
+   * the end later in the offer's last 24 hours, or once a flash deal is booked for it. Ending it sooner is fine.
+   */
+  private async assertEndStands(offer: OfferDocument, next: Pick<Offer, 'endsAt' | 'eligibleWeekdays' | 'dailyStartTime' | 'dailyEndTime'>) {
+    const current = lastUsable(offer);
+    if (!offer.publishedAt || !current || current <= new Date()) return;
+    // The editor sends times to the minute
+    const wanted = lastUsable(next);
+    if (wanted && wanted.getTime() <= current.getTime() + 60_000) return;
+    if (isCountingDown(offer)) {
+      throw new BadRequestException({ message: 'Customers can see this offer counting down, so it can’t be made to end later. Let it finish, then post a new one.', code: 'countdown_running' });
+    }
+    if (await this.promotionModel.exists({ offerId: offer._id, productKey: PromotionPlacement.FLASH_DEAL, status: { $in: SLOT_HOLDING_PROMOTION_STATUSES }, endsAt: { $gt: new Date() } })) {
+      throw new BadRequestException({ message: 'This offer is booked as a flash deal, so it can’t be made to end later.', code: 'flash_booked' });
     }
   }
 
@@ -436,6 +460,8 @@ export class OffersService {
     const sent = Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) as Partial<CreateOfferDto>;
     const merged = { ...offer.toObject(), ...sent } as Partial<CreateOfferDto>;
     this.validateSchedule(startsAt, endsAt, merged);
+    // A deal mirrored from Foodbell ends when Foodbell says
+    if (!options.fromSource) await this.assertEndStands(offer, { ...merged, endsAt } as Offer);
     this.assertPlanFeatures(
       plan,
       // An offer that already redeems with a code (e.g. imported from the business's website) keeps it on any plan.

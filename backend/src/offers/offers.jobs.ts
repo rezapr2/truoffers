@@ -97,7 +97,7 @@ export class OffersJobs {
       await this.notifications.notifyBusiness(offer.businessId, {
         type: 'offer_expiring',
         title: `“${offer.title}” ends ${endsOn}`,
-        body: 'Extend it or post a new offer to stay visible.',
+        body: 'You can extend it until 24 hours before it ends. After that, post a new offer to stay visible.',
         link: '/dashboard/offers',
         email: { template: 'offer_expiring', vars: { businessName: business.name, offerTitle: offer.title, endsOn, link: siteUrl('/dashboard/offers') } },
       });

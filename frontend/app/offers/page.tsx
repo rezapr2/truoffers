@@ -63,8 +63,8 @@ function OffersPageInner() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<'list' | 'map'>('list');
-  // Paid "Flash deal" placements: the "Ending soon" strip above the results
-  const [flash, setFlash] = useState<Offer[]>([]);
+  // The UK's flash deals, for the list of offers from everywhere; a search near somewhere brings its own
+  const [allFlash, setAllFlash] = useState<Offer[]>([]);
 
   const activeCategory = params.get('category') || '';
   const delivery = params.get('delivery') === 'true';
@@ -81,6 +81,8 @@ function OffersPageInner() {
   const anywhere = params.get('anywhere') === '1';
   const saved = useSavedLocation();
   const [locationError, setLocationError] = useState<string | null>(null);
+  // The district for "use my location": Top of search is sold by district, so a position alone would miss it
+  const positionArea = lat && !searchedPostcode && saved?.area && String(saved.lat) === lat ? saved.area : null;
 
   // No location in the link: use the visitor's saved one (header pill), keeping any filters
   useEffect(() => {
@@ -93,7 +95,7 @@ function OffersPageInner() {
 
   useEffect(() => {
     void api<Category[]>('/categories').then(setCategories).catch(() => {});
-    void api<Offer[]>('/promotions/placements/flash').then(setFlash).catch(() => {});
+    void api<Offer[]>('/promotions/placements/flash').then(setAllFlash).catch(() => {});
   }, []);
 
   const runSearch = useCallback(async () => {
@@ -115,6 +117,7 @@ function OffersPageInner() {
       if (lat && lng) {
         q.set('lat', lat);
         q.set('lng', lng);
+        if (positionArea) q.set('postcode', positionArea);
       }
       if (activeCategory) q.set('category', activeCategory);
       if (delivery) q.set('delivery', 'true');
@@ -137,7 +140,7 @@ function OffersPageInner() {
     } finally {
       setLoading(false);
     }
-  }, [searchedPostcode, lat, lng, activeCategory, delivery, collection, verifiedOnly, sort]);
+  }, [searchedPostcode, lat, lng, positionArea, activeCategory, delivery, collection, verifiedOnly, sort]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- re-runs the search when URL params change; runSearch resets error/loading before awaiting
@@ -153,17 +156,20 @@ function OffersPageInner() {
   }
 
   // Location searches are filtered and sorted by the API; the nationwide list here. "Open now" is by listed hours.
-  const offers = useMemo(() => {
+  const { offers, flash } = useMemo(() => {
     let list = result ? result.offers : allOffers || [];
+    let flash = result ? result.flashDeals : allFlash;
     if (!result) {
-      list = list.filter((o) => {
+      const matches = (o: Offer) => {
         const b = offerBusiness(o);
         if (activeCategory && !(b.categories ?? []).some((c) => typeof c === 'object' && c.slug === activeCategory)) return false;
         if (delivery && !o.delivery) return false;
         if (collection && !o.collection) return false;
         if (verifiedOnly && (b.verificationLevel ?? 0) < 2) return false;
         return true;
-      });
+      };
+      list = list.filter(matches);
+      flash = flash.filter(matches);
       const by: Partial<Record<Sort, (a: Offer, b: Offer) => number>> = {
         discount: (a, b) => discountScore(b) - discountScore(a),
         newest: (a, b) => (b.publishedAt ?? b.createdAt ?? '').localeCompare(a.publishedAt ?? a.createdAt ?? ''),
@@ -171,9 +177,13 @@ function OffersPageInner() {
       };
       if (by[sort]) list = [...list].sort(by[sort]);
     }
-    if (openNow) list = list.filter((o) => openStatus(offerBusiness(o).openingHours)?.open);
-    return list;
-  }, [result, allOffers, activeCategory, delivery, collection, verifiedOnly, openNow, sort]);
+    if (openNow) {
+      const open = (o: Offer) => openStatus(offerBusiness(o).openingHours)?.open;
+      list = list.filter(open);
+      flash = flash.filter(open);
+    }
+    return { offers: list, flash };
+  }, [result, allOffers, allFlash, activeCategory, delivery, collection, verifiedOnly, openNow, sort]);
 
   const activeFilters = FILTERS.filter((f) => params.get(f.key) === 'true').length;
   const hasLocation = !!(searchedPostcode || lat) && !locationError;
@@ -359,14 +369,19 @@ function OffersPageInner() {
         </div>
       )}
 
-      {/* Ending soon */}
-      {/* (a search that found nothing nearby shouldn't lead with a deal from elsewhere) */}
-      {!loading && view === 'list' && flash.length > 0 && offers.length > 0 && (
-        <section className="mb-10">
-          <h2 className="font-display text-xl font-extrabold tracking-tight mb-4">Ending soon</h2>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {flash.slice(0, 3).map((offer) => (
-              <FlashDealCard key={offer._id} offer={offer} />
+      {/* Flash deals: every paid one, then offers in their last 24 hours. One row that scrolls sideways on phones, so
+          the results stay near the top */}
+      {!loading && view === 'list' && flash.length > 0 && (
+        <section id="flash-deals" className="mb-10 scroll-mt-24" aria-labelledby="flash-deals-title">
+          <h2 id="flash-deals-title" className="font-display text-xl font-extrabold tracking-tight">
+            Flash deals
+          </h2>
+          <p className="text-sm text-muted mb-4">Catch them before they end.</p>
+          <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-px-5 -mx-5 px-5 pb-2 sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:gap-4 sm:mx-0 sm:px-0 sm:pb-0 sm:overflow-visible">
+            {flash.map((offer) => (
+              <div key={offer._id} className={`flex-none snap-start sm:w-auto ${flash.length > 1 ? 'w-[86%]' : 'w-full'}`}>
+                <FlashDealCard offer={offer} />
+              </div>
             ))}
           </div>
         </section>
