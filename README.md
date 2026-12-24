@@ -94,7 +94,8 @@ Where the two disagree, the MVP spec wins.
   account, choose a plan (Free, Standard or Professional). The first two steps work before there is an
   account; progress is saved on the server under a token the browser keeps, so people can leave and come
   back. Codes to one shop line are capped across sign-ups, and guests pass reCAPTCHA when it is set up.
-  A paid plan chosen here starts from Plan and billing once the business is verified.
+  A paid plan chosen here starts from Plan and billing once the business is verified. Takeaways already on
+  Foodbell can skip the forms and the evidence: see [Foodbell integration](#foodbell-integration).
 - **Claim and verification**: claim an existing listing or add a new one (with a duplicate check),
   pass a phone check by SMS or voice (Twilio Verify; 3 attempts, 10 minutes) to reach level 1
   (drafts only), confirm the account email, then add one more piece of evidence: a document (private storage), a domain email
@@ -102,14 +103,16 @@ Where the two disagree, the MVP spec wins.
   reviews it side by side with a checklist and can approve, ask for more information (the claim
   closes after 14 days) or reject with a reason. A second claim on an owned listing freezes it as a
   dispute. Edits to the name, address, phone or order link of a verified listing wait for a
-  moderator, and verification is renewed every 12 months.
+  moderator, and verification is renewed every 12 months. Verified Foodbell customers don't need the extra
+  evidence or the moderator.
 - **Verification levels 0 to 3** and the public badge ("✓ TruOffers verified" or "Not verified",
   plus "Claim this business"). "Foodbell partner" is a separate tag, and imported offers look the
   same as owner offers in public.
 - **Offer lifecycle**: draft, pending, live or scheduled, paused, expired, rejected, hidden by
   reports, removed. Offers publish without review only for verified businesses on a plan with
   auto-approve, and only when no moderation rule is hit (banned words, discount over 70%, a link
-  that isn't the business's own domain or a known ordering provider).
+  that isn't the business's own domain or a known ordering provider). Deals mirrored from Foodbell don't
+  need the auto-approve plan.
 - **Business dashboard**: overview, offers with a four-step editor and live preview, promote,
   profile, verification, billing and invoices, insights (per offer, per day, CSV), team, branches,
   reports and notifications.
@@ -625,13 +628,46 @@ from then on TruOffers mirrors the store and Foodbell reports the orders TruOffe
 TruOffers* and gets a code that works for 30 minutes. They paste it into **Dashboard → Foodbell** on
 TruOffers (owners only). TruOffers redeems it with Foodbell and gets the first snapshot.
 
+**Verification.** A takeaway already verified on Foodbell isn't checked again by a moderator. The owner sees
+"Since you are already a verified Foodbell user, your verification is complete." There are two ways:
+- *By text:* in business sign-up the owner enters the shop phone or their Foodbell web address (or picks their
+  listing as usual). TruOffers finds the verified store, sends a code to the number Foodbell has on file, and
+  the right code verifies the takeaway, connects the store and puts its deals live. A new account only needs a
+  password: the name and email come from Foodbell, and are shown only after the right code. An owner with an open
+  claim gets the same on **Dashboard → Verification**. This needs the two endpoints below in Foodbell and
+  **Admin → Settings → Ordering providers → Verify Foodbell customers by text**, which is off by default.
+- *By connection code:* an owner who has passed the shop phone check and connects their store is verified straight
+  away. This works with Foodbell's API as it is and needs no setting. Owners who connected earlier are picked up at
+  their next sync.
+
+A moderator still decides when the store and the listing don't look like the same takeaway (same postcode and a
+matching name), someone else already runs the listing or disputes it, the listing isn't active, or the person is
+linked to a suspended business. Approvals are in the audit log under `foodbell-verification`. If the store can't be
+connected at that moment the verification stands, and TruOffers retries the connection every 30 minutes for 2 days.
+
+What TruOffers calls on Foodbell for verification by text (signed like everything else):
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /partners/truoffers/lookup` | `{ phone?, domain?, postcode?, name? }`, phone as `+44…`, domain as a bare host | `200 { stores: [{ id, name, description, address, town, postcode, phone, email, orderUrl, domain, delivery, collection, verified, verificationPhone, ownerName?, ownerEmail? }] }`, an empty list when none fit |
+| `POST /partners/truoffers/stores/:id/connect` | `{ businessId, businessName, verifiedPhone }` | The same snapshot as redeeming a code, also when repeated for the same listing. Refused when `verifiedPhone` isn't the number on file (403), or the store is connected to another listing (409) |
+
+`verificationPhone` is the owner's own number, and whoever answers it gets the TruOffers listing. Anyone can sign up to
+Foodbell with another shop's details, so Foodbell answers only with stores its staff have confirmed: one by one in the
+Foodbell admin (**Site settings → TruOffers → Who runs this shop**), or the ones already trading with
+`scripts/truoffersVerifyStores.js`. A confirmation ends when the owner's number or the shop's name, postcode or phone
+changes. The snapshot's `store` may also carry `verified`; `false` there stops verification by connection code (Foodbell
+doesn't send it today).
+
 **What is mirrored.**
 - *Profile:* description, logo, delivery/collection, opening hours and social links fill in. The order
   link becomes the Foodbell site. Name, address, postcode and phone are verified identity: a verified
   listing keeps its own and the Foodbell page lists any differences.
 - *Menu:* replaces the items that came from Foodbell (items typed in by the owner stay).
 - *Deals:* each deal the owner leaves switched on in Foodbell becomes an offer, created as the owner, so
-  plan limits, coupon-code plan gating, moderation and verification holds all apply. Game prizes,
+  plan limits (2 live offers on Free), coupon-code plan gating, the moderation rules and verification holds all
+  apply. Once the takeaway is verified they go live without the Free plan's review; a deal a moderator
+  rejected goes back to them when it changes. Game prizes,
   automated win-back codes, loyalty and returning-customer deals are never sent. Synced offers can be
   paused on TruOffers but are edited and switched off in Foodbell (the API refuses edits and deletes);
   a deal that stops being published in Foodbell ends here.
@@ -641,8 +677,8 @@ TruOffers (owners only). TruOffers redeems it with Foodbell and gets the first s
   *Foodbell orders* in Insights and on the Foodbell page.
 
 **Keeping in step.** Foodbell sends `store.updated` (debounced, 30 s) when the menu, deals or details
-change, and `store.disconnected`. A cron re-syncs connections not synced for 6 hours. Owners and admins
-(business drawer) can *Sync now*.
+change, and `store.disconnected`. A cron re-syncs connections not synced for 6 hours, and retries failed syncs
+every 30 minutes. Owners and admins (business drawer) can *Sync now*.
 
 **Security.** Both directions are signed with one shared secret: header `x-truoffers-signature:
 t=<unix time>,v1=<hex HMAC-SHA256 of "<t>.<METHOD>.<path and query>.<raw body>">`, rejected after 5 minutes.
@@ -654,6 +690,8 @@ Codes are stored hashed and work once.
    `FOODBELL_API_URL` (default `https://api.foodbell.co.uk/api`, also in Settings).
 3. Foodbell backend: `TRUOFFERS_SHARED_SECRET` (the same value) and `TRUOFFERS_API_URL`, e.g.
    `https://truoffers.co.uk/api`. The Foodbell worker needs Redis (BullMQ) as for its EPOS webhooks.
+4. For verification by text: deploy the Foodbell backend and admin that have it, confirm the stores there, then turn on
+   *Verify Foodbell customers by text*. TruOffers needs Twilio Verify set up to send the codes.
 
 Until both sides have the secret the Foodbell page says the connection isn't available yet, and Foodbell
 sends nothing.

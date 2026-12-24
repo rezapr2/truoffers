@@ -12,6 +12,8 @@ export interface SiteSettings {
   recaptchaSiteKey?: string;
   vatRatePercent: number;
   pricesIncludeVat: boolean;
+  /** Foodbell customers can sign up and verify with a code to their number on Foodbell. */
+  foodbellVerification?: boolean;
 }
 
 let cached: Promise<SiteSettings | null> | null = null;

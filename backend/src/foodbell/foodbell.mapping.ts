@@ -44,6 +44,8 @@ export interface FoodbellSnapshot {
     collection: boolean;
     openingHours: Record<string, string> | null;
     socialLinks: { facebook: string | null; instagram: string | null; x: string | null };
+    // Whether Foodbell has checked who runs the store. Absent from older versions of its API.
+    verified?: boolean;
   };
   menu: {
     categories: { id: string; name: string; description: string | null }[];
@@ -52,6 +54,16 @@ export interface FoodbellSnapshot {
   deals: FoodbellDeal[];
   skipped: { id: string; title?: string; reason: string }[];
 }
+
+/** A store as Foodbell's lookup describes it (POST /partners/truoffers/lookup). */
+export type FoodbellStore = Pick<FoodbellSnapshot['store'], 'id' | 'name' | 'description' | 'address' | 'town' | 'postcode' | 'phone' | 'email' | 'orderUrl' | 'domain' | 'delivery' | 'collection'> & {
+  verified: boolean;
+  // The owner's number Foodbell checked, which may be their own mobile rather than the shop line
+  verificationPhone: string | null;
+  // Who that is, to save them typing it again
+  ownerName?: string | null;
+  ownerEmail?: string | null;
+};
 
 const DAY_NAMES: Record<string, string> = { mon: 'monday', tue: 'tuesday', wed: 'wednesday', thu: 'thursday', fri: 'friday', sat: 'saturday', sun: 'sunday' };
 const pounds = (n: number) => (Number.isInteger(n) ? `£${n}` : `£${n.toFixed(2)}`);

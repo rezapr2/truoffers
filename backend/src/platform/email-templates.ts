@@ -71,6 +71,14 @@ export const EMAIL_TEMPLATES: TemplateDefinition[] = [
     body: 'Good news: {{businessName}} is verified. Your listing shows the TruOffers verified badge, your offers can go live and you can choose a plan or promote an offer.\n\n{{link}}',
   },
   {
+    key: 'claim_approved_foodbell',
+    name: 'Verified through Foodbell',
+    audience: 'business',
+    variables: ['businessName', 'link'],
+    subject: '{{businessName}} is now TruOffers verified',
+    body: 'Since you are already a verified Foodbell user, your verification is complete. There is nothing else to send us.\n\n{{businessName}} shows the TruOffers verified badge, and the deals on your Foodbell site can appear on TruOffers.\n\n{{link}}',
+  },
+  {
     key: 'claim_rejected',
     name: 'Claim rejected',
     audience: 'business',

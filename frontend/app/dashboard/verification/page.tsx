@@ -5,6 +5,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useBusiness } from '@/lib/business-context';
 import { useApi } from '@/lib/hooks';
 import { date } from '@/lib/format';
+import { FOODBELL_VERIFIED } from '@/lib/onboarding';
 import ClaimWorkspace, { type ClaimView } from '@/components/ClaimWorkspace';
 import VerifiedBadge from '@/components/VerifiedBadge';
 import { Alert, btn, Card, SectionTitle, Spinner } from '@/components/ui';
@@ -13,7 +14,7 @@ import { DashboardPage } from '../_components/shared';
 const LEVELS = [
   { level: 0, title: 'Unclaimed', text: 'Listed, not managed by the business.' },
   { level: 1, title: 'Claim pending', text: 'Phone line proven. Profile editing and draft offers.' },
-  { level: 2, title: 'TruOffers verified', text: 'Evidence approved by a moderator. Live offers, plans, promotions and a ranking boost.' },
+  { level: 2, title: 'TruOffers verified', text: 'Approved by a moderator, or straight away for verified Foodbell customers. Live offers, plans, promotions and a ranking boost.' },
   { level: 3, title: 'Verified plus', text: 'Hygiene rating and Companies House linked (coming later).' },
 ];
 
@@ -24,6 +25,7 @@ export default function VerificationPage() {
   const claimId = manage?.openClaim && ['draft', 'pending', 'info_requested', 'disputed'].includes(manage.openClaim.status) ? manage.openClaim._id : null;
   const { data: claim, setData: setClaim } = useApi<ClaimView>(claimId ? `/claims/${claimId}` : null);
   const [error, setError] = useState<string | null>(null);
+  const [verifiedNow, setVerifiedNow] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!business || !manage) return <Spinner />;
   const level = business.verificationLevel;
@@ -57,11 +59,15 @@ export default function VerificationPage() {
 
       {error && <Alert tone="danger" className="mb-5">{error}</Alert>}
 
+      {verifiedNow && <Alert tone="success" title="You’re verified" className="mb-5">{FOODBELL_VERIFIED} Your menu and deals are on their way from Foodbell.</Alert>}
+
       {claimId && claim ? (
         <ClaimWorkspace
           claim={claim}
           onChange={(c) => {
             setClaim(c);
+            // The claim leaves the page once it is approved, so the good news is kept here
+            if (c.status === 'approved' && c.foodbellCheck) setVerifiedNow(true);
             void reload();
           }}
         />
@@ -83,7 +89,7 @@ export default function VerificationPage() {
         <Card className="flex flex-col gap-3">
           <SectionTitle>Verify {business.name}</SectionTitle>
           <p className="text-sm text-ink-soft">
-            We send a code to the phone number on your listing, then you add one more piece of evidence (a business document, your website or business email, or your Food Hygiene Rating). A moderator checks it, usually within 1 working day.
+            We send a code to the phone number on your listing, then you add one more piece of evidence (a business document, your website or business email, or your Food Hygiene Rating). A moderator checks it, usually within 1 working day. If you’re already a verified Foodbell customer, one code is enough and there’s no wait.
           </p>
           {manage.openClaim?.status === 'rejected' && <Alert tone="danger">Your last claim was not approved{manage.openClaim.notes ? `: ${manage.openClaim.notes}` : '.'}</Alert>}
           {isOwner ? (

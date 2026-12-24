@@ -431,8 +431,9 @@ export class BusinessesService {
       this.plans.planFor(business._id),
       this.plans.activeSubscription(business._id).lean(),
       this.offerModel.countDocuments({ businessId: business._id, status: { $in: PLAN_COUNTED_OFFER_STATUSES } }),
+      // The team's own claims: a stranger's abandoned claim on this listing is not the owner's to continue
       this.claimModel
-        .findOne({ businessId: business._id, status: { $in: [...OPEN_CLAIM_STATUSES, 'rejected', 'expired'] } })
+        .findOne({ businessId: business._id, userId: { $in: business.members.map((m) => m.userId) }, status: { $in: [...OPEN_CLAIM_STATUSES, 'rejected', 'expired'] } })
         .sort({ createdAt: -1 })
         .select('status kind phoneOtpPassed domainCheckPassed fhrsMatch submittedAt expiresAt notes reasonCode decidedAt userId createdAt')
         .lean(),

@@ -362,7 +362,8 @@ export class OffersService {
     }
   }
 
-  async create(businessId: string, dto: CreateOfferDto, user: AuthUser) {
+  /** `external`: the offer mirrors a deal on the business's ordering platform (src/foodbell). */
+  async create(businessId: string, dto: CreateOfferDto, user: AuthUser, options: { external?: Offer['external'] } = {}) {
     const business = await this.access.load(businessId, user, 'staff', { write: true });
     const plan = await this.plans.planFor(business._id);
     const startsAt = offerStart(dto.startsAt);
@@ -377,7 +378,7 @@ export class OffersService {
     let submitWhenVerified = false;
     if (dto.submit) {
       await this.publishing.assertWithinLimit(business, plan);
-      const decision = await this.publishing.decide(business, { ...(content as unknown as Offer), startsAt }, plan);
+      const decision = await this.publishing.decide(business, { ...(content as unknown as Offer), startsAt, external: options.external }, plan);
       status = decision.status;
       flags = decision.flags;
       submitWhenVerified = decision.status === OfferStatus.DRAFT;
@@ -392,6 +393,7 @@ export class OffersService {
         status,
         moderationFlags: flags.length ? flags : undefined,
         submitWhenVerified,
+        external: options.external,
         // Fingerprinted like imported offers, so a later scrape of the same offer is never duplicated.
         contentFingerprint: fingerprintOfPublishedOffer({
           title: dto.title,

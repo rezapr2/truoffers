@@ -6,11 +6,12 @@ import { AuthModule } from '../auth/auth.module';
 import { BillingModule } from '../billing/billing.module';
 import { BusinessesModule } from '../businesses/businesses.module';
 import { ClaimsModule } from '../claims/claims.module';
+import { FoodbellModule } from '../foodbell/foodbell.module';
 import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { Onboarding, OnboardingSchema } from '../schemas/onboarding.schema';
 import { User, UserSchema } from '../schemas/user.schema';
 import { Business, BusinessSchema } from '../schemas/business.schema';
-import { OnboardingAccountDto, OnboardingBusinessDto, OnboardingCodeDto, OnboardingPlanDto, OnboardingSendDto } from './onboarding.dto';
+import { OnboardingAccountDto, OnboardingBusinessDto, OnboardingCodeDto, OnboardingFoodbellDto, OnboardingPlanDto, OnboardingSendDto } from './onboarding.dto';
 import { OnboardingService } from './onboarding.service';
 
 /**
@@ -26,6 +27,21 @@ export class OnboardingController {
   @Post()
   start(@Body() dto: OnboardingBusinessDto, @CurrentUser() user?: AuthUser) {
     return this.service.chooseBusiness(null, dto, user);
+  }
+
+  /** "I'm already on Foodbell", as a new sign-up or (with a token) on one already started. */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('foodbell')
+  startFromFoodbell(@Body() dto: OnboardingFoodbellDto) {
+    return this.service.chooseFoodbellStore(null, dto.store);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post(':token/foodbell')
+  changeToFoodbell(@Param('token') token: string, @Body() dto: OnboardingFoodbellDto) {
+    return this.service.chooseFoodbellStore(token, dto.store);
   }
 
   @Public()
@@ -44,7 +60,7 @@ export class OnboardingController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post(':token/phone/send')
   send(@Param('token') token: string, @Body() dto: OnboardingSendDto, @Req() req: Request, @CurrentUser() user?: AuthUser) {
-    return this.service.sendCode(token, dto.channel, dto.recaptchaToken, req.ip, user);
+    return this.service.sendCode(token, dto, req.ip, user);
   }
 
   @Public()
@@ -78,6 +94,7 @@ export class OnboardingController {
     BillingModule,
     BusinessesModule,
     ClaimsModule,
+    FoodbellModule,
     MongooseModule.forFeature([
       { name: Onboarding.name, schema: OnboardingSchema },
       { name: User.name, schema: UserSchema },

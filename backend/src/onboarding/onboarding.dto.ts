@@ -19,10 +19,23 @@ export class OnboardingBusinessDto {
   confirmNotDuplicate?: boolean;
 }
 
+/** Step 1 for a Foodbell customer: the phone number or web address of their Foodbell site. */
+export class OnboardingFoodbellDto {
+  @IsString()
+  @MinLength(4)
+  @MaxLength(200)
+  store: string;
+}
+
 /** Step 2: send the code to the shop line. Guests pass reCAPTCHA when it is configured. */
 export class OnboardingSendDto {
   @IsIn(['sms', 'call'])
   channel: 'sms' | 'call';
+
+  // Left out: the number Foodbell has on file when the takeaway is a verified Foodbell store, else the shop line
+  @IsOptional()
+  @IsIn(['shop', 'foodbell'])
+  to?: 'shop' | 'foodbell';
 
   @IsOptional()
   @IsString()

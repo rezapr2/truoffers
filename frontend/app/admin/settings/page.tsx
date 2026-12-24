@@ -24,6 +24,7 @@ interface Settings {
   sesRegion?: string;
   recaptchaSiteKey?: string;
   foodbellApiUrl: string;
+  foodbellVerification: boolean;
   secrets: Record<SecretName, { configured: boolean; source: 'settings' | 'environment' | null; hint?: string }>;
 }
 
@@ -195,6 +196,14 @@ function SettingsForm() {
           <Field label="Foodbell API" hint="Where takeaways’ Foodbell sites are reached, e.g. https://api.foodbell.co.uk/api. The FOODBELL_API_URL environment variable overrides it." className="mt-4">
             <input className={inputClass} value={s.foodbellApiUrl ?? ''} onChange={(e) => set('foodbellApiUrl', e.target.value)} placeholder="https://api.foodbell.co.uk/api" />
           </Field>
+          <div className="mt-4">
+            <Toggle
+              checked={!!s.foodbellVerification}
+              onChange={(v) => set('foodbellVerification', v)}
+              label="Verify Foodbell customers by text"
+              hint="Verified Foodbell stores get the badge with one code to the number Foodbell has on file, without a moderator. Turn this on once Foodbell staff have confirmed their stores (see the README)."
+            />
+          </div>
         </Card>
 
         <Card className="xl:col-span-2">

@@ -3,7 +3,10 @@ import type { RawBodyRequest } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { IsString, MaxLength, MinLength } from 'class-validator';
 import type { Request } from 'express';
+import { Throttle } from '@nestjs/throttler';
 import { BusinessesModule } from '../businesses/businesses.module';
+import { CodeDto, SendCodeDto } from '../claims/claims.dto';
+import { ClaimsModule } from '../claims/claims.module';
 import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { Capability, RequireCapability } from '../common/permissions';
 import { OffersModule } from '../offers/offers.module';
@@ -14,6 +17,7 @@ import { Offer, OfferSchema } from '../schemas/offer.schema';
 import { User, UserSchema } from '../schemas/user.schema';
 import { SIGNATURE_HEADER } from './foodbell.signature';
 import { FoodbellService } from './foodbell.service';
+import { FoodbellVerificationService } from './foodbell-verification.service';
 
 class ConnectDto {
   // e.g. K7QM-29XH, as shown in the Foodbell dashboard
@@ -45,6 +49,29 @@ export class BusinessFoodbellController {
   }
 }
 
+/** Finishing an open claim with a code to the number Foodbell has on file. */
+@Controller('claims/:id/foodbell')
+export class ClaimFoodbellController {
+  constructor(private readonly verification: FoodbellVerificationService) {}
+
+  @Get()
+  options(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.verification.options(id, user);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('send')
+  send(@Param('id') id: string, @Body() dto: SendCodeDto, @CurrentUser() user: AuthUser) {
+    return this.verification.sendCode(id, dto.channel, user);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('verify')
+  verify(@Param('id') id: string, @Body() dto: CodeDto, @CurrentUser() user: AuthUser) {
+    return this.verification.verifyCode(id, dto.code, user);
+  }
+}
+
 @Controller('integrations/foodbell')
 export class FoodbellWebhookController {
   constructor(private readonly foodbell: FoodbellService) {}
@@ -72,6 +99,7 @@ export class AdminFoodbellController {
 @Module({
   imports: [
     BusinessesModule,
+    ClaimsModule,
     OffersModule,
     MongooseModule.forFeature([
       { name: Business.name, schema: BusinessSchema },
@@ -81,8 +109,8 @@ export class AdminFoodbellController {
       { name: AnalyticsEvent.name, schema: AnalyticsEventSchema },
     ]),
   ],
-  controllers: [BusinessFoodbellController, FoodbellWebhookController, AdminFoodbellController],
-  providers: [FoodbellService],
-  exports: [FoodbellService],
+  controllers: [BusinessFoodbellController, ClaimFoodbellController, FoodbellWebhookController, AdminFoodbellController],
+  providers: [FoodbellService, FoodbellVerificationService],
+  exports: [FoodbellService, FoodbellVerificationService],
 })
 export class FoodbellModule {}

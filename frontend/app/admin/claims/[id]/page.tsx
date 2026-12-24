@@ -27,6 +27,8 @@ interface ClaimDetail {
     domainCheckPassed: boolean;
     fhrsMatch: boolean;
     phoneCheck: { phone?: string; channel?: string; mode?: string; sentAt?: string; attempts?: number; sends?: number; passedAt?: string };
+    foodbell?: { storeId: string; name: string; postcode?: string; phone?: string };
+    foodbellCheck?: { phone?: string; channel?: string; mode?: string; passedAt?: string };
     domainCheck: { domain?: string; method?: string; email?: string; passedAt?: string; lastError?: string };
     fhrs?: { fhrsId?: string; name?: string; address?: string; postcode?: string; rating?: string; nameMatches: boolean; postcodeMatches: boolean; checkedAt?: string };
     checklist: Record<ChecklistKey, boolean>;
@@ -221,7 +223,7 @@ function ClaimReview({ id }: { id: string }) {
         <div className="flex-1" />
         {open && (
           <>
-            <button className={btn.good} disabled={!!action.busy || !claim.phoneOtpPassed} onClick={() => setModal('approve')} title={claim.phoneOtpPassed ? undefined : 'The phone check has not been passed'}>
+            <button className={btn.good} disabled={!!action.busy || !evidence.phone} onClick={() => setModal('approve')} title={evidence.phone ? undefined : 'The phone check has not been passed'}>
               <CheckIcon className="w-4 h-4" /> Approve
             </button>
             {claim.status !== 'info_requested' && (
@@ -268,11 +270,21 @@ function ClaimReview({ id }: { id: string }) {
             <Check ok={claim.phoneOtpPassed}>
               <div className="font-bold">Phone check</div>
               <div className="text-muted text-[13px]">
-                {claim.phoneCheck.phone ? `${claim.phoneCheck.phone} by ${claim.phoneCheck.channel ?? 'sms'}` : 'Not started'}
+                {claim.phoneCheck.phone ? `${claim.phoneCheck.phone} by ${claim.phoneCheck.channel ?? 'sms'}` : evidence.foodbell ? 'Not needed: the code to the number on Foodbell passed instead' : 'Not started'}
                 {claim.phoneCheck.passedAt ? ` · passed ${dateTime(claim.phoneCheck.passedAt)}` : claim.phoneCheck.attempts ? ` · ${claim.phoneCheck.attempts} wrong attempt(s)` : ''}
                 {claim.phoneCheck.mode === 'mock' ? ' · test mode (no SMS sent)' : ''}
               </div>
             </Check>
+            {claim.foodbell && (
+              <Check ok={evidence.foodbell}>
+                <div className="font-bold">Verified Foodbell store</div>
+                <div className="text-muted text-[13px]">
+                  {[claim.foodbell.name, claim.foodbell.postcode, claim.foodbell.phone].filter(Boolean).join(', ')}
+                  {claim.foodbellCheck?.passedAt ? ` · code to the owner’s number on Foodbell passed ${dateTime(claim.foodbellCheck.passedAt)}` : ' · code not entered yet'}
+                  {claim.foodbellCheck?.mode === 'mock' ? ' · test mode (no SMS sent)' : ''}
+                </div>
+              </Check>
+            )}
             <Check ok={claim.domainCheckPassed}>
               <div className="font-bold">Website or email domain</div>
               <div className="text-muted text-[13px]">

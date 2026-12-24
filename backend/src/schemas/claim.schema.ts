@@ -20,6 +20,18 @@ export class PhoneCheck {
   @Prop({ type: Date }) passedAt?: Date;
 }
 
+// The verified Foodbell store that is this takeaway (src/foodbell), as Foodbell described it when it was matched.
+@Schema({ _id: false })
+export class FoodbellMatch {
+  @Prop({ required: true }) storeId: string;
+  @Prop({ required: true }) name: string;
+  @Prop() postcode?: string;
+  // The shop line on Foodbell
+  @Prop() phone?: string;
+  // The number Foodbell has on file for the owner, E.164. Only its last digits are ever shown.
+  @Prop({ required: true }) verificationPhone: string;
+}
+
 // Spec evidence 2: a code emailed to an address on the business's domain, or a meta tag / file on its website.
 @Schema({ _id: false })
 export class DomainCheck {
@@ -89,6 +101,14 @@ export class Claim {
   @Prop({ default: false })
   phoneOtpPassed: boolean;
 
+  // A Foodbell customer proves themselves with a code to the number Foodbell has on file, instead of the shop line
+  // and further evidence. Passing it approves the claim without a moderator (ClaimsAdminService.approveForFoodbell).
+  @Prop({ type: FoodbellMatch })
+  foodbell?: FoodbellMatch;
+
+  @Prop({ type: PhoneCheck })
+  foodbellCheck?: PhoneCheck;
+
   @Prop({ type: DomainCheck, default: () => ({}) })
   domainCheck: DomainCheck;
 
@@ -153,6 +173,8 @@ export class Claim {
 export const ClaimSchema = SchemaFactory.createForClass(Claim);
 ClaimSchema.index({ status: 1, submittedAt: 1 });
 ClaimSchema.index({ businessId: 1, userId: 1, status: 1 });
+// Codes sent to one Foodbell owner's number, across claims
+ClaimSchema.index({ 'foodbellCheck.phone': 1, 'foodbellCheck.sentAt': -1 }, { partialFilterExpression: { 'foodbellCheck.phone': { $type: 'string' } } });
 
 /** An evidence document. Stored privately and deleted 90 days after the decision. */
 @Schema({ timestamps: { createdAt: 'uploadedAt', updatedAt: false }, collection: 'claimdocuments' })

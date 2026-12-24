@@ -3,6 +3,8 @@ import { Model, Types } from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
 import { normaliseUkPhone } from '../common/business-identity';
 import { memberRole } from '../common/business-access';
+import { ActorContext, type Actor } from '../common/actor-context';
+import { ActorKind } from '../common/scraper.enums';
 import {
   BusinessMemberRole,
   BusinessStatus,
@@ -18,11 +20,13 @@ import { escapeRegex } from '../businesses/businesses.service';
 import { siteUrl } from '../platform/email.service';
 import { SettingsService } from '../platform/settings.service';
 import { OfferPublishingService } from '../offers/offer-publishing.service';
+import { BusinessDocument } from '../schemas/business.schema';
 import { BusinessChangeRequest, BusinessChangeRequestDocument } from '../schemas/business-team.schema';
 import { ClaimDocument } from '../schemas/claim.schema';
 import { UserStatus } from '../schemas/user.schema';
 import { ChecklistDto } from './claims.dto';
-import { ClaimsService, summariseEvidence } from './claims.service';
+import { ClaimsService, linePassed, summariseEvidence } from './claims.service';
+import { sameTakeaway, TakeawayDetails } from './same-takeaway';
 
 export const CLAIM_REJECT_LABELS: Record<ClaimRejectReason, string> = {
   mismatch: 'The details or evidence do not match the listing',
@@ -32,6 +36,10 @@ export const CLAIM_REJECT_LABELS: Record<ClaimRejectReason, string> = {
   other: 'We could not confirm you run this business',
 };
 
+/** Why a claim backed by Foodbell still needs a person to decide it. */
+export type FoodbellHold = 'closed' | 'disputed' | 'other_owner' | 'listing_not_active' | 'details_differ' | 'suspended_links';
+
+const FOODBELL_ACTOR: Actor = { kind: ActorKind.SYSTEM, component: 'foodbell-verification' };
 const REVERIFY_MONTHS = 12;
 const INFO_DAYS = 14;
 const PAGE_SIZE = 30;
@@ -235,13 +243,15 @@ export class ClaimsAdminService {
   /**
    * Approve: level 2 (verified), the badge shows, the owner is told, and offers held while unverified go
    * through. On a dispute, the claimant becomes the owner and the previous owners leave the team.
+   * No reviewer means Foodbell vouched for the claimant (approveForFoodbell) and nobody here looked.
    */
-  async approve(id: string, reviewerId: string, note?: string) {
+  async approve(id: string, reviewerId: string | null, note?: string) {
+    const auditActor = reviewerId ? undefined : FOODBELL_ACTOR;
     const claim = await this.load(id);
     if (![ClaimStatus.PENDING, ClaimStatus.INFO_REQUESTED, ClaimStatus.DISPUTED].includes(claim.status)) {
       throw new BadRequestException(`This claim is ${claim.status}; only submitted claims can be approved`);
     }
-    if (!claim.phoneOtpPassed) throw new BadRequestException('The phone check has not been passed');
+    if (!linePassed(claim)) throw new BadRequestException('The phone check has not been passed');
     const business = await this.businesses.findById(claim.businessId);
     if (!business) throw new NotFoundException('Business not found');
     const before = { verificationLevel: business.verificationLevel, status: business.status, owners: business.members.filter((m) => m.role === BusinessMemberRole.OWNER).map((m) => String(m.userId)) };
@@ -273,7 +283,7 @@ export class ClaimsAdminService {
     business.markModified('members');
     await business.save();
 
-    claim.set({ status: ClaimStatus.APPROVED, reviewerId: new Types.ObjectId(reviewerId), decidedAt: now, notes: note, expiresAt: undefined });
+    claim.set({ status: ClaimStatus.APPROVED, reviewerId: reviewerId ? new Types.ObjectId(reviewerId) : undefined, decidedAt: now, notes: note, expiresAt: undefined });
     await claim.save();
     await this.claimsService.files.updateMany({ claimId: claim._id, deletedAt: { $exists: false } }, { $set: { deleteAfter: new Date(Date.now() + 90 * 24 * 3600_000) } });
     await this.claimsService.users.updateOne({ _id: claimant, role: { $in: [Role.CUSTOMER, Role.BUSINESS_STAFF] } }, { $set: { role: Role.BUSINESS_OWNER } });
@@ -287,21 +297,22 @@ export class ClaimsAdminService {
       before,
       after: { verificationLevel: business.verificationLevel, status: business.status, owner: String(claimant), replacedOwners, heldOffersSubmitted: held.submitted },
       note,
-    });
+    }, auditActor);
     await this.claimsService.audit.record({
       action: 'business.verified',
       targetType: 'Business',
       targetId: business._id,
       before: { verificationLevel: before.verificationLevel },
       after: { verificationLevel: business.verificationLevel, claim: String(claim._id) },
-    });
+    }, auditActor);
+    const offersNote = held.submitted ? `${held.submitted} offer${held.submitted === 1 ? '' : 's'} you saved have been submitted.` : 'Your offers can now go live.';
     await this.claimsService.notifications.notifyUsers([claimant], {
       type: 'claim_approved',
       title: `${business.name} is TruOffers verified`,
-      body: held.submitted ? `${held.submitted} offer${held.submitted === 1 ? '' : 's'} you saved have been submitted.` : 'Your offers can now go live.',
+      body: reviewerId ? offersNote : `Since you are already a verified Foodbell user, your verification is complete. ${offersNote}`,
       link: '/dashboard',
       businessId: business._id,
-      email: { template: 'claim_approved', vars: { businessName: business.name, link: siteUrl('/dashboard') } },
+      email: { template: reviewerId ? 'claim_approved' : 'claim_approved_foodbell', vars: { businessName: business.name, link: siteUrl('/dashboard') } },
     });
     if (replacedOwners.length) {
       await this.claimsService.notifications.notifyUsers(replacedOwners, {
@@ -312,6 +323,49 @@ export class ClaimsAdminService {
       });
     }
     return { claim, business };
+  }
+
+  /**
+   * Whether a claim on a takeaway that runs on Foodbell can be approved without a moderator, and if not, why. These
+   * are the moderator's checklist items a program can answer; anything in doubt is left to a person.
+   */
+  async foodbellHold(claim: ClaimDocument, business: BusinessDocument, store: TakeawayDetails): Promise<FoodbellHold | null> {
+    if (claim.status === ClaimStatus.DISPUTED || business.frozen) return 'disputed';
+    if (![ClaimStatus.DRAFT, ClaimStatus.PENDING, ClaimStatus.INFO_REQUESTED].includes(claim.status)) return 'closed';
+    if (![BusinessStatus.ACTIVE, BusinessStatus.PENDING].includes(business.status)) return 'listing_not_active';
+    const otherOwner = business.members.some((m) => m.role === BusinessMemberRole.OWNER && String(m.userId) !== String(claim.userId));
+    if (otherOwner && claim.kind !== ClaimKind.REVERIFICATION) return 'other_owner';
+    if (!sameTakeaway(store, business)) return 'details_differ';
+    const claimant = await this.claimsService.users.findById(claim.userId).select('email phone status').lean();
+    if (!claimant || claimant.status !== UserStatus.ACTIVE) return 'suspended_links';
+    const links = await this.suspendedLinks(claimant);
+    return links.bannedAccounts.length || links.suspendedBusinesses.length ? 'suspended_links' : null;
+  }
+
+  /**
+   * Foodbell already checked who runs this store, so the claim is approved without a moderator. When something needs
+   * a person after all, the claim stays as it is, or with `queue` goes to the moderators' queue.
+   */
+  async approveForFoodbell(claim: ClaimDocument, store: TakeawayDetails & { storeId: string }, options: { queue?: boolean } = {}): Promise<{ approved: boolean; hold?: FoodbellHold }> {
+    const business = await this.businesses.findById(claim.businessId);
+    if (!business) return { approved: false, hold: 'closed' };
+    const hold = await this.foodbellHold(claim, business, store);
+    if (hold) {
+      if (options.queue) {
+        if ([ClaimStatus.DRAFT, ClaimStatus.INFO_REQUESTED].includes(claim.status)) {
+          const files = await this.claimsService.files.find({ claimId: claim._id, deletedAt: { $exists: false } }).lean();
+          await this.claimsService.queueForReview(claim, summariseEvidence(claim, files));
+        }
+        await this.claimsService.audit.record({ action: 'claim.foodbell_needs_review', targetType: 'Claim', targetId: claim._id, after: { reason: hold, store: store.storeId } }, FOODBELL_ACTOR);
+      }
+      return { approved: false, hold };
+    }
+    claim.set({ status: ClaimStatus.PENDING, submittedAt: claim.submittedAt ?? new Date(), expiresAt: undefined });
+    await claim.save();
+    // As the owner: offers they saved while waiting are submitted on their behalf
+    const owner: Actor = { kind: ActorKind.MERCHANT, userId: String(claim.userId), role: Role.BUSINESS_OWNER };
+    await ActorContext.run(owner, () => this.approve(String(claim._id), null, `Verified Foodbell customer (store ${store.storeId})`));
+    return { approved: true };
   }
 
   async requestInfo(id: string, message: string, reviewerId: string) {

@@ -15,16 +15,19 @@ const RETURN = encodeURIComponent('/claim-your-business');
  */
 export default function AccountStep({
   token,
+  view,
   onView,
   onCreated,
 }: {
   token: string;
+  view: OnboardingView;
   onView: (view: OnboardingView) => void;
   /** A new account: the email-confirmation link (development only) for the last step's reminder. */
   onCreated: (email: string, devVerifyUrl?: string) => void;
 }) {
   const { user, acceptSession, refresh, logout } = useAuth();
-  const [form, setForm] = useState({ name: '', email: '', password: '', marketingEmails: false });
+  const [form, setForm] = useState({ name: view.prefill?.name ?? '', email: view.prefill?.email ?? '', password: '', marketingEmails: false });
+  const checked = view.codeTo === 'foodbell' ? 'Your code is right.' : 'The shop phone is checked.';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exists, setExists] = useState(false);
@@ -71,7 +74,7 @@ export default function AccountStep({
       <div className="flex flex-col gap-5">
         <div>
           <h2 className="font-display text-2xl font-extrabold">Your account</h2>
-          <p className="text-sm text-muted mt-1">The shop phone is checked. Now link the takeaway to your account.</p>
+          <p className="text-sm text-muted mt-1">{checked} Now link the takeaway to your account.</p>
         </div>
         {error && <Alert tone="danger">{error}</Alert>}
         <div className="flex items-center gap-4 bg-surface rounded-2xl px-4 py-3">
@@ -101,7 +104,9 @@ export default function AccountStep({
     <form onSubmit={create} className="flex flex-col gap-4">
       <div>
         <h2 className="font-display text-2xl font-extrabold">Create your business account</h2>
-        <p className="text-sm text-muted mt-1">The shop phone is checked. This is the account you’ll use to post offers and see your insights.</p>
+        <p className="text-sm text-muted mt-1">
+          {checked} {view.prefill?.email ? 'We’ve filled in your details from Foodbell: just choose a password.' : 'This is the account you’ll use to post offers and see your insights.'}
+        </p>
       </div>
       {error && (
         <Alert

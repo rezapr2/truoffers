@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { api, download, errorMessage, upload } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { date, dateTime } from '@/lib/format';
+import { FOODBELL_VERIFIED } from '@/lib/onboarding';
+import FoodbellVerify from './FoodbellVerify';
 import { Alert, btn, Card, Field, inputClass, StatusPill } from './ui';
 import { CheckIcon, UploadIcon } from './icons';
 
@@ -14,13 +16,15 @@ export interface ClaimView {
   business: { _id: string; name: string; slug: string; address?: string; town?: string; postcode: string; phone?: string; website?: string; orderUrl?: string; verificationLevel: number; status: string };
   phoneOtpPassed: boolean;
   phoneCheck: { phoneHint: string | null; sentAt?: string; expiresAt?: string; attemptsLeft: number; sendsLeft: number; passedAt?: string; channel?: string };
+  /** Passed the check to the number Foodbell has on file */
+  foodbellCheck?: { storeName: string; passedAt: string };
   domainCheckPassed: boolean;
   domainCheck: { domain?: string; method?: string; email?: string; codeExpiresAt?: string; passedAt?: string; lastError?: string; siteToken?: string; metaTag?: string; fileUrl?: string };
   fhrsMatch: boolean;
   fhrs?: { fhrsId: string; name: string; address?: string; postcode?: string; rating?: string; nameMatches: boolean; postcodeMatches: boolean };
   shopPhotoCode?: string;
   documents: { _id: string; type: string; originalName?: string; size?: number; status: string; uploadedAt: string }[];
-  evidence: { phone: boolean; domain: boolean; fhrs: boolean; documents: number; shopPhoto: boolean; additional: number; canSubmit: boolean };
+  evidence: { phone: boolean; foodbell: boolean; domain: boolean; fhrs: boolean; documents: number; shopPhoto: boolean; additional: number; canSubmit: boolean };
   messages: { _id: string; from: string; body: string; createdAt: string }[];
   notes?: string;
   reasonCode?: string;
@@ -65,7 +69,8 @@ function Done({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 
 /**
  * Spec flow 1 "Claim and verification": the phone check to the listing's own number, then at least one more
- * piece of evidence, then a moderator. Used on the claim page and on the dashboard's Verification page.
+ * piece of evidence, then a moderator. Verified Foodbell customers need one code instead (FoodbellVerify). Used on the
+ * claim page and on the dashboard's Verification page.
  */
 export default function ClaimWorkspace({ claim: initial, onChange }: { claim: ClaimView; onChange?: (claim: ClaimView) => void }) {
   const [claim, setClaim] = useState(initial);
@@ -120,7 +125,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
       {error && <Alert tone="danger">{error}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
 
-      {claim.status === 'approved' && <Alert tone="success" title="You’re verified">{claim.business.name} shows the TruOffers verified badge. Your offers can go live.</Alert>}
+      {claim.status === 'approved' && <Alert tone="success" title="You’re verified">{claim.foodbellCheck && `${FOODBELL_VERIFIED} `}{claim.business.name} shows the TruOffers verified badge. Your offers can go live.</Alert>}
       {claim.status === 'rejected' && (
         <Alert tone="danger" title="This claim was not approved">
           {REASONS[claim.reasonCode ?? ''] ?? 'We could not confirm you run this business'}. {claim.notes}
@@ -139,12 +144,18 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
       )}
       {claim.status === 'pending' && <Alert tone="info" title="With a moderator">We usually decide within 1 working day and email you. You can still add evidence or a message.</Alert>}
 
+      {editable && claim.status !== 'disputed' && !claim.foodbellCheck && <FoodbellVerify claimId={claim._id} onVerified={update} />}
+
       {/* Step 1: phone */}
       <Card>
         <h3 className="font-display text-lg font-extrabold mb-1">1. Prove you can answer the shop phone</h3>
         {claim.phoneOtpPassed ? (
           <p className="text-sm font-bold text-verified flex items-center gap-2">
             <CheckIcon className="w-4 h-4" /> Phone checked {claim.phoneCheck.passedAt ? `on ${dateTime(claim.phoneCheck.passedAt)}` : ''}
+          </p>
+        ) : claim.foodbellCheck ? (
+          <p className="text-sm font-bold text-verified flex items-center gap-2">
+            <CheckIcon className="w-4 h-4" /> Checked with your number on Foodbell on {dateTime(claim.foodbellCheck.passedAt)}
           </p>
         ) : !claim.phoneCheck.phoneHint ? (
           <Alert tone="warning">This listing has no valid phone number, so we can’t send a code. Please contact us to claim it.</Alert>
@@ -209,10 +220,11 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
       </Card>
 
       {/* Step 2: evidence */}
-      <Card className={claim.phoneOtpPassed ? '' : 'opacity-60 pointer-events-none'}>
+      <Card className={claim.evidence.phone ? '' : 'opacity-60 pointer-events-none'}>
         <h3 className="font-display text-lg font-extrabold mb-1">2. Add at least one more piece of evidence</h3>
         <p className="text-sm text-muted mb-4">Any one of these is enough; more helps us decide faster.</p>
         <ul className="flex flex-col gap-2 mb-6">
+          {claim.evidence.foodbell && <Done ok>Your verified Foodbell store</Done>}
           <Done ok={claim.evidence.documents > 0}>A business document</Done>
           <Done ok={claim.evidence.domain}>Your website or business email</Done>
           <Done ok={claim.evidence.fhrs}>Your Food Hygiene Rating listing</Done>
@@ -414,7 +426,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
             </button>
           )}
           {!claim.evidence.canSubmit && ['draft', 'info_requested'].includes(claim.status) && (
-            <span className="text-[13px] text-muted">{claim.phoneOtpPassed ? 'Add one piece of evidence to submit.' : 'Finish the phone check first.'}</span>
+            <span className="text-[13px] text-muted">{claim.evidence.phone ? 'Add one piece of evidence to submit.' : 'Finish the phone check first.'}</span>
           )}
           <button
             className="text-sm font-bold text-muted hover:text-danger ml-auto cursor-pointer"

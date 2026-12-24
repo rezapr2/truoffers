@@ -34,7 +34,7 @@ import { DOCUMENT_KINDS, StorageService } from '../platform/storage.service';
 import { AuditService } from '../scraper/audit/audit.service';
 import { SafeFetchService } from '../scraper/safety/safe-fetch.service';
 import { Business, BusinessDocument } from '../schemas/business.schema';
-import { Claim, ClaimDocument, ClaimFile, ClaimFileDocument } from '../schemas/claim.schema';
+import { Claim, ClaimDocument, ClaimFile, ClaimFileDocument, FoodbellMatch } from '../schemas/claim.schema';
 import { MerchantClaimInvitation, MerchantClaimInvitationDocument } from '../schemas/merchant-claim-invitation.schema';
 import { User, UserDocument } from '../schemas/user.schema';
 import { FhrsService, namesMatch, postcodesMatch } from '../hygiene/fhrs.service';
@@ -43,6 +43,8 @@ const CODE_MINUTES = 10;
 const MAX_CODE_ATTEMPTS = 3;
 const MAX_CODE_SENDS = 5;
 const RESEND_SECONDS = 30;
+// Across every claim: the number on Foodbell is often the owner's own mobile, and must not be bombarded
+const MAX_FOODBELL_SENDS_PER_DAY = 8;
 const DOMAIN_CODE_MINUTES = 30;
 const MAX_DOCUMENTS = 3;
 const DOCUMENT_BYTES = 10 * 1024 * 1024;
@@ -53,7 +55,9 @@ export const SITE_FILE_PATH = '/truoffers-verification.txt';
 type UploadedBlob = { buffer: Buffer; size: number; originalname: string; mimetype: string };
 
 export interface EvidenceSummary {
+  // The shop line, or the number Foodbell has on file for the owner
   phone: boolean;
+  foodbell: boolean;
   domain: boolean;
   fhrs: boolean;
   documents: number;
@@ -63,19 +67,25 @@ export interface EvidenceSummary {
   canSubmit: boolean;
 }
 
-export function summariseEvidence(claim: Pick<Claim, 'phoneOtpPassed' | 'domainCheckPassed' | 'fhrsMatch'>, files: Pick<ClaimFile, 'type' | 'deletedAt'>[]): EvidenceSummary {
+/** The claimant answered a number that belongs to the takeaway: the shop line, or the owner's number on Foodbell. */
+export const linePassed = (claim: Pick<Claim, 'phoneOtpPassed' | 'foodbellCheck'>) => claim.phoneOtpPassed || !!claim.foodbellCheck?.passedAt;
+
+export function summariseEvidence(claim: Pick<Claim, 'phoneOtpPassed' | 'domainCheckPassed' | 'fhrsMatch' | 'foodbellCheck'>, files: Pick<ClaimFile, 'type' | 'deletedAt'>[]): EvidenceSummary {
   const live = files.filter((f) => !f.deletedAt);
   const documents = live.filter((f) => f.type !== ClaimDocumentType.SHOP_PHOTO).length;
   const shopPhoto = live.some((f) => f.type === ClaimDocumentType.SHOP_PHOTO);
-  const additional = Number(claim.domainCheckPassed) + Number(claim.fhrsMatch) + Number(documents > 0) + Number(shopPhoto);
+  const foodbell = !!claim.foodbellCheck?.passedAt;
+  const phone = linePassed(claim);
+  const additional = Number(foodbell) + Number(claim.domainCheckPassed) + Number(claim.fhrsMatch) + Number(documents > 0) + Number(shopPhoto);
   return {
-    phone: claim.phoneOtpPassed,
+    phone,
+    foodbell,
     domain: claim.domainCheckPassed,
     fhrs: claim.fhrsMatch,
     documents,
     shopPhoto,
     additional,
-    canSubmit: claim.phoneOtpPassed && additional >= 1,
+    canSubmit: phone && additional >= 1,
   };
 }
 
@@ -174,9 +184,15 @@ export class ClaimsService {
    * Business sign-up (onboarding): the shop line was proven before the account existed. Opens the claim (and, for a
    * takeaway that isn't listed, the hidden listing) with the phone check already passed, then makes the claimant
    * the owner at level 1 exactly as a phone check on the claim would. Email confirmation is still needed to submit.
+   * With `foodbell`, the code went to the number Foodbell has on file rather than to the shop line.
    */
   async openVerifiedClaim(
-    input: { businessId?: Types.ObjectId; newBusiness?: CreateBusinessDto; phoneCheck: Pick<Claim['phoneCheck'], 'phone' | 'channel' | 'mode' | 'sentAt' | 'sends' | 'passedAt'> },
+    input: {
+      businessId?: Types.ObjectId;
+      newBusiness?: CreateBusinessDto;
+      phoneCheck: Pick<Claim['phoneCheck'], 'phone' | 'channel' | 'mode' | 'sentAt' | 'sends' | 'passedAt'>;
+      foodbell?: FoodbellMatch;
+    },
     user: AuthUser,
   ): Promise<ClaimDocument> {
     const phoneCheck = { ...input.phoneCheck, attempts: 0 };
@@ -188,7 +204,7 @@ export class ClaimsService {
         throw new ConflictException('You already manage this business');
       }
       // The listing's number may have changed since the code was sent
-      if (this.listingPhone(business) !== input.phoneCheck.phone) {
+      if (!input.foodbell && this.listingPhone(business) !== input.phoneCheck.phone) {
         throw new BadRequestException('The shop’s phone number has changed. Please check the new number again.');
       }
       claim = await this.openClaimFor(business._id, user.userId);
@@ -214,12 +230,14 @@ export class ClaimsService {
     } else {
       throw new BadRequestException('Choose your takeaway first');
     }
-    if (claim.phoneOtpPassed) return claim;
-    claim.set({ phoneOtpPassed: true, phoneCheck });
+    const alreadyPassed = linePassed(claim);
+    if (alreadyPassed && !input.foodbell) return claim;
+    if (input.foodbell) claim.set({ foodbell: input.foodbell, foodbellCheck: phoneCheck });
+    else claim.set({ phoneOtpPassed: true, phoneCheck });
     await claim.save();
     await this.audit.record({ action: 'claim.started', targetType: 'Claim', targetId: claim._id, after: { business: String(claim.businessId), kind: claim.kind, via: 'onboarding' } });
-    await this.audit.record({ action: 'claim.phone_verified', targetType: 'Claim', targetId: claim._id, after: { via: 'onboarding' } });
-    await this.afterPhoneCheck(claim, user);
+    await this.audit.record({ action: input.foodbell ? 'claim.foodbell_phone_verified' : 'claim.phone_verified', targetType: 'Claim', targetId: claim._id, after: { via: 'onboarding' } });
+    if (!alreadyPassed) await this.afterPhoneCheck(claim, user);
     return claim;
   }
 
@@ -252,7 +270,7 @@ export class ClaimsService {
   // -------------------------------------------------------------------------------------------------
 
   async loadOwn(claimId: string, user: AuthUser) {
-    const claim = Types.ObjectId.isValid(claimId) ? await this.claims.findById(claimId).select('+phoneCheck.codeHash +domainCheck.codeHash') : null;
+    const claim = Types.ObjectId.isValid(claimId) ? await this.claims.findById(claimId).select('+phoneCheck.codeHash +foodbellCheck.codeHash +domainCheck.codeHash') : null;
     if (!claim || String(claim.userId) !== user.userId) throw new NotFoundException('Claim not found');
     return claim;
   }
@@ -288,10 +306,11 @@ export class ClaimsService {
       this.files.find({ claimId: claim._id, deletedAt: { $exists: false } }).sort({ uploadedAt: 1 }).lean(),
     ]);
     const phoneTarget = business?.phone ? normaliseUkPhone(business.phone) : null;
-    const { phoneCheck, domainCheck, ...rest } = claim.toObject();
+    const { phoneCheck, domainCheck, foodbell, foodbellCheck, ...rest } = claim.toObject();
     return {
       ...rest,
       business,
+      foodbellCheck: foodbell && foodbellCheck?.passedAt ? { storeName: foodbell.name, passedAt: foodbellCheck.passedAt } : undefined,
       phoneCheck: {
         // Only the last digits of the shop line: the claimant must already know the number
         phoneHint: phoneTarget ? `•••• ${phoneTarget.slice(-4)}` : null,
@@ -350,30 +369,49 @@ export class ClaimsService {
     if (claim.phoneOtpPassed) throw new BadRequestException('The phone check is already done');
     const business = await this.businesses.findById(claim.businessId);
     if (!business) throw new NotFoundException('Business not found');
-    const phone = this.listingPhone(business);
-    const check = claim.phoneCheck ?? ({} as ClaimDocument['phoneCheck']);
+    return this.sendCodeTo(claim, 'phoneCheck', this.listingPhone(business), channel);
+  }
+
+  /** The same check, to the number Foodbell has on file for the store matched to this claim (src/foodbell). */
+  async sendFoodbellCode(claim: ClaimDocument, match: FoodbellMatch, channel: OtpChannel) {
+    this.assertEditable(claim);
+    if (claim.foodbellCheck?.passedAt) throw new BadRequestException('This check is already done');
+    const [today] = await this.claims.aggregate<{ sends: number }>([
+      { $match: { 'foodbellCheck.phone': match.verificationPhone, 'foodbellCheck.sentAt': { $gt: new Date(Date.now() - 24 * 3600_000) } } },
+      { $group: { _id: null, sends: { $sum: '$foodbellCheck.sends' } } },
+    ]);
+    if ((today?.sends ?? 0) >= MAX_FOODBELL_SENDS_PER_DAY) {
+      throw new BadRequestException('This number has had several codes today. Please try again tomorrow, or use the shop phone instead.');
+    }
+    claim.set({ foodbell: match });
+    return this.sendCodeTo(claim, 'foodbellCheck', match.verificationPhone, channel);
+  }
+
+  private async sendCodeTo(claim: ClaimDocument, field: 'phoneCheck' | 'foodbellCheck', phone: string, channel: OtpChannel) {
+    const check = claim[field] ?? ({} as Claim['phoneCheck']);
     if ((check.sends ?? 0) >= MAX_CODE_SENDS) throw new BadRequestException('Too many codes sent for this claim. Please contact us.');
     if (check.sentAt && Date.now() - check.sentAt.getTime() < RESEND_SECONDS * 1000) {
       throw new BadRequestException(`Please wait ${RESEND_SECONDS} seconds before asking for another code`);
     }
     const started = await this.phone.start(phone, channel);
-    claim.set('phoneCheck', {
+    const expiresAt = new Date(Date.now() + CODE_MINUTES * 60_000);
+    claim.set(field, {
       phone,
       channel,
       mode: started.mode,
       codeHash: started.codeHash,
       sentAt: new Date(),
-      expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000),
+      expiresAt,
       attempts: 0,
       sends: (check.sends ?? 0) + 1,
     });
     await claim.save();
-    await this.audit.record({ action: 'claim.phone_code_sent', targetType: 'Claim', targetId: claim._id, after: { channel, mode: started.mode } });
+    await this.audit.record({ action: field === 'phoneCheck' ? 'claim.phone_code_sent' : 'claim.foodbell_code_sent', targetType: 'Claim', targetId: claim._id, after: { channel, mode: started.mode } });
     return {
       sent: true,
       channel,
       phoneHint: `•••• ${phone.slice(-4)}`,
-      expiresAt: claim.phoneCheck.expiresAt,
+      expiresAt,
       ...(started.devCode && notInProduction() ? { devCode: started.devCode } : {}),
     };
   }
@@ -382,23 +420,42 @@ export class ClaimsService {
     const claim = await this.loadOwn(claimId, user);
     this.assertEditable(claim);
     if (claim.phoneOtpPassed) return this.ownerView(claim);
-    const check = claim.phoneCheck;
+    await this.checkCode(claim, 'phoneCheck', code);
+    const alreadyPassed = linePassed(claim);
+    claim.set({ phoneOtpPassed: true, 'phoneCheck.passedAt': new Date(), 'phoneCheck.codeHash': undefined });
+    await claim.save();
+    await this.audit.record({ action: 'claim.phone_verified', targetType: 'Claim', targetId: claim._id });
+    if (!alreadyPassed) await this.afterPhoneCheck(claim, user);
+    return this.ownerView(claim);
+  }
+
+  /** Passed: the claimant holds the number Foodbell has for this store's owner. The caller decides what follows. */
+  async verifyFoodbellCode(claim: ClaimDocument, code: string, user: AuthUser) {
+    this.assertEditable(claim);
+    if (claim.foodbellCheck?.passedAt) return;
+    await this.checkCode(claim, 'foodbellCheck', code);
+    const alreadyPassed = linePassed(claim);
+    claim.set({ 'foodbellCheck.passedAt': new Date(), 'foodbellCheck.codeHash': undefined });
+    await claim.save();
+    await this.audit.record({ action: 'claim.foodbell_phone_verified', targetType: 'Claim', targetId: claim._id, after: { store: claim.foodbell?.storeId } });
+    if (!alreadyPassed) await this.afterPhoneCheck(claim, user);
+  }
+
+  /** Throws unless this is the code that was sent, counting wrong tries. */
+  private async checkCode(claim: ClaimDocument, field: 'phoneCheck' | 'foodbellCheck', code: string) {
+    const check = claim[field];
     if (!check?.sentAt || !check.phone) throw new BadRequestException('Send a code first');
     if (check.expiresAt && check.expiresAt < new Date()) throw new BadRequestException('The code has expired. Send a new one.');
     if ((check.attempts ?? 0) >= MAX_CODE_ATTEMPTS) throw new BadRequestException('Too many wrong codes. Send a new one.');
 
     const ok = await this.phone.check(check.phone, code.trim(), check.mode === 'mock' ? check.codeHash : undefined);
     if (!ok) {
-      claim.set('phoneCheck.attempts', (check.attempts ?? 0) + 1);
+      const attempts = (check.attempts ?? 0) + 1;
+      claim.set(`${field}.attempts`, attempts);
       await claim.save();
-      const left = MAX_CODE_ATTEMPTS - claim.phoneCheck.attempts;
+      const left = MAX_CODE_ATTEMPTS - attempts;
       throw new BadRequestException(left > 0 ? `That code is not right. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Too many wrong codes. Send a new one.');
     }
-    claim.set({ phoneOtpPassed: true, 'phoneCheck.passedAt': new Date(), 'phoneCheck.codeHash': undefined });
-    await claim.save();
-    await this.audit.record({ action: 'claim.phone_verified', targetType: 'Claim', targetId: claim._id });
-    await this.afterPhoneCheck(claim, user);
-    return this.ownerView(claim);
   }
 
   /**
@@ -594,6 +651,12 @@ export class ClaimsService {
     const evidence = summariseEvidence(claim, files);
     if (!evidence.phone) throw new BadRequestException('Complete the phone check first');
     if (!evidence.canSubmit) throw new BadRequestException('Add at least one more piece of evidence: a document, a website or email check, or your Food Hygiene Rating');
+    await this.queueForReview(claim, evidence);
+    return this.ownerView(claim);
+  }
+
+  /** Puts a claim in front of a moderator, and tells the claimant the first time. */
+  async queueForReview(claim: ClaimDocument, evidence: EvidenceSummary) {
     const first = !claim.submittedAt;
     const wasInfo = claim.status === ClaimStatus.INFO_REQUESTED;
     if (claim.status !== ClaimStatus.DISPUTED) claim.status = ClaimStatus.PENDING;
@@ -613,7 +676,6 @@ export class ClaimsService {
         email: { template: 'claim_submitted', vars: { businessName: business?.name } },
       });
     }
-    return this.ownerView(claim);
   }
 
   async message(claimId: string, body: string, user: AuthUser) {
@@ -656,7 +718,7 @@ export class ClaimsService {
     const before = { verificationLevel: business.verificationLevel, status: business.status, members: business.members.length };
     if (wasDisputed) {
       business.set({ frozen: false, disputeClaimId: undefined });
-    } else if (claim.kind !== ClaimKind.REVERIFICATION && claim.phoneOtpPassed && business.verificationLevel < VerificationLevel.VERIFIED) {
+    } else if (claim.kind !== ClaimKind.REVERIFICATION && linePassed(claim) && business.verificationLevel < VerificationLevel.VERIFIED) {
       const claimant = String(claim.userId);
       business.members = business.members.filter((m) => String(m.userId) !== claimant);
       if (String(business.ownerId) === claimant) business.ownerId = business.members.find((m) => m.role === BusinessMemberRole.OWNER)?.userId;

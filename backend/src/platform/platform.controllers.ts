@@ -238,6 +238,7 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() @MaxLength(100) recaptchaSiteKey?: string;
   // May be cleared (FOODBELL_API_URL, when set, wins either way)
   @IsOptional() @ValidateIf((_, v) => v !== '') @IsUrl({ require_tld: false, protocols: ['http', 'https'] }) @MaxLength(200) foodbellApiUrl?: string;
+  @IsOptional() @IsBoolean() foodbellVerification?: boolean;
   // Each value replaces the stored secret; "" clears it.
   @IsOptional() @IsObject() secrets?: Partial<Record<SecretName, string>>;
 }

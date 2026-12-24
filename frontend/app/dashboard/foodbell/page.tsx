@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { useBusiness } from '@/lib/business-context';
+import { FOODBELL_VERIFIED } from '@/lib/onboarding';
 import { dateTime, money, plural } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
 import { Alert, btn, Card, Feedback, Field, inputClass, SectionTitle, Spinner, StatStrip, StatusPill } from '@/components/ui';
@@ -67,9 +68,10 @@ export default function FoodbellPage() {
     setBusy(action);
     setError(null);
     setNotice(null);
+    const wasVerified = (business!.verificationLevel ?? 0) >= 2;
     try {
-      await api(`/businesses/${business!._id}/foodbell/${action}`, { method: 'POST', body: JSON.stringify(action === 'connect' ? { code: code.trim() } : {}) });
-      setNotice(action === 'connect' ? 'Connected. Your Foodbell menu and deals are on TruOffers.' : action === 'sync' ? 'Synced with Foodbell.' : 'Disconnected from Foodbell.');
+      const status = await api<{ verified?: boolean }>(`/businesses/${business!._id}/foodbell/${action}`, { method: 'POST', body: JSON.stringify(action === 'connect' ? { code: code.trim() } : {}) });
+      setNotice(action === 'connect' ? `${!wasVerified && status.verified ? `${FOODBELL_VERIFIED} ` : ''}Connected. Your Foodbell menu and deals are on TruOffers.` : action === 'sync' ? 'Synced with Foodbell.' : 'Disconnected from Foodbell.');
       setCode('');
       await reload();
       await reloadBusiness();
@@ -104,6 +106,11 @@ export default function FoodbellPage() {
         </Alert>
       )}
 
+      {!connection && (business.verificationLevel ?? 0) < 2 && (
+        <Alert tone="info" title="This can finish your verification" className="mb-5">
+          Once you’ve passed the shop phone check, connecting the Foodbell store for this takeaway verifies you straight away, with no documents and no waiting.
+        </Alert>
+      )}
       {connection ? <Connected status={data} connection={connection} /> : <NotConnected status={data} canManage={canManage} code={code} setCode={setCode} busy={busy === 'connect'} onConnect={() => run('connect')} />}
     </DashboardPage>
   );

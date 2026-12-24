@@ -5,10 +5,12 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { Model, Types } from 'mongoose';
 import { BusinessesService } from '../businesses/businesses.service';
+import { ClaimsAdminService } from '../claims/claims-admin.service';
+import { ClaimsService } from '../claims/claims.service';
 import { ActorContext } from '../common/actor-context';
 import { BusinessAccessService } from '../common/business-access';
 import { AuthUser } from '../common/decorators';
-import { BusinessMemberRole, OfferStatus, Role, VerificationLevel } from '../common/enums';
+import { BusinessMemberRole, ClaimStatus, isVerifiedLevel, OfferStatus, Role, VerificationLevel } from '../common/enums';
 import { ActorKind } from '../common/scraper.enums';
 import { CreateOfferDto } from '../offers/offers.dto';
 import { OfferPublishingService } from '../offers/offer-publishing.service';
@@ -21,13 +23,16 @@ import { MenuItem, MenuItemDocument } from '../schemas/menu.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { User, UserDocument, UserStatus } from '../schemas/user.schema';
 import { FoodbellError, NOT_FROM_API } from './foodbell.error';
-import { dealToOffer, FoodbellSnapshot, offerHash, openingHoursFrom } from './foodbell.mapping';
+import { dealToOffer, FoodbellSnapshot, FoodbellStore, offerHash, openingHoursFrom } from './foodbell.mapping';
 import { SIGNATURE_HEADER, signRequest, verifyRequest } from './foodbell.signature';
 
 const PROVIDER = 'foodbell';
 const DAY = 24 * 3600_000;
 // The periodic re-sync is a safety net for changes Foodbell couldn't announce.
 const RESYNC_AFTER_MS = 6 * 3600_000;
+const CONNECT_RETRY_MS = 2 * DAY;
+// Someone is waiting on the page for this one
+const LOOKUP_TIMEOUT_MS = 6_000;
 // Offer statuses a sync leaves alone: ended, removed, or turned down by a moderator.
 const FINAL = [OfferStatus.EXPIRED, OfferStatus.REMOVED];
 
@@ -55,7 +60,10 @@ export interface SyncSummary {
  * owner sees orders and revenue from TruOffers.
  *
  * Synced deals become offers through OffersService, as the owner: they obey the same plan limits, coupon-code
- * rules, moderation rules and verification holds as offers typed into the editor.
+ * rules, moderation rules and verification holds as offers typed into the editor. The one difference is that they
+ * don't wait for a moderator just because the business is on the Free plan (OfferPublishingService.decide).
+ *
+ * A connection also completes the owner's verification when the store is clearly the same takeaway (verifyOwner).
  */
 @Injectable()
 export class FoodbellService {
@@ -73,6 +81,8 @@ export class FoodbellService {
     private readonly offersService: OffersService,
     private readonly publishing: OfferPublishingService,
     private readonly audit: AuditService,
+    private readonly claims: ClaimsService,
+    private readonly claimsAdmin: ClaimsAdminService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------
@@ -90,7 +100,12 @@ export class FoodbellService {
     return (await this.config()) !== null;
   }
 
-  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  /** Whether owners can be verified with a code to the number Foodbell has on file. */
+  async verificationEnabled(): Promise<boolean> {
+    return (await this.settings.get()).foodbellVerification && (await this.configured());
+  }
+
+  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = 20_000): Promise<T> {
     const config = await this.config();
     if (!config) throw new ServiceUnavailableException('The Foodbell connection is not set up yet. Please try again later.');
     const url = new URL(`${config.url}${path}`);
@@ -106,7 +121,7 @@ export class FoodbellService {
         },
         body: raw || undefined,
         redirect: 'error',
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
       this.logger.warn(`Foodbell ${method} ${path} failed: ${(err as Error).message}`);
@@ -122,6 +137,14 @@ export class FoodbellService {
     const snapshot = await this.call<Partial<FoodbellSnapshot>>(method, path, body);
     if (!snapshot.store?.id) throw this.refused(method, path, 200, NOT_FROM_API, 'The answer has no store in it. Is the Foodbell API address right?');
     return snapshot as FoodbellSnapshot;
+  }
+
+  /** Stores with this phone number, web address, or postcode and name. Foodbell answers with none when none fit. */
+  async lookup(query: { phone?: string; domain?: string; postcode?: string; name?: string }): Promise<FoodbellStore[]> {
+    const path = '/partners/truoffers/lookup';
+    const answer = await this.call<{ stores?: FoodbellStore[] }>('POST', path, query, LOOKUP_TIMEOUT_MS);
+    if (!Array.isArray(answer.stores)) throw this.refused('POST', path, 200, NOT_FROM_API, 'The answer has no list of stores in it.');
+    return answer.stores.filter((s) => s && typeof s.id === 'string' && typeof s.name === 'string');
   }
 
   /** Logs what Foodbell answered, which the owner's message leaves out, and returns the error to throw. */
@@ -166,6 +189,7 @@ export class FoodbellService {
     ]);
     return {
       configured: await this.configured(),
+      verified: isVerifiedLevel(business.verificationLevel),
       connection: this.publicConnection(business),
       offers,
       last30Days: { orders: orders[0]?.count ?? 0, revenue: Math.round((orders[0]?.revenue ?? 0) * 100) / 100 },
@@ -186,8 +210,28 @@ export class FoodbellService {
       if (err instanceof FoodbellError && err.foodbellStatus === 404 && err.foodbellCode !== NOT_FROM_API) throw new BadRequestException('That code is not valid or has expired. Create a new one in your Foodbell dashboard.');
       throw err;
     }
-    // One Foodbell store mirrors into one listing. Foodbell only issues a code while the store isn't connected, so
-    // another listing still marked connected here missed its disconnection: the code's owner chose this one.
+    const linked = await this.link(business, snapshot, user.userId);
+    await this.apply(linked, snapshot);
+    return this.status(businessId, user);
+  }
+
+  /**
+   * Connects the store of an owner who was just verified through Foodbell, with no code to copy: Foodbell checks
+   * that the number they answered is the one it has on file. The menu and deals follow in the background.
+   */
+  async connectVerified(businessId: Types.ObjectId, store: { storeId: string; verificationPhone: string }, userId: string) {
+    const business = await this.businesses.findById(businessId);
+    if (!business || business.foodbell?.status === 'connected') return;
+    const path = `/partners/truoffers/stores/${encodeURIComponent(store.storeId)}/connect`;
+    const snapshot = await this.callForSnapshot('POST', path, { businessId: String(business._id), businessName: business.name, verifiedPhone: store.verificationPhone });
+    if (snapshot.store.id !== store.storeId) throw this.refused('POST', path, 200, undefined, 'Foodbell connected a different store');
+    const linked = await this.link(business, snapshot, userId);
+    setImmediate(() => void this.apply(linked, snapshot).catch((err: Error) => this.syncFailed(linked, err)));
+  }
+
+  private async link(business: BusinessDocument, snapshot: FoodbellSnapshot, userId: string): Promise<BusinessDocument> {
+    // One Foodbell store mirrors into one listing. Foodbell only connects a store that isn't connected, so another
+    // listing still marked connected here missed its disconnection: the store's owner chose this one.
     const others = await this.businesses.find({ _id: { $ne: business._id }, 'foodbell.storeId': snapshot.store.id, 'foodbell.status': 'connected' });
     for (const other of others) await this.markDisconnected(other, `Foodbell store connected to ${business.name} instead`);
 
@@ -196,15 +240,38 @@ export class FoodbellService {
         storeId: snapshot.store.id,
         domain: snapshot.store.domain ?? undefined,
         status: 'connected',
-        connectedBy: new Types.ObjectId(user.userId),
+        connectedBy: new Types.ObjectId(userId),
         connectedAt: new Date(),
       },
       isFoodbellClient: true,
     });
     await business.save();
     await this.audit.record({ action: 'business.foodbell_connected', targetType: 'Business', targetId: business._id, after: { storeId: snapshot.store.id, domain: snapshot.store.domain } });
-    await this.apply(business, snapshot);
-    return this.status(businessId, user);
+    return business;
+  }
+
+  /**
+   * An owner who proved the shop line and runs the matching Foodbell store needs no moderator. Also catches owners who
+   * connected before this rule, or whose details didn't match until they were put right in Foodbell. A claim where a
+   * moderator has asked a question stays with the moderator.
+   */
+  private async verifyOwner(business: BusinessDocument, store: FoodbellSnapshot['store']): Promise<BusinessDocument> {
+    if (isVerifiedLevel(business.verificationLevel) || store.verified === false || !business.foodbell?.connectedBy) return business;
+    try {
+      const claim = await this.claims.claims.findOne({
+        businessId: business._id,
+        userId: business.foodbell.connectedBy,
+        phoneOtpPassed: true,
+        status: { $in: [ClaimStatus.DRAFT, ClaimStatus.PENDING] },
+      });
+      if (!claim) return business;
+      const { approved } = await this.claimsAdmin.approveForFoodbell(claim, { storeId: store.id, name: store.name, postcode: store.postcode, phone: store.phone });
+      return approved ? ((await this.businesses.findById(business._id)) ?? business) : business;
+    } catch (err) {
+      // The sync goes on; the claim is still there for a moderator
+      this.logger.warn(`Verifying ${String(business._id)} through Foodbell failed: ${(err as Error).message}`);
+      return business;
+    }
   }
 
   /** "Sync now" on the owner's page, and the admin's. */
@@ -243,11 +310,15 @@ export class FoodbellService {
         if (rethrow) throw new BadRequestException('Foodbell says this store is no longer connected.');
         return;
       }
-      const reason = err instanceof FoodbellError ? err.reason : (err as Error).message;
-      await this.businesses.updateOne({ _id: business._id }, { $set: { 'foodbell.lastSyncError': reason.slice(0, 300) } });
-      this.logger.warn(`Foodbell sync for ${String(business._id)} failed: ${reason}`);
+      await this.syncFailed(business, err as Error);
       if (rethrow) throw err;
     }
+  }
+
+  private async syncFailed(business: BusinessDocument, err: Error) {
+    const reason = err instanceof FoodbellError ? err.reason : err.message;
+    await this.businesses.updateOne({ _id: business._id }, { $set: { 'foodbell.lastSyncError': reason.slice(0, 300) } });
+    this.logger.warn(`Foodbell sync for ${String(business._id)} failed: ${reason}`);
   }
 
   /** An owner of the business, to act as: the one who connected it while they still own it. */
@@ -260,7 +331,9 @@ export class FoodbellService {
   }
 
   /** Mirrors one snapshot into the listing, as its owner. */
-  private async apply(business: BusinessDocument, snapshot: FoodbellSnapshot) {
+  private async apply(connected: BusinessDocument, snapshot: FoodbellSnapshot) {
+    // First, so the deals below go live instead of waiting as drafts
+    const business = await this.verifyOwner(connected, snapshot.store);
     const owner = await this.actingOwner(business);
     const summary: SyncSummary = { at: new Date().toISOString(), menuItems: 0, offers: { created: 0, updated: 0, unchanged: 0, ended: 0 }, skipped: [], differences: [] };
     await ActorContext.run({ kind: ActorKind.MERCHANT, userId: owner.userId, role: owner.role }, async () => {
@@ -359,18 +432,20 @@ export class FoodbellService {
         const problems = await validate(plainToInstance(CreateOfferDto, dto));
         if (problems.length) throw new BadRequestException(Object.values(problems[0].constraints ?? {})[0] ?? 'Not a valid offer');
         if (current && !FINAL.includes(current.status)) {
-          if (current.external?.hash === hash) {
+          // Held back earlier for a reason that may be gone: the plan's review, the plan's limit, or verification
+          const saved = current.status === OfferStatus.DRAFT && !!current.submitWhenVerified && isVerifiedLevel(business.verificationLevel);
+          const waiting = saved || (current.status === OfferStatus.PENDING && !current.moderationFlags?.length);
+          if (current.external?.hash === hash && !waiting) {
             summary.offers.unchanged++;
             continue;
           }
           // A paused offer stays paused (the owner paused it on TruOffers); one a moderator rejected is resubmitted.
-          const { offer } = await this.offersService.update(String(current._id), { ...dto, submit: current.status === OfferStatus.REJECTED } as CreateOfferDto, owner, { fromSource: true });
+          const { offer } = await this.offersService.update(String(current._id), { ...dto, submit: saved || current.status === OfferStatus.REJECTED } as CreateOfferDto, owner, { fromSource: true });
           await this.offers.updateOne({ _id: offer._id }, { $set: { 'external.hash': hash } });
           summary.offers.updated++;
         } else {
           if (current) await this.offers.updateOne({ _id: current._id }, { $unset: { external: 1 } });
-          const { offer } = await this.offersService.create(String(business._id), { ...dto, submit: true } as CreateOfferDto, owner);
-          await this.offers.updateOne({ _id: offer._id }, { $set: { external: { provider: PROVIDER, id: deal.id, hash } } });
+          await this.offersService.create(String(business._id), { ...dto, submit: true } as CreateOfferDto, owner, { external: { provider: PROVIDER, id: deal.id, hash } });
           summary.offers.created++;
         }
       } catch (err) {
@@ -469,13 +544,26 @@ export class FoodbellService {
     });
   }
 
-  /** Safety net: re-sync connected stores whose last sync is old (changes Foodbell couldn't announce). */
+  /** Safety net: re-sync connected stores whose last sync failed, or is old (changes Foodbell couldn't announce). */
   @Cron(CronExpression.EVERY_30_MINUTES)
   async resync() {
     if (process.env.NODE_ENV === 'test' || !(await this.configured())) return;
     const stale = await this.businesses
-      .find({ 'foodbell.status': 'connected', $or: [{ 'foodbell.lastSyncAt': { $exists: false } }, { 'foodbell.lastSyncAt': { $lt: new Date(Date.now() - RESYNC_AFTER_MS) } }] })
+      .find({ 'foodbell.status': 'connected', $or: [{ 'foodbell.lastSyncError': { $exists: true } }, { 'foodbell.lastSyncAt': { $exists: false } }, { 'foodbell.lastSyncAt': { $lt: new Date(Date.now() - RESYNC_AFTER_MS) } }] })
       .limit(100);
     for (const business of stale) await this.sync(business);
+    await this.connectMissed();
+  }
+
+  /** Owners verified through Foodbell whose store couldn't be connected at the time (Foodbell was down, say). */
+  async connectMissed() {
+    const claims = await this.claims.claims
+      .find({ status: ClaimStatus.APPROVED, 'foodbellCheck.passedAt': { $gt: new Date(Date.now() - CONNECT_RETRY_MS) } })
+      .select('businessId userId foodbell');
+    for (const claim of claims) {
+      // Connected since, or disconnected by the owner: either way it has been dealt with
+      if (!claim.foodbell || (await this.businesses.exists({ _id: claim.businessId, foodbell: { $exists: true } }))) continue;
+      await this.connectVerified(claim.businessId, claim.foodbell, String(claim.userId)).catch((err: Error) => this.logger.warn(`Connecting Foodbell store ${claim.foodbell!.storeId} failed again: ${err.message}`));
+    }
   }
 }

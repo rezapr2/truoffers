@@ -36,6 +36,7 @@ export const FLAG_LABELS: Record<string, string> = {
   banned_word: 'contains a word we check',
   discount_too_high: 'discount above our limit',
   link_domain_mismatch: 'link isn’t your website or a known ordering provider',
+  previously_rejected: 'deal was turned down before and has changed in Foodbell',
 };
 
 export function flagText(flag: string) {

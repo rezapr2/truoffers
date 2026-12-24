@@ -84,6 +84,9 @@ export class SiteSettings {
 
   // Foodbell's API, e.g. https://api.foodbell.co.uk/api (src/foodbell)
   @Prop({ default: 'https://api.foodbell.co.uk/api' }) foodbellApiUrl: string;
+  // Verify Foodbell customers with a code to the number Foodbell has on file. Off until Foodbell's API has the
+  // lookup and connect endpoints it needs (README "Foodbell integration").
+  @Prop({ default: false }) foodbellVerification: boolean;
 
   @Prop({ type: SettingsSecrets, default: () => ({}) }) secrets: SettingsSecrets;
 

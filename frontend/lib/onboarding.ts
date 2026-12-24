@@ -16,6 +16,14 @@ export interface OnboardingView {
     hasOwner?: boolean;
     isNew: boolean;
   } | null;
+  /** The takeaway is a verified Foodbell store: a code to the owner's number there finishes the verification. */
+  foodbell: { storeName: string; phoneHint: string | null } | null;
+  /** Which number the last code went to. */
+  codeTo: 'shop' | 'foodbell' | null;
+  /** The takeaway on this sign-up has the verified badge. */
+  verified: boolean;
+  /** The owner's name and email from Foodbell, once the code to their number there was right. */
+  prefill: { name: string; email: string } | null;
   phoneCheck: {
     phoneHint: string | null;
     channel?: 'sms' | 'call';
@@ -29,6 +37,8 @@ export interface OnboardingView {
   planKey?: string;
   completedAt?: string;
 }
+
+export const FOODBELL_VERIFIED = 'Since you are already a verified Foodbell user, your verification is complete.';
 
 export const ONBOARDING_STEPS: { key: Exclude<OnboardingStep, 'done'>; label: string }[] = [
   { key: 'business', label: 'Your takeaway' },

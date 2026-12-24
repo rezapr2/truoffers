@@ -16,15 +16,16 @@ import { CreateBusinessDto } from '../businesses/businesses.dto';
 import { ClaimsService } from '../claims/claims.service';
 import { normaliseUkPhone } from '../common/business-identity';
 import { AuthUser } from '../common/decorators';
-import { BusinessMemberRole, BusinessStatus, Role } from '../common/enums';
+import { BusinessMemberRole, BusinessStatus, isVerifiedLevel, Role } from '../common/enums';
+import { FoodbellVerificationService } from '../foodbell/foodbell-verification.service';
 import { isStaff } from '../common/permissions';
 import { randomToken, sha256 } from '../platform/crypto';
-import { OtpChannel, PhoneVerificationService } from '../platform/phone-verification.service';
+import { PhoneVerificationService } from '../platform/phone-verification.service';
 import { RecaptchaService } from '../platform/recaptcha.service';
 import { Business, BusinessDocument } from '../schemas/business.schema';
-import { Onboarding, OnboardingDocument } from '../schemas/onboarding.schema';
+import { Onboarding, OnboardingDocument, OnboardingFoodbell } from '../schemas/onboarding.schema';
 import { User, UserDocument } from '../schemas/user.schema';
-import { OnboardingAccountDto, OnboardingBusinessDto } from './onboarding.dto';
+import { OnboardingAccountDto, OnboardingBusinessDto, OnboardingSendDto } from './onboarding.dto';
 
 const DRAFT_DAYS = 14;
 // The same limits as the phone check on a claim
@@ -45,6 +46,9 @@ const lastDigits = (phone?: string | null) => (phone ? `•••• ${phone.sli
  * account, choose a plan. Steps 1 and 2 happen before there is an account, so progress is kept here under a
  * secret token; step 3 opens the real claim (ClaimsService.openVerifiedClaim) and makes the person the owner
  * at level 1. Further evidence and the moderator's review carry on from the dashboard, as before.
+ *
+ * A takeaway that is a verified Foodbell store skips that: the code goes to the number Foodbell has on file, and
+ * the account comes out verified, with the store connected (FoodbellVerificationService).
  */
 @Injectable()
 export class OnboardingService {
@@ -58,6 +62,7 @@ export class OnboardingService {
     private readonly billing: BillingService,
     private readonly phone: PhoneVerificationService,
     private readonly recaptcha: RecaptchaService,
+    private readonly foodbell: FoodbellVerificationService,
   ) {}
 
   // -------------------------------------------------------------------------------------------------
@@ -87,10 +92,12 @@ export class OnboardingService {
   async view(draft: OnboardingDocument) {
     let business: Record<string, unknown> | null = null;
     let target: string | null = null;
+    let verified = false;
     if (draft.businessId) {
       const b = await this.businesses.findById(draft.businessId).select('name slug address town postcode phone verificationLevel members').lean();
       if (b) {
         target = normaliseUkPhone(b.phone);
+        verified = !!draft.claimId && isVerifiedLevel(b.verificationLevel);
         business = {
           _id: b._id,
           name: b.name,
@@ -112,8 +119,14 @@ export class OnboardingService {
     return {
       step: this.step(draft),
       business,
+      // A verified Foodbell store: the code can go to the owner's number there, and finishes the verification
+      foodbell: draft.foodbell ? { storeName: draft.foodbell.name, phoneHint: lastDigits(draft.foodbell.verificationPhone) } : null,
+      codeTo: draft.codeTo ?? null,
+      verified,
+      // Personal details, so only once the person has answered the owner's phone
+      prefill: draft.codeTo === 'foodbell' && check?.passedAt && !draft.claimId ? { name: draft.foodbell?.ownerName ?? '', email: draft.foodbell?.ownerEmail ?? '' } : null,
       phoneCheck: {
-        phoneHint: lastDigits(check?.phone ?? target),
+        phoneHint: lastDigits(target ?? (draft.codeTo === 'shop' ? check?.phone : null)),
         channel: check?.channel,
         sentAt: check?.sentAt,
         expiresAt: check?.expiresAt,
@@ -139,17 +152,21 @@ export class OnboardingService {
   /** Starts a sign-up (no token) or changes the takeaway on one that hasn't passed the phone check. */
   async chooseBusiness(token: string | null, dto: OnboardingBusinessDto, user?: AuthUser) {
     const draft = token ? await this.load(token) : null;
-    if (draft?.phoneCheck?.passedAt) throw new BadRequestException('The shop phone is already checked. Start a new sign-up to choose another takeaway.');
+    this.assertCanChoose(draft);
 
     let businessId: Types.ObjectId | undefined;
     let newBusiness: CreateBusinessDto | undefined;
+    let foodbell: OnboardingFoodbell | null = null;
     if (dto.businessId) {
       const business = await this.businesses.findById(dto.businessId);
       if (!business || business.status !== BusinessStatus.ACTIVE) throw new NotFoundException('Business not found');
       if (user && business.members.some((m) => String(m.userId) === user.userId && m.role === BusinessMemberRole.OWNER) && business.verificationLevel >= 2) {
         throw new ConflictException('You already manage this business');
       }
-      if (!normaliseUkPhone(business.phone)) {
+      // Someone else running it makes this a dispute, which a person settles on the usual evidence
+      const taken = business.members.some((m) => m.role === BusinessMemberRole.OWNER && String(m.userId) !== user?.userId);
+      foodbell = taken ? null : await this.foodbell.match(business);
+      if (!foodbell && !normaliseUkPhone(business.phone)) {
         throw new BadRequestException({
           message: 'This listing has no valid phone number, so we can’t send a code to the shop. Please contact us to claim it.',
           code: 'no_listing_phone',
@@ -165,16 +182,38 @@ export class OnboardingService {
         throw new ConflictException({ message: 'This takeaway may already be listed', code: 'possible_duplicates', duplicates });
       }
       newBusiness = { ...dto.business };
+      foodbell = await this.foodbell.match(dto.business);
     } else {
       throw new BadRequestException('Choose your takeaway, or add it');
     }
+    return this.saveChoice(draft, { businessId, newBusiness, foodbell });
+  }
 
+  /** The same step for a Foodbell customer: Foodbell knows the shop, so there is nothing to type in again. */
+  async chooseFoodbellStore(token: string | null, store: string) {
+    const draft = token ? await this.load(token) : null;
+    this.assertCanChoose(draft);
+    const { match, details, listing } = await this.foodbell.findStore(store);
+    if (listing && (listing.status !== BusinessStatus.ACTIVE || listing.members.some((m) => m.role === BusinessMemberRole.OWNER))) {
+      throw new ConflictException({ message: `${listing.name} already has an account on TruOffers. Sign in to manage it, or contact us if that wasn’t you.`, code: 'already_managed' });
+    }
+    return this.saveChoice(draft, listing ? { businessId: listing._id, foodbell: match } : { newBusiness: details, foodbell: match });
+  }
+
+  private assertCanChoose(draft: OnboardingDocument | null) {
+    if (draft?.phoneCheck?.passedAt) throw new BadRequestException('The shop phone is already checked. Start a new sign-up to choose another takeaway.');
+  }
+
+  private async saveChoice(draft: OnboardingDocument | null, choice: { businessId?: Types.ObjectId; newBusiness?: CreateBusinessDto; foodbell: OnboardingFoodbell | null }) {
+    const { businessId, newBusiness } = choice;
     const fresh = draft ? null : randomToken();
     const target = draft ?? new this.drafts({ tokenHash: sha256(fresh!) });
     target.set({ businessId, newBusiness, phoneCheck: {} });
     // Mongoose keeps undefined paths; clear the other kind of choice explicitly
     if (!businessId) target.set('businessId', undefined);
     if (!newBusiness) target.set('newBusiness', undefined);
+    target.set('foodbell', choice.foodbell ?? undefined);
+    target.set('codeTo', undefined);
     this.touch(target);
     await target.save();
     return { ...(fresh ? { token: fresh } : {}), ...(await this.view(target)) };
@@ -196,11 +235,22 @@ export class OnboardingService {
     return phone;
   }
 
-  async sendCode(token: string, channel: OtpChannel, recaptchaToken: string | undefined, ip: string | undefined, user?: AuthUser) {
+  /** The number on file at Foodbell, asked for again as it may have changed since the takeaway was chosen. */
+  private async foodbellLine(draft: OnboardingDocument): Promise<string> {
+    const takeaway = draft.businessId
+      ? await this.businesses.findById(draft.businessId).select('name postcode phone').lean()
+      : (draft.newBusiness as unknown as CreateBusinessDto | undefined);
+    if (!takeaway || !draft.foodbell) throw new BadRequestException('This takeaway can’t be verified through Foodbell. Use the shop phone instead.');
+    draft.foodbell = await this.foodbell.confirm(takeaway, draft.foodbell.storeId);
+    return draft.foodbell.verificationPhone;
+  }
+
+  async sendCode(token: string, { channel, recaptchaToken, to }: OnboardingSendDto, ip: string | undefined, user?: AuthUser) {
     const draft = await this.load(token);
     if (this.step(draft) !== 'phone') throw new BadRequestException(draft.phoneCheck?.passedAt ? 'The shop phone is already checked' : 'Choose your takeaway first');
     if (!user && !(await this.recaptcha.verify(recaptchaToken, ip))) throw new BadRequestException('Please complete the “I’m not a robot” check');
-    const phone = await this.shopLine(draft);
+    const codeTo = to ?? (draft.foodbell ? 'foodbell' : 'shop');
+    const phone = codeTo === 'foodbell' ? await this.foodbellLine(draft) : await this.shopLine(draft);
     const check = draft.phoneCheck ?? {};
     if ((check.sends ?? 0) >= MAX_CODE_SENDS) throw new BadRequestException('Too many codes sent. Please contact us and we’ll help you claim it.');
     if (check.sentAt && Date.now() - check.sentAt.getTime() < RESEND_SECONDS * 1000) {
@@ -211,10 +261,11 @@ export class OnboardingService {
       { $group: { _id: null, sends: { $sum: '$phoneCheck.sends' } } },
     ]);
     if ((today?.sends ?? 0) >= MAX_SENDS_PER_LINE_PER_DAY) {
-      throw new HttpException('This shop line has had several codes today. Please try again tomorrow, or contact us.', HttpStatus.TOO_MANY_REQUESTS);
+      throw new HttpException('This number has had several codes today. Please try again tomorrow, or contact us.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
     const started = await this.phone.start(phone, channel);
+    draft.set('codeTo', codeTo);
     draft.set('phoneCheck', {
       phone,
       channel,
@@ -230,6 +281,7 @@ export class OnboardingService {
     return {
       sent: true,
       channel,
+      codeTo,
       phoneHint: lastDigits(phone),
       expiresAt: draft.phoneCheck.expiresAt,
       ...(started.devCode && notInProduction() ? { devCode: started.devCode } : {}),
@@ -302,12 +354,15 @@ export class OnboardingService {
           sends: draft.phoneCheck.sends,
           passedAt: draft.phoneCheck.passedAt,
         },
+        foodbell: draft.codeTo === 'foodbell' ? draft.foodbell : undefined,
       },
       user,
     );
     draft.set({ userId: claim.userId, claimId: claim._id, businessId: claim.businessId, newBusiness: undefined });
     this.touch(draft);
     await draft.save();
+    // Does nothing when the code went to the shop line
+    await this.foodbell.finish(claim, user);
   }
 
   // -------------------------------------------------------------------------------------------------
@@ -315,8 +370,8 @@ export class OnboardingService {
   // -------------------------------------------------------------------------------------------------
 
   /**
-   * Records the plan. Paid plans can only be bought once a moderator has verified the business (BillingService),
-   * so a paid choice is kept on the business and offered at checkout from then on.
+   * Records the plan. Paid plans can only be bought once the business is verified (BillingService), so a paid choice
+   * is kept on the business and offered at checkout from then on.
    */
   async choosePlan(token: string, planKey: string, user: AuthUser) {
     const draft = await this.load(token);

@@ -16,7 +16,7 @@ const price = (n: number) => (n === 0 ? '£0' : `£${n.toFixed(2).replace(/\.00$
 
 /**
  * Step 4. Paid plans can only be bought once the business is verified, so a paid choice is saved and offered at
- * checkout as soon as a moderator has checked the claim. Nobody is charged before then.
+ * checkout as soon as the takeaway is verified. Nobody is charged before then.
  */
 export default function PlanStep({ token, view, onView }: { token: string; view: OnboardingView; onView: (view: OnboardingView) => void }) {
   const { user } = useAuth();
@@ -57,7 +57,11 @@ export default function PlanStep({ token, view, onView }: { token: string; view:
     <div className="flex flex-col gap-5">
       <div>
         <h2 className="font-display text-2xl font-extrabold">Choose a plan</h2>
-        <p className="text-sm text-muted mt-1">Start free, or pick a paid plan now. Paid plans begin once we’ve verified your takeaway, so you won’t pay anything before then.</p>
+        <p className="text-sm text-muted mt-1">
+          {view.verified
+            ? 'Start free, or pick a paid plan now. You won’t pay anything on this page: paid plans start from Plan and billing.'
+            : 'Start free, or pick a paid plan now. Paid plans begin once we’ve verified your takeaway, so you won’t pay anything before then.'}
+        </p>
       </div>
       {error && <Alert tone="danger">{error}</Alert>}
       {!plans ? (

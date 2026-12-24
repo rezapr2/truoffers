@@ -11,7 +11,10 @@ import CodeInput from '../CodeInput';
 import { Alert, btn } from '../ui';
 import { PhoneIcon } from '../icons';
 
-/** Step 2: a code by text or call to the shop line proves the person can answer it. */
+/**
+ * Step 2: a code by text or call to the shop line proves the person can answer it. For a verified Foodbell store the
+ * code goes to the owner's number there instead, and that completes the verification.
+ */
 export default function PhoneStep({
   token,
   view,
@@ -33,7 +36,11 @@ export default function PhoneStep({
   const [error, setError] = useState<string | null>(null);
   const check = view.phoneCheck;
   const business = view.business;
-  const sent = !!check.sentAt;
+  const [useShop, setUseShop] = useState(view.codeTo === 'shop');
+  const foodbell = useShop ? null : view.foodbell;
+  const to = foodbell ? 'foodbell' : 'shop';
+  const sent = !!check.sentAt && view.codeTo === to;
+  const lastDigits = (hint?: string | null) => hint?.replace(/^•+\s*/, '');
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -47,7 +54,7 @@ export default function PhoneStep({
     try {
       const res = await api<{ devCode?: string }>(`/onboarding/${token}/phone/send`, {
         method: 'POST',
-        body: JSON.stringify({ channel, recaptchaToken: captchaToken ?? undefined }),
+        body: JSON.stringify({ channel, to, recaptchaToken: captchaToken ?? undefined }),
       });
       setDevCode(res.devCode ?? null);
       setCode('');
@@ -82,10 +89,16 @@ export default function PhoneStep({
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h2 className="font-display text-2xl font-extrabold">Verify the shop phone</h2>
-        <p className="text-sm text-muted mt-1">
-          We’ll send a 6-digit code to the shop line ending <strong className="text-ink">{check.phoneHint?.replace(/^•+\s*/, '')}</strong>. Answer it at the shop to prove the takeaway is yours.
-        </p>
+        <h2 className="font-display text-2xl font-extrabold">{foodbell ? 'You’re already on Foodbell' : 'Verify the shop phone'}</h2>
+        {foodbell ? (
+          <p className="text-sm text-muted mt-1">
+            {foodbell.storeName} is a verified Foodbell store. We’ll send a 6-digit code to the number Foodbell has for you, ending <strong className="text-ink">{lastDigits(foodbell.phoneHint)}</strong>. Enter it and your verification is complete: no documents, no waiting.
+          </p>
+        ) : (
+          <p className="text-sm text-muted mt-1">
+            We’ll send a 6-digit code to the shop line ending <strong className="text-ink">{lastDigits(check.phoneHint)}</strong>. Answer it at the shop to prove the takeaway is yours.
+          </p>
+        )}
       </div>
 
       {business && (
@@ -118,15 +131,30 @@ export default function PhoneStep({
           {busy === 'sms' ? 'Sending…' : sent ? 'Text me a new code' : 'Text me a code'}
         </button>
         <button type="button" className={btn.secondary} disabled={!!busy || wait > 0 || check.sendsLeft < 1 || needsCaptcha} onClick={() => send('call')}>
-          {busy === 'call' ? 'Calling…' : 'Call the shop instead'}
+          {busy === 'call' ? 'Calling…' : foodbell ? 'Call me instead' : 'Call the shop instead'}
         </button>
         {wait > 0 && <span className="self-center text-[13px] text-muted">You can ask again in {wait}s</span>}
       </div>
 
+      {view.foodbell && (useShop || check.phoneHint) && (
+        <button
+          type="button"
+          onClick={() => {
+            setUseShop(!useShop);
+            setCode('');
+            setDevCode(null);
+            setError(null);
+          }}
+          className={`${btn.link} text-sm self-start`}
+        >
+          {useShop ? 'Use my number on Foodbell and skip the extra checks' : `Can’t use that number? Send the code to the shop line ending ${lastDigits(check.phoneHint)}`}
+        </button>
+      )}
+
       {sent && (
         <form onSubmit={verify} className="flex flex-col gap-3 border-t border-line pt-5">
           <p className="text-sm text-ink-soft">
-            {check.channel === 'call' ? 'We’re calling the shop now. Enter the code you hear.' : 'Enter the code from the text message.'} It works for 10 minutes.
+            {check.channel === 'call' ? `We’re calling ${foodbell ? 'you' : 'the shop'} now. Enter the code you hear.` : 'Enter the code from the text message.'} It works for 10 minutes.
           </p>
           <div className="max-w-xs">
             <CodeInput value={code} onChange={setCode} />

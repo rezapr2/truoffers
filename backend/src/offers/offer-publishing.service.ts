@@ -33,6 +33,7 @@ export const MODERATION_FLAG_LABELS: Record<string, string> = {
   banned_word: 'Contains a banned word',
   discount_too_high: 'Discount above the limit',
   link_domain_mismatch: "Link is not the business's website or a known ordering provider",
+  previously_rejected: 'Rejected before, and changed in Foodbell since',
 };
 
 /**
@@ -88,15 +89,26 @@ export class OfferPublishingService {
   /**
    * - Not verified yet (level 0/1) or a hidden listing: saved as a draft, submitted automatically on verification.
    * - Verified on a plan with auto-approve and no moderation flag: live, or scheduled when it starts later.
+   * - A deal mirrored from the business's connected Foodbell site: the same on any plan, as it is already running
+   *   there. One a moderator rejected goes back to a moderator.
    * - Otherwise (Free plan, or a flag): the moderator queue.
    */
-  async decide(business: BusinessDocument | Business, offer: ModeratedFields & Pick<Offer, 'startsAt'>, plan?: PlanLean): Promise<PublishDecision> {
+  async decide(
+    business: BusinessDocument | Business,
+    offer: ModeratedFields & Pick<Offer, 'startsAt'> & Partial<Pick<Offer, 'external' | 'status' | 'moderationFlags'>>,
+    plan?: PlanLean,
+  ): Promise<PublishDecision> {
     if (!isVerifiedLevel(business.verificationLevel)) return { status: OfferStatus.DRAFT, flags: [], reason: 'not_verified' };
     if (business.status !== BusinessStatus.ACTIVE) return { status: OfferStatus.DRAFT, flags: [], reason: 'business_not_active' };
     const settings = await this.settings.get();
     const flags = moderationFlags(offer, business, settings.moderation, settings.knownOrderingDomains);
     const effectivePlan = plan ?? (await this.plans.planFor((business as BusinessDocument)._id));
-    if (!effectivePlan.autoApprove) return { status: OfferStatus.PENDING, flags, reason: 'plan_review' };
+    if (!effectivePlan.autoApprove) {
+      const mirrored = offer.external?.provider === 'foodbell' && business.foodbell?.status === 'connected';
+      if (!mirrored) return { status: OfferStatus.PENDING, flags, reason: 'plan_review' };
+      const rejected = offer.status === OfferStatus.REJECTED || (offer.status === OfferStatus.PENDING && offer.moderationFlags?.includes('previously_rejected'));
+      if (rejected) flags.push('previously_rejected');
+    }
     if (flags.length) return { status: OfferStatus.PENDING, flags, reason: 'moderation_rules' };
     return { status: this.liveStatus(offer), flags };
   }

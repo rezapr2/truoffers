@@ -118,6 +118,8 @@ export class SettingsService {
       recaptchaSiteKey: (await this.secret('recaptchaSecretKey')) ? settings.recaptchaSiteKey || process.env.RECAPTCHA_SITE_KEY : undefined,
       vatRatePercent: settings.vatRatePercent,
       pricesIncludeVat: settings.pricesIncludeVat,
+      // "I'm already on Foodbell" on the business sign-up page
+      foodbellVerification: settings.foodbellVerification && !!(await this.secret('foodbellSharedSecret')),
     };
   }
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { ADD_FORM_KEY, readLocal, writeLocal } from '@/lib/onboarding';
+import { useSite } from '@/lib/site';
 import type { Business, Category } from '@/lib/types';
 import OpeningHoursFields from '../OpeningHoursFields';
 import BusinessLogo from '../BusinessLogo';
@@ -10,7 +11,7 @@ import VerifiedBadge from '../VerifiedBadge';
 import { Alert, btn, Card, Field, inputClass, Toggle } from '../ui';
 import { PlusIcon, SearchIcon } from '../icons';
 
-export type BusinessChoice = { businessId: string } | { business: Record<string, unknown>; confirmNotDuplicate?: boolean };
+export type BusinessChoice = { businessId: string } | { business: Record<string, unknown>; confirmNotDuplicate?: boolean } | { foodbellStore: string };
 
 interface Duplicate {
   _id: string;
@@ -32,6 +33,7 @@ export default function BusinessStep({ initialQuery = '', onChoose }: { initialQ
   const [confirm, setConfirm] = useState<Business | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const site = useSite();
 
   async function search(e?: React.FormEvent) {
     e?.preventDefault();
@@ -75,6 +77,7 @@ export default function BusinessStep({ initialQuery = '', onChoose }: { initialQ
         <h2 className="font-display text-2xl font-extrabold">Find your takeaway</h2>
         <p className="text-sm text-muted mt-1">Search by name or postcode. Many takeaways are already listed and just need claiming.</p>
       </div>
+      {site?.foodbellVerification && <FoodbellShortcut onChoose={onChoose} />}
       {error && <Alert tone="danger">{error}</Alert>}
       <form onSubmit={search} className="flex gap-2 bg-card border border-line rounded-full p-1.5 pl-5 items-center field-shell">
         <SearchIcon className="w-5 h-5 text-muted flex-none" />
@@ -149,6 +152,50 @@ export default function BusinessStep({ initialQuery = '', onChoose }: { initialQ
         </button>
       </Card>
     </div>
+  );
+}
+
+/** Foodbell already knows the shop and its owner, so one line is enough to find it. */
+function FoodbellShortcut({ onChoose }: { onChoose: (choice: BusinessChoice) => Promise<void> }) {
+  const [store, setStore] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onChoose({ foodbellStore: store.trim() });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="bg-tint-blue rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
+      <div>
+        <div className="font-extrabold">Already on Foodbell?</div>
+        <p className="text-sm text-ink-soft">Nothing to fill in again. Find your store, enter the code we text you, and you’re verified.</p>
+      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <input
+          required
+          value={store}
+          onChange={(e) => setStore(e.target.value)}
+          aria-label="Shop phone number or Foodbell web address"
+          placeholder="Shop phone or yourshop.foodbell.co.uk"
+          maxLength={200}
+          className={`${inputClass} flex-1`}
+        />
+        <button type="submit" disabled={busy || store.trim().length < 4} className={`${btn.primary} flex-none`}>
+          {busy ? 'Finding…' : 'Use my Foodbell store'}
+        </button>
+      </div>
+    </form>
   );
 }
 
