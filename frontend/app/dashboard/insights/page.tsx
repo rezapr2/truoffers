@@ -107,9 +107,9 @@ export default function InsightsPage() {
 
       <section className="mt-8">
         <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
-          <SectionTitle className="mb-0">{selected?.label} per day</SectionTitle>
-          <div className="flex gap-2 flex-wrap">
-            <select value={metric} onChange={(e) => setMetric(e.target.value)} aria-label="Metric" className="bg-surface rounded-xl px-3 py-2 text-[13px] font-bold outline-none cursor-pointer">
+          <SectionTitle className="mb-0!">{selected?.label} per day</SectionTitle>
+          <div className="flex gap-2 w-full @lg:w-auto">
+            <select value={metric} onChange={(e) => setMetric(e.target.value)} aria-label="Metric" className="min-w-0 flex-1 @lg:flex-none bg-surface rounded-xl px-3 py-2 text-[13px] font-bold outline-none cursor-pointer">
               {data.metrics.map((m) => (
                 <option key={m.key} value={m.key}>
                   {m.label}
@@ -117,7 +117,7 @@ export default function InsightsPage() {
               ))}
             </select>
             {data.canExport && (
-              <select value={offerId} onChange={(e) => setOfferId(e.target.value)} aria-label="Offer" className="bg-surface rounded-xl px-3 py-2 text-[13px] font-bold outline-none cursor-pointer max-w-[240px]">
+              <select value={offerId} onChange={(e) => setOfferId(e.target.value)} aria-label="Offer" className="min-w-0 flex-1 @lg:flex-none bg-surface rounded-xl px-3 py-2 text-[13px] font-bold outline-none cursor-pointer @lg:max-w-[240px]">
                 <option value="">All offers</option>
                 {data.offers.map((o) => (
                   <option key={o._id} value={o._id}>
@@ -134,28 +134,30 @@ export default function InsightsPage() {
       {data.canExport ? (
         <section className="mt-10">
           <SectionTitle aside={<button className={btn.small} onClick={() => exportCsv('csv-offers')}><DownloadIcon className="w-3.5 h-3.5" /> CSV</button>}>By offer</SectionTitle>
-          <div className="border border-line rounded-3xl overflow-x-auto">
-            <table className="w-full text-sm min-w-[640px]">
-              <thead className="bg-surface text-[12px] uppercase tracking-wide text-muted">
+          {/* A table needs 7 figure columns: with less room each offer is a block, its figures labelled in a grid */}
+          <div className="border border-line rounded-3xl overflow-hidden">
+            <table className="w-full text-sm block @4xl:table">
+              <thead className="hidden @4xl:table-header-group bg-surface text-[12px] uppercase tracking-wide text-muted">
                 <tr>
                   <th className="text-left px-4 py-3">Offer</th>
                   {data.metrics.filter((m) => m.key !== 'profileViews' && m.key !== 'newFollowers').map((m) => (
-                    <th key={m.key} className="text-right px-3 py-3 whitespace-nowrap">
+                    <th key={m.key} className="text-right px-3 py-3">
                       {m.label}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="block @4xl:table-row-group">
                 {data.offers.map((o) => (
-                  <tr key={o._id} className="border-t border-line">
-                    <td className="px-4 py-3 font-bold">
+                  <tr key={o._id} className="grid grid-cols-3 @lg:grid-cols-4 gap-x-3 gap-y-2.5 px-4 py-4 @4xl:table-row border-t border-line @max-4xl:first:border-t-0">
+                    <td className="col-span-full wrap-anywhere @4xl:px-4 @4xl:py-3 font-bold">
                       <span className="text-primary font-display mr-2">{o.displayLabel}</span>
                       {o.title}
                     </td>
                     {data.metrics.filter((m) => m.key !== 'profileViews' && m.key !== 'newFollowers').map((m) => (
-                      <td key={m.key} className="text-right px-3 py-3">
-                        {o[m.key] ?? 0}
+                      <td key={m.key} className="@4xl:text-right @4xl:px-3 @4xl:py-3">
+                        <span className="block @4xl:hidden text-[12px] leading-snug text-muted">{m.label}</span>
+                        <span className="font-bold @4xl:font-normal">{o[m.key] ?? 0}</span>
                       </td>
                     ))}
                   </tr>

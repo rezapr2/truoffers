@@ -57,54 +57,59 @@ export default function TeamPage() {
           <SectionTitle>People</SectionTitle>
           <div className="border border-line rounded-3xl overflow-hidden">
             {data.members.map((m) => (
-              <div key={m.userId} className="flex items-center gap-4 px-5 py-4 border-t border-line first:border-t-0 flex-wrap">
+              // The person on one line and what you can do about them on the next, unless both fit
+              <div key={m.userId} className="grid grid-cols-[auto_minmax(0,1fr)] @2xl:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 @lg:gap-x-4 gap-y-3 px-4 @lg:px-5 py-4 border-t border-line first:border-t-0">
                 <div className="w-10 h-10 rounded-full bg-tint-blue text-primary font-display font-extrabold flex items-center justify-center">{m.name?.charAt(0) ?? '?'}</div>
-                <div className="flex-1 min-w-0">
+                <div className="min-w-0 wrap-anywhere">
                   <div className="font-extrabold">
                     {m.name} {m.userId === user?.id && <span className="text-muted font-semibold">(you)</span>}
                   </div>
                   <div className="text-[13px] text-muted">
-                    {m.email} · joined {date(m.addedAt)}
+                    <span className="block @3xl:inline">{m.email}</span>
+                    <span className="hidden @3xl:inline"> · </span>
+                    joined {date(m.addedAt)}
                     {m.lastLoginAt ? ` · last seen ${timeAgo(m.lastLoginAt)}` : ''}
                   </div>
                 </div>
-                {m.primary && <Tag tone="info">Primary owner</Tag>}
-                {isOwner && m.userId !== user?.id ? (
-                  <>
-                    <select
-                      value={m.role}
-                      aria-label={`Role for ${m.name}`}
-                      onChange={(e) => act(() => api(`${base}/${m.userId}`, { method: 'PATCH', body: JSON.stringify({ role: e.target.value }) }), 'Role updated.')}
-                      className="bg-surface rounded-xl px-3 py-2 text-sm font-bold outline-none cursor-pointer"
+                <div className="col-start-2 @2xl:col-start-3 flex items-center gap-2 @2xl:gap-3 flex-wrap">
+                  {m.primary && <Tag tone="info">Primary owner</Tag>}
+                  {isOwner && m.userId !== user?.id ? (
+                    <>
+                      <select
+                        value={m.role}
+                        aria-label={`Role for ${m.name}`}
+                        onChange={(e) => act(() => api(`${base}/${m.userId}`, { method: 'PATCH', body: JSON.stringify({ role: e.target.value }) }), 'Role updated.')}
+                        className="bg-surface rounded-xl px-3 py-2 text-sm font-bold outline-none cursor-pointer"
+                      >
+                        <option value="owner">Owner</option>
+                        <option value="staff">Staff</option>
+                      </select>
+                      <button className={btn.smallDanger} disabled={busy} onClick={() => confirm(`Remove ${m.name} from the team?`) && act(() => api(`${base}/${m.userId}`, { method: 'DELETE' }), 'Removed from the team.')}>
+                        Remove
+                      </button>
+                    </>
+                  ) : (
+                    <Tag>{m.role === 'owner' ? 'Owner' : 'Staff'}</Tag>
+                  )}
+                  {m.userId === user?.id && (
+                    <button
+                      className={btn.small}
+                      disabled={busy}
+                      onClick={async () => {
+                        if (!confirm(`Leave ${business.name}?`)) return;
+                        try {
+                          await api(`${base}/${m.userId}`, { method: 'DELETE' });
+                          await reloadList();
+                          router.push('/dashboard');
+                        } catch (err) {
+                          setError(errorMessage(err));
+                        }
+                      }}
                     >
-                      <option value="owner">Owner</option>
-                      <option value="staff">Staff</option>
-                    </select>
-                    <button className={btn.smallDanger} disabled={busy} onClick={() => confirm(`Remove ${m.name} from the team?`) && act(() => api(`${base}/${m.userId}`, { method: 'DELETE' }), 'Removed from the team.')}>
-                      Remove
+                      Leave
                     </button>
-                  </>
-                ) : (
-                  <Tag>{m.role === 'owner' ? 'Owner' : 'Staff'}</Tag>
-                )}
-                {m.userId === user?.id && (
-                  <button
-                    className={btn.small}
-                    disabled={busy}
-                    onClick={async () => {
-                      if (!confirm(`Leave ${business.name}?`)) return;
-                      try {
-                        await api(`${base}/${m.userId}`, { method: 'DELETE' });
-                        await reloadList();
-                        router.push('/dashboard');
-                      } catch (err) {
-                        setError(errorMessage(err));
-                      }
-                    }}
-                  >
-                    Leave
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -115,7 +120,7 @@ export default function TeamPage() {
             <Card>
               <SectionTitle>Invite someone</SectionTitle>
               <form
-                className="flex gap-3 items-end flex-wrap"
+                className="grid grid-cols-[auto_minmax(0,1fr)] @xl:grid-cols-[minmax(0,1fr)_auto_auto] gap-3 items-end"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void act(async () => {
@@ -125,8 +130,8 @@ export default function TeamPage() {
                   }, `Invitation sent to ${email}. It works for 7 days.`);
                 }}
               >
-                <Field label="Email" className="flex-1 min-w-[220px]">
-                  <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
+                <Field label="Email" className="col-span-2 @xl:col-span-1">
+                  <input type="email" autoCapitalize="none" required value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
                 </Field>
                 <Field label="Role">
                   <select value={role} onChange={(e) => setRole(e.target.value as 'staff' | 'owner')} className={inputClass}>
@@ -150,10 +155,10 @@ export default function TeamPage() {
                 <div className="flex flex-col gap-2">
                   {data.invites.map((inv) => (
                     <div key={inv._id} className="flex items-center gap-3 bg-surface rounded-2xl px-4 py-3 text-sm flex-wrap">
-                      <span className="flex-1 font-bold">{inv.email}</span>
+                      <span className="basis-full @xl:basis-0 @xl:flex-1 min-w-0 wrap-anywhere font-bold">{inv.email}</span>
                       <Tag>{inv.role}</Tag>
                       <span className="text-muted">until {date(inv.expiresAt)}</span>
-                      <button className={btn.smallDanger} onClick={() => act(() => api(`${base}/invites/${inv._id}`, { method: 'DELETE' }), 'Invitation cancelled.')}>
+                      <button className={`${btn.smallDanger} ml-auto`} onClick={() => act(() => api(`${base}/invites/${inv._id}`, { method: 'DELETE' }), 'Invitation cancelled.')}>
                         Cancel
                       </button>
                     </div>

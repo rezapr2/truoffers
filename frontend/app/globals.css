@@ -345,6 +345,40 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
+   The owner dashboard (.owner-area, app/dashboard) is run from a phone behind the counter as often as from a desk.
+   Its pages lay themselves out by the width they have (container queries), because the sidebar takes 18rem of a
+   laptop's; the rules here are the ones that depend on the screen itself. They stay out of the shared components, so
+   the admin panel and the public site keep their own sizes.
+   --------------------------------------------------------------------------- */
+.owner-area {
+  --card-pad: 1rem;
+}
+@media (width >= 40rem) {
+  .owner-area {
+    --card-pad: 1.5rem;
+  }
+}
+@media (pointer: coarse) {
+  /* Under 16px, iOS Safari zooms the page in when a field is focused, and leaves it zoomed */
+  .owner-area :is(input, select, textarea) {
+    font-size: 1rem;
+  }
+  /* Fingers need 44px; a switch has its label to tap, and .tap-overlay widens its own target */
+  .owner-area :is(button, select, input:not([type="checkbox"], [type="file"]), a.inline-flex, label.inline-flex):not([role="switch"], .tap-overlay) {
+    min-height: 2.75rem;
+  }
+  .owner-area button[aria-label]:not(.tap-overlay) {
+    min-width: 2.75rem;
+  }
+}
+/* A small round button on top of a picture: it stays small, and the area around it counts too */
+.tap-overlay::before {
+  content: "";
+  position: absolute;
+  inset: -0.5rem;
+}
+
+/* ---------------------------------------------------------------------------
    Search pills. The :focus-visible rule above is unlayered, so it beats
    Tailwind's `outline-none` on the input and draws a box inside the pill. A
    field that fills its own pill hands the ring to the pill instead, which keeps

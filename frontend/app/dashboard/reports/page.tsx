@@ -44,7 +44,7 @@ function CaseCard({ c, businessId, onChange }: { c: ReportCase; businessId: stri
   }
   return (
     <Card className="flex flex-col gap-3">
-      <div className="flex items-start gap-3 flex-wrap">
+      <div className="flex flex-col-reverse @lg:flex-row items-start gap-x-3 gap-y-2">
         <div className="flex-1 min-w-0">
           <div className="font-extrabold">{c.offer?.title}</div>
           <div className="text-[13px] text-muted">
@@ -79,8 +79,15 @@ function CaseCard({ c, businessId, onChange }: { c: ReportCase; businessId: stri
       )}
       {error && <Alert tone="danger">{error}</Alert>}
       {(c.canReply || c.canAppeal) && (
-        <div className="flex gap-2">
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={c.canReply ? 'Your reply to our team' : 'Why should we put the offer back? (one appeal)'} className={inputClass} />
+        <div className="flex flex-col @lg:flex-row @lg:items-start gap-2">
+          <textarea
+            rows={2}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            aria-label={c.canReply ? 'Your reply to our team' : 'Your appeal'}
+            placeholder={c.canReply ? 'Your reply to our team' : 'Why should we put the offer back? (one appeal)'}
+            className={`${inputClass} resize-none`}
+          />
           <button className={btn.secondary} disabled={busy || text.trim().length < 3} onClick={() => send(c.canReply ? 'reply' : 'appeal')}>
             {c.canReply ? 'Reply' : 'Appeal'}
           </button>

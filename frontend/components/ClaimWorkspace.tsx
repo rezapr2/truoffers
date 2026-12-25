@@ -119,7 +119,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
           <div className="font-display text-xl font-extrabold">{claim.business.name}</div>
           <div className="text-sm text-muted">{[claim.business.address, claim.business.town, claim.business.postcode].filter(Boolean).join(', ')}</div>
         </div>
-        <StatusPill status={claim.status} label={claim.status === 'draft' ? 'In progress' : claim.status === 'pending' ? 'In review' : undefined} />
+        <StatusPill className="self-start sm:self-auto" status={claim.status} label={claim.status === 'draft' ? 'In progress' : claim.status === 'pending' ? 'In review' : undefined} />
       </Card>
 
       {error && <Alert tone="danger">{error}</Alert>}
@@ -245,8 +245,8 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
             {claim.documents.length > 0 && (
               <ul className="flex flex-col gap-2 mb-3">
                 {claim.documents.map((doc) => (
-                  <li key={doc._id} className="flex items-center gap-3 bg-surface rounded-xl px-4 py-2.5 text-sm">
-                    <span className="flex-1 min-w-0 truncate font-bold">
+                  <li key={doc._id} className="flex items-center gap-x-4 gap-y-1 flex-wrap sm:flex-nowrap bg-surface rounded-xl px-4 py-2.5 text-sm">
+                    <span className="basis-full sm:basis-0 sm:flex-1 min-w-0 wrap-anywhere sm:truncate font-bold">
                       {DOC_TYPES.find((t) => t.value === doc.type)?.label ?? doc.type}
                       <span className="text-muted font-semibold"> · {doc.originalName}</span>
                     </span>
@@ -264,7 +264,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
             )}
             {editable && claim.documents.length < 3 && (
               <div className="flex gap-2 flex-wrap items-center">
-                <select value={docType} onChange={(e) => setDocType(e.target.value)} className={`${inputClass} w-auto`} aria-label="Document type">
+                <select value={docType} onChange={(e) => setDocType(e.target.value)} className={`${inputClass} sm:w-auto`} aria-label="Document type">
                   {DOC_TYPES.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
@@ -297,7 +297,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
             ) : (
               <div className="flex flex-col gap-4">
                 <div>
-                  <p className="text-[13px] text-muted mb-2">We email a code to an address ending in @{claim.domainCheck.domain}.</p>
+                  <p className="text-[13px] text-muted mb-2 wrap-anywhere">We email a code to an address ending in @{claim.domainCheck.domain}.</p>
                   <div className="flex gap-2 flex-wrap">
                     <input type="email" value={domainEmail} onChange={(e) => setDomainEmail(e.target.value)} placeholder={`you@${claim.domainCheck.domain}`} className={`${inputClass} max-w-xs`} />
                     <button
@@ -320,7 +320,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
                   </div>
                 </div>
                 <div>
-                  <p className="text-[13px] text-muted mb-2">Or add this tag to your homepage’s &lt;head&gt;, or put the code in a file at {claim.domainCheck.fileUrl}:</p>
+                  <p className="text-[13px] text-muted mb-2 wrap-anywhere">Or add this tag to your homepage’s &lt;head&gt;, or put the code in a file at {claim.domainCheck.fileUrl}:</p>
                   <code className="block bg-surface rounded-xl px-4 py-2.5 text-[12.5px] break-all">{claim.domainCheck.metaTag}</code>
                   <div className="flex gap-2 mt-2 flex-wrap">
                     <button className={btn.small} disabled={!!busy} onClick={() => run('meta', () => api<ClaimView>(`${base}/domain/site`, { method: 'POST', body: JSON.stringify({ method: 'meta' }) }), update)}>
@@ -361,8 +361,8 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
                   <ul className="flex flex-col gap-2 mt-3">
                     {fhrsResults.length === 0 && <li className="text-sm text-muted">Nothing found. Try a shorter name.</li>}
                     {fhrsResults.map((r) => (
-                      <li key={r.fhrsId} className="flex items-center gap-3 bg-surface rounded-xl px-4 py-2.5 text-sm">
-                        <span className="flex-1 min-w-0">
+                      <li key={r.fhrsId} className="flex items-center gap-3 flex-wrap sm:flex-nowrap bg-surface rounded-xl px-4 py-2.5 text-sm">
+                        <span className="basis-full sm:basis-0 sm:flex-1 min-w-0">
                           <strong>{r.name}</strong> <span className="text-muted">· {r.address} {r.postcode}</span>
                         </span>
                         <span className="font-bold">{r.rating}</span>
@@ -395,7 +395,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
             {claim.messages.length === 0 && <li className="text-sm text-muted">No messages yet.</li>}
           </ul>
           {editable && (
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Write a message to the moderator" className={inputClass} />
               <button className={btn.secondary} disabled={!message.trim() || !!busy} onClick={() => run('msg', () => api<ClaimView>(`${base}/messages`, { method: 'POST', body: JSON.stringify({ body: message }) }), (next) => {
                 update(next);

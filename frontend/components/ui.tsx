@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { CalendarIcon, CloseIcon } from './icons';
 
 // ---------------------------------------------------------------------------------------------------------
@@ -34,20 +34,33 @@ export function DateChip() {
   );
 }
 
-/** Soft segmented tabs: a pale pill marks the active one. */
+/** Soft segmented tabs: a pale pill marks the active one. `scroll` keeps a long set on one line on phones, to swipe through. */
 export function Tabs<T extends string>({
   tabs,
   active,
   onChange,
   counts = {},
+  scroll = false,
 }: {
   tabs: readonly { value: T; label: string }[];
   active: T;
   onChange: (value: T) => void;
   counts?: Partial<Record<T, number>>;
+  scroll?: boolean;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  // Opened on a tab further along the row: bring it into sight (sideways only, so the page doesn't move)
+  useEffect(() => {
+    const list = listRef.current;
+    const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (scroll && list && tab) list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
+  }, [scroll, active]);
   return (
-    <div className="flex gap-2 flex-wrap" role="tablist">
+    <div
+      ref={listRef}
+      className={scroll ? 'relative flex gap-2 max-sm:overflow-x-auto max-sm:-mx-5 max-sm:px-5 max-sm:py-1 no-scrollbar sm:flex-wrap' : 'flex gap-2 flex-wrap'}
+      role="tablist"
+    >
       {tabs.map((tab) => (
         <button
           key={tab.value}
@@ -55,7 +68,7 @@ export function Tabs<T extends string>({
           role="tab"
           aria-selected={active === tab.value}
           onClick={() => onChange(tab.value)}
-          className={`text-sm font-bold px-4 py-2 rounded-full transition-colors cursor-pointer ${
+          className={`text-sm font-bold px-4 py-2 rounded-full transition-colors cursor-pointer ${scroll ? 'flex-none' : ''} ${
             active === tab.value ? 'bg-tint-blue text-primary' : 'bg-card border border-line hover:border-primary'
           }`}
         >
@@ -90,29 +103,29 @@ const NOTE_TONES = { good: 'text-verified', bad: 'text-danger', neutral: 'text-m
 export function StatStrip({ stats }: { stats: Stat[] }) {
   return (
     <div className="@container">
-      <div className="grid grid-cols-2 @2xl:grid-cols-4 gap-y-6 border-y border-line py-5 @2xl:divide-x @2xl:divide-line">
+      <div className="grid grid-cols-2 @2xl:grid-cols-4 gap-x-3 @2xl:gap-x-0 gap-y-6 border-y border-line py-5 @2xl:divide-x @2xl:divide-line">
         {stats.map((stat) => {
           const Icon = stat.icon;
           const body = (
             <>
-              <span className={`w-11 h-11 rounded-full flex items-center justify-center flex-none ${TINTS[stat.tint]}`}>
+              <span className={`w-9 h-9 @md:w-11 @md:h-11 rounded-full flex items-center justify-center flex-none ${TINTS[stat.tint]}`}>
                 <Icon className="w-5 h-5" />
               </span>
               <div className="min-w-0">
                 <div className="text-[13px] text-muted leading-snug">{stat.label}</div>
                 <div className="flex items-baseline gap-2 flex-wrap">
-                  <span className="font-display text-2xl font-extrabold leading-tight">{stat.value}</span>
+                  <span className="font-display text-xl @md:text-2xl font-extrabold leading-tight">{stat.value}</span>
                   {stat.note && <span className={`text-[12px] font-bold ${NOTE_TONES[stat.note.tone]}`}>{stat.note.text}</span>}
                 </div>
               </div>
             </>
           );
           return stat.href ? (
-            <Link key={stat.label} href={stat.href} className="flex items-center gap-3 @2xl:px-5 @2xl:first:pl-0 rounded-2xl hover:bg-surface/60 transition-colors">
+            <Link key={stat.label} href={stat.href} className="flex flex-col items-start @xs:flex-row @xs:items-center gap-x-3 gap-y-2 min-w-0 @2xl:px-5 @2xl:nth-[4n+1]:pl-0 @2xl:nth-[4n]:border-r-0 rounded-2xl hover:bg-surface/60 transition-colors">
               {body}
             </Link>
           ) : (
-            <div key={stat.label} className="flex items-center gap-3 @2xl:px-5 @2xl:first:pl-0">
+            <div key={stat.label} className="flex flex-col items-start @xs:flex-row @xs:items-center gap-x-3 gap-y-2 min-w-0 @2xl:px-5 @2xl:nth-[4n+1]:pl-0 @2xl:nth-[4n]:border-r-0">
               {body}
             </div>
           );
@@ -147,7 +160,7 @@ export const inputClass =
 // ---- Layout pieces ------------------------------------------------------------------------------------
 
 export function Card({ children, className = '', padded = true }: { children: ReactNode; className?: string; padded?: boolean }) {
-  return <div className={`bg-card border border-line rounded-3xl ${padded ? 'p-6' : ''} ${className}`}>{children}</div>;
+  return <div className={`bg-card border border-line rounded-3xl ${padded ? 'p-[var(--card-pad,1.5rem)]' : ''} ${className}`}>{children}</div>;
 }
 
 export function SectionTitle({ children, aside, className = '' }: { children: ReactNode; aside?: ReactNode; className?: string }) {

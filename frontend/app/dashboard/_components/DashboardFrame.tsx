@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { WorkspaceFrame } from '@/components/AppShell';
 import BusinessSidebar from '@/components/BusinessSidebar';
 import Logo from '@/components/Logo';
+import OwnerTabBar from '@/components/OwnerTabBar';
 import { btn, Card, Spinner, StatusPill } from '@/components/ui';
-import { LogoutIcon } from '@/components/icons';
+import { BellIcon, LogoutIcon } from '@/components/icons';
+import { api } from '@/lib/api';
 import { isStaff, useAuth } from '@/lib/auth-context';
 import { BusinessProvider, useBusiness } from '@/lib/business-context';
 import { useApi } from '@/lib/hooks';
@@ -58,12 +60,42 @@ function NoBusiness() {
   );
 }
 
+/** Notifications, with how many are unread: in the header on phones, where the sidebar is a tap away. */
+function NotificationsLink({ unread }: { unread: number }) {
+  return (
+    <Link
+      href="/dashboard/notifications"
+      aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
+      className="relative w-11 h-11 rounded-2xl bg-surface flex items-center justify-center"
+    >
+      <BellIcon className="w-5 h-5" />
+      {unread > 0 && (
+        <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-sun text-[#43310A] text-[11px] font-extrabold inline-flex items-center justify-center">
+          {unread > 99 ? '99+' : unread}
+        </span>
+      )}
+    </Link>
+  );
+}
+
 function Frame({ children }: { children: React.ReactNode }) {
   const { businesses, loading, business } = useBusiness();
   const pathname = usePathname();
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    void api<{ count: number }>('/notifications/unread-count').then((r) => setUnread(r.count)).catch(() => {});
+  }, [pathname]);
   if (loading && !business) return <Spinner />;
   if (businesses.length === 0 && pathname !== '/dashboard/notifications') return <NoBusiness />;
-  return <WorkspaceFrame sidebar={(close) => <BusinessSidebar onNavigate={close} />}>{children}</WorkspaceFrame>;
+  return (
+    <WorkspaceFrame
+      sidebar={(close) => <BusinessSidebar unread={unread} onNavigate={close} />}
+      headerActions={<NotificationsLink unread={unread} />}
+      tabBar={({ open, show }) => <OwnerTabBar menuOpen={open} onOpenMenu={show} />}
+    >
+      {children}
+    </WorkspaceFrame>
+  );
 }
 
 /** Suppliers keep their lead inbox (supplier dashboards wait for phase 2). */
@@ -104,10 +136,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [loading, user, router, pathname]);
 
   if (loading || !user || (isStaff(user) && !user.impersonatedBy)) return <Spinner />;
-  if (user.role === 'supplier') return <SupplierDashboard />;
+  // .owner-area: touch sizes and card padding for this area only (globals.css)
   return (
-    <BusinessProvider>
-      <Frame>{children}</Frame>
-    </BusinessProvider>
+    <div className="owner-area">
+      {user.role === 'supplier' ? (
+        <SupplierDashboard />
+      ) : (
+        <BusinessProvider>
+          <Frame>{children}</Frame>
+        </BusinessProvider>
+      )}
+    </div>
   );
 }

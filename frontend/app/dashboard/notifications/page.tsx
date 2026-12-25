@@ -30,24 +30,26 @@ export default function NotificationsPage() {
       ) : (
         <ul className="border border-line rounded-3xl overflow-hidden">
           {data.map((n) => (
-            <li key={n._id} className={`flex gap-4 px-5 py-4 border-t border-line first:border-t-0 ${n.readAt ? '' : 'bg-tint-blue/40'}`}>
+            <li key={n._id} className={`flex gap-3 @lg:gap-4 px-4 @lg:px-5 py-4 border-t border-line first:border-t-0 ${n.readAt ? '' : 'bg-tint-blue/40'}`}>
               <span className={`w-10 h-10 rounded-full flex items-center justify-center flex-none ${n.readAt ? 'bg-surface text-muted' : 'bg-primary text-white'}`}>
                 <BellIcon className="w-5 h-5" />
               </span>
-              <div className="flex-1 min-w-0">
-                <div className="font-extrabold">{n.title}</div>
-                {n.body && <div className="text-sm text-ink-soft mt-0.5">{n.body}</div>}
-                <div className="text-[12px] text-muted mt-1">{dateTime(n.createdAt)}</div>
+              <div className="flex-1 min-w-0 flex flex-col @lg:flex-row items-start @lg:items-center gap-x-4 gap-y-2.5">
+                <div className="flex-1 min-w-0 wrap-anywhere">
+                  <div className="font-extrabold">{n.title}</div>
+                  {n.body && <div className="text-sm text-ink-soft mt-0.5">{n.body}</div>}
+                  <div className="text-[12px] text-muted mt-1">{dateTime(n.createdAt)}</div>
+                </div>
+                {n.link && (
+                  <Link
+                    href={n.link}
+                    onClick={() => !n.readAt && void api('/notifications/read', { method: 'POST', body: JSON.stringify({ ids: [n._id] }) })}
+                    className={btn.small}
+                  >
+                    Open
+                  </Link>
+                )}
               </div>
-              {n.link && (
-                <Link
-                  href={n.link}
-                  onClick={() => !n.readAt && void api('/notifications/read', { method: 'POST', body: JSON.stringify({ ids: [n._id] }) })}
-                  className={`${btn.small} self-center`}
-                >
-                  Open
-                </Link>
-              )}
             </li>
           ))}
         </ul>

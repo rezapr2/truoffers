@@ -58,14 +58,14 @@ function FoundOnYourWebsite({ businessId, onChange }: { businessId: string; onCh
 
   if (!pending?.length) return null;
   return (
-    <div className="bg-peach-2/60 border border-primary/15 rounded-3xl p-6 flex flex-col gap-4 mb-6">
+    <div className="bg-peach-2/60 border border-primary/15 rounded-3xl p-4 sm:p-6 flex flex-col gap-4 mb-6">
       <div>
         <h3 className="font-display text-lg font-extrabold">Offers found on your website</h3>
         <p className="text-[13px] text-ink-soft">Confirm the ones that are right and they’ll be published as yours; you can edit them afterwards.</p>
       </div>
       {error && <Alert tone="danger">{error}</Alert>}
       {pending.map((item) => (
-        <div key={item._id} className="bg-card border border-line rounded-2xl px-5 py-4 flex flex-col md:flex-row md:items-center gap-4">
+        <div key={item._id} className="bg-card border border-line rounded-2xl px-4 @lg:px-5 py-4 flex flex-col @xl:flex-row @xl:items-center gap-4">
           <div className="flex-1 min-w-0">
             <div className="font-extrabold">{item.title}</div>
             <div className="text-[13px] text-muted">
@@ -94,26 +94,34 @@ function FoundOnYourWebsite({ businessId, onChange }: { businessId: string; onCh
 }
 
 function RowMenu({ offer, qr, onAction }: { offer: Offer; qr: boolean; onAction: (action: string) => void }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'down' | 'up' | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(null);
+    const escape = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(null);
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', escape);
+    };
   }, [open]);
-  const item = 'w-full text-left px-4 py-2 text-sm font-bold hover:bg-surface cursor-pointer';
+  // Low on the screen it opens upwards, clear of the edge and of the tab bar on phones
+  const toggle = () => setOpen(open ? null : window.innerHeight - ref.current!.getBoundingClientRect().bottom < 320 ? 'up' : 'down');
+  const item = 'w-full text-left px-4 py-2 pointer-coarse:py-3 text-sm font-bold hover:bg-surface cursor-pointer';
   const pick = (action: string) => {
-    setOpen(false);
+    setOpen(null);
     onAction(action);
   };
   return (
-    <div className="relative" ref={ref}>
-      <button aria-label="More actions" aria-expanded={open} onClick={() => setOpen(!open)} className="w-9 h-9 rounded-full border border-line flex items-center justify-center hover:border-primary cursor-pointer">
+    // At the right-hand edge on phones too: the menu opens leftwards from here, and would leave the screen otherwise
+    <div className="relative ml-auto @xl:ml-0" ref={ref}>
+      <button aria-label="More actions" aria-expanded={!!open} onClick={toggle} className="w-9 h-9 rounded-full border border-line flex items-center justify-center hover:border-primary cursor-pointer">
         <MoreIcon className="w-4 h-4" />
       </button>
       {open && (
-        <div className="absolute right-0 top-11 z-20 w-48 bg-card border border-line rounded-2xl shadow-lg py-2">
+        <div className={`absolute right-0 z-20 w-56 bg-card border border-line rounded-2xl shadow-lg py-2 ${open === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'}`}>
           {['active', 'scheduled'].includes(offer.status) && (
             <button className={item} onClick={() => pick('pause')}>
               Pause
@@ -207,7 +215,7 @@ function OffersInner() {
     >
       <FoundOnYourWebsite businessId={business._id} onChange={refresh} />
       <div className="mb-5">
-        <Tabs tabs={TABS} active={tab} counts={data?.counts as Partial<Record<Tab, number>>} onChange={(value) => router.replace(`/dashboard/offers?tab=${value}`)} />
+        <Tabs scroll tabs={TABS} active={tab} counts={data?.counts as Partial<Record<Tab, number>>} onChange={(value) => router.replace(`/dashboard/offers?tab=${value}`)} />
       </div>
       <Feedback error={error} notice={notice} className="mb-4" />
 
@@ -221,19 +229,25 @@ function OffersInner() {
           {tab === 'live' ? 'Your first offer is the fastest way to get found.' : 'Offers in this state will show up here.'}
         </EmptyState>
       ) : (
-        <div className="border border-line rounded-3xl overflow-hidden">
-          <div className="hidden md:grid grid-cols-[minmax(0,1fr)_110px_120px_150px] gap-4 px-5 py-3 bg-surface text-[12px] font-extrabold uppercase tracking-wide text-muted">
+        // Not overflow-hidden: a row's menu reaches past the end of the list
+        <div className="border border-line rounded-3xl">
+          <div className="hidden @3xl:grid grid-cols-[minmax(0,1fr)_110px_120px_200px] gap-4 px-5 py-3 bg-surface rounded-t-3xl text-[12px] font-extrabold uppercase tracking-wide text-muted">
             <span>Offer</span>
             <span>Views / clicks</span>
             <span>Status</span>
             <span className="text-right">Actions</span>
           </div>
           {data.offers.map((offer) => (
-            <div key={offer._id} className="grid md:grid-cols-[minmax(0,1fr)_110px_120px_150px] gap-3 md:gap-4 px-5 py-4 border-t border-line first:border-t-0 md:first:border-t items-center">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
+            <div
+              key={offer._id}
+              // Narrow: a card with its status in the corner, then the figures and the buttons. Wide: a table row.
+              className="grid grid-cols-1 @xl:grid-cols-[minmax(0,1fr)_auto] @3xl:grid-cols-[minmax(0,1fr)_110px_120px_200px] gap-x-4 gap-y-3 px-4 @lg:px-5 py-4 border-t border-line @max-3xl:nth-2:border-t-0 items-center"
+            >
+              <div className="min-w-0 wrap-anywhere @xl:col-span-2 @3xl:col-span-1">
+                <div className="flex items-center gap-x-2 gap-y-1 flex-wrap">
                   <span className="font-display font-extrabold text-primary">{offer.displayLabel}</span>
-                  <span className="font-extrabold truncate">{offer.title}</span>
+                  <StatusPill status={offer.status} className="ml-auto @3xl:hidden" />
+                  <span className="w-full @3xl:w-auto font-extrabold line-clamp-2">{offer.title}</span>
                 </div>
                 <div className="text-[13px] text-muted mt-0.5">
                   {OFFER_TYPE_LABELS[offer.discountType] ?? offer.discountType} · {offerSummary(offer)}
@@ -261,12 +275,16 @@ function OffersInner() {
                 {offer.sourceChanged && <div className="text-[13px] font-bold text-star mt-1">Your website now shows something different from this offer.</div>}
               </div>
               <div className="text-sm font-bold">
-                {offer.impressions} <span className="text-muted font-semibold">/ {offer.orderClicks}</span>
+                {offer.impressions}
+                <span className="@3xl:hidden text-muted font-semibold"> {offer.impressions === 1 ? 'view' : 'views'} · </span>
+                <span className="hidden @3xl:inline text-muted font-semibold"> / </span>
+                <span className="@3xl:text-muted @3xl:font-semibold">{offer.orderClicks}</span>
+                <span className="@3xl:hidden text-muted font-semibold"> {offer.orderClicks === 1 ? 'click' : 'clicks'}</span>
               </div>
-              <div>
+              <div className="hidden @3xl:block">
                 <StatusPill status={offer.status} />
               </div>
-              <div className="flex md:justify-end items-center gap-2">
+              <div className="flex @xl:justify-end items-center gap-2">
                 {offer.status === 'active' && canPromote && (
                   <Link href={`/dashboard/promote?offer=${offer._id}`} className={btn.smallPrimary}>
                     Promote

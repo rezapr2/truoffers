@@ -42,10 +42,10 @@ export default function LeadsTab() {
     <div className="flex flex-col gap-4">
       <h2 className="font-display text-xl font-extrabold">Lead inbox ({leads.length})</h2>
       {leads.map((lead) => (
-        <div key={lead._id} className="bg-card border border-line rounded-2xl p-6">
+        <div key={lead._id} className="bg-card border border-line rounded-2xl p-4 sm:p-6">
           <div className="flex items-center gap-3 flex-wrap mb-2">
             <span className="font-extrabold">{lead.contactName}</span>
-            <a href={`mailto:${lead.contactEmail}`} className="text-sm font-bold text-primary">
+            <a href={`mailto:${lead.contactEmail}`} className="min-w-0 wrap-anywhere text-sm font-bold text-primary">
               {lead.contactEmail}
             </a>
             {lead.contactPhone && <span className="text-sm font-semibold text-muted">{lead.contactPhone}</span>}
@@ -56,7 +56,7 @@ export default function LeadsTab() {
               {new Date(lead.createdAt).toLocaleDateString('en-GB')}
             </span>
           </div>
-          <p className="text-[15px] font-semibold text-ink-soft mb-4">{lead.message}</p>
+          <p className="text-[15px] font-semibold text-ink-soft mb-4 wrap-anywhere">{lead.message}</p>
           <div className="flex gap-2 flex-wrap">
             {STATUSES.map((s) => (
               <button

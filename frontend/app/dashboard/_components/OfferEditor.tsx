@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { api, ApiError, assetUrl, upload } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useBusiness } from '@/lib/business-context';
@@ -150,7 +150,7 @@ function Preview({ form, businessName, level, orderUrl }: { form: FormState; bus
           ? 'Call and mention TruOffers'
           : 'Show this screen in store';
   return (
-    <div className="lg:sticky lg:top-8">
+    <div className="max-w-md @3xl:max-w-none @3xl:sticky @3xl:top-20 lg:top-8">
       <div className="text-[12px] font-extrabold uppercase tracking-wide text-muted mb-2">Preview</div>
       <div className="bg-card border border-line rounded-3xl p-3 shadow-sm">
         <div className="relative h-36 rounded-2xl bg-sun-soft flex items-center justify-center px-4 text-center overflow-hidden">
@@ -190,9 +190,14 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
   const [step, setStepState] = useState(0);
   // Ticks only for steps already looked at (an existing offer has been through them all)
   const [furthest, setFurthest] = useState(offer ? 3 : 0);
+  const topRef = useRef<HTMLDivElement>(null);
   const setStep = (next: number) => {
     setStepState(next);
     setFurthest((f) => Math.max(f, next));
+    // "Next" is at the end of the step before, on a phone well down the page: start the new one from its top
+    requestAnimationFrame(() => {
+      if ((topRef.current?.getBoundingClientRect().top ?? 0) < 0) topRef.current?.scrollIntoView({ block: 'start' });
+    });
   };
   const [busy, setBusy] = useState<'save' | 'submit' | 'photo' | 'ai' | null>(null);
   const [error, setError] = useState<ApiError | Error | null>(null);
@@ -325,20 +330,21 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
   const code = error instanceof ApiError ? error.code : undefined;
 
   return (
-    <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-8">
-      <div className="min-w-0">
-        {/* Steps */}
-        <ol className="flex gap-2 flex-wrap mb-6">
+    <div ref={topRef} className="grid @3xl:grid-cols-[minmax(0,1fr)_320px] gap-8 items-start scroll-mt-20 lg:scroll-mt-6">
+      <div className="@container min-w-0">
+        {/* Steps: numbers over their names where the four don't fit side by side */}
+        <ol className="grid grid-cols-4 gap-1.5 @xl:flex @xl:gap-2 mb-5 @xl:mb-6">
           {STEPS.map((label, i) => (
             <li key={label}>
               <button
                 type="button"
+                aria-current={step === i ? 'step' : undefined}
                 onClick={() => setStep(i)}
-                className={`flex items-center gap-2 text-sm font-bold px-3.5 py-2 rounded-full cursor-pointer ${
+                className={`w-full h-full flex flex-col @xl:flex-row items-center gap-1 @xl:gap-2 text-[12px] leading-tight @xl:text-sm font-bold px-1 @xl:px-3.5 py-2 rounded-2xl @xl:rounded-full cursor-pointer ${
                   step === i ? 'bg-tint-blue text-primary' : stepErrors[i] ? 'bg-card border border-line text-muted' : 'bg-card border border-line'
                 }`}
               >
-                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[12px] ${step === i ? 'bg-primary text-white' : !stepErrors[i] && i <= furthest ? 'bg-verified/15 text-verified' : 'bg-page'}`}>
+                <span className={`w-6 h-6 flex-none rounded-full flex items-center justify-center text-[12px] ${step === i ? 'bg-primary text-white' : !stepErrors[i] && i <= furthest ? 'bg-verified/15 text-verified' : 'bg-page'}`}>
                   {!stepErrors[i] && step !== i && i <= furthest ? <CheckIcon className="w-3.5 h-3.5" /> : i + 1}
                 </span>
                 {label}
@@ -360,7 +366,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
         <Card className="flex flex-col gap-5">
           {step === 0 && (
             <>
-              <div className="grid sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 @lg:grid-cols-3 gap-2.5 @lg:gap-3">
                 {TYPES.map((t) => (
                   <button
                     key={t.value}
@@ -369,7 +375,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                       // A delivery- or collection-only deal type sets "Available for" to match
                       setForm((f) => ({ ...f, discountType: t.value, ...(CHANNEL_FOR_TYPE[t.value] ?? {}) }))
                     }
-                    className={`text-left rounded-2xl border p-4 cursor-pointer transition-colors ${form.discountType === t.value ? 'border-primary bg-tint-blue' : 'border-line hover:border-primary'}`}
+                    className={`text-left rounded-2xl border p-3 @lg:p-4 cursor-pointer transition-colors ${form.discountType === t.value ? 'border-primary bg-tint-blue' : 'border-line hover:border-primary'}`}
                   >
                     <div className="text-2xl mb-1 h-8 flex items-center">{t.icon}</div>
                     <div className="font-extrabold">{t.label}</div>
@@ -383,7 +389,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                   hint={form.discountType === 'percent' ? 'Discounts above 70% are checked by a moderator.' : undefined}
                   required
                 >
-                  <input type="number" min={0} step={form.discountType === 'percent' ? 1 : 0.5} value={form.value} onChange={(e) => set('value', e.target.value)} className={`${inputClass} max-w-[200px]`} />
+                  <input type="number" inputMode="decimal" min={0} step={form.discountType === 'percent' ? 1 : 0.5} value={form.value} onChange={(e) => set('value', e.target.value)} className={`${inputClass} max-w-[200px]`} />
                 </Field>
               )}
               <label className="flex items-center gap-2.5 text-sm font-extrabold cursor-pointer">
@@ -401,7 +407,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
           {step === 1 && (
             <>
               <Field label="Title" required hint="What customers get, in a few words: “20% off orders over £15”.">
-                <div className="flex gap-2">
+                <div className="flex flex-col @md:flex-row gap-2">
                   <input value={form.title} maxLength={120} onChange={(e) => set('title', e.target.value)} className={inputClass} placeholder="e.g. 20% off orders over £15" />
                   {flags?.aiOfferWriter && (
                     <button type="button" onClick={writeWithAi} disabled={busy === 'ai'} className={`${btn.secondary} whitespace-nowrap`}>
@@ -422,9 +428,9 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
               <Field label="Terms" hint="e.g. Not valid with other offers. One per order.">
                 <textarea rows={2} maxLength={600} value={form.terms} onChange={(e) => set('terms', e.target.value)} className={`${inputClass} resize-none`} />
               </Field>
-              <div className="grid sm:grid-cols-2 gap-4">
+              <div className="grid @lg:grid-cols-2 gap-4">
                 <Field label="Minimum order (£)" hint="Leave empty for none.">
-                  <input type="number" min={0} step={0.5} value={form.minOrder} onChange={(e) => set('minOrder', e.target.value)} className={inputClass} />
+                  <input type="number" inputMode="decimal" min={0} step={0.5} value={form.minOrder} onChange={(e) => set('minOrder', e.target.value)} className={inputClass} />
                 </Field>
                 <Field label="Badge text" hint={`Shown big on the card, up to ${DISPLAY_LABEL_MAX} characters. Default: “${autoLabel(form)}”`}>
                   <input value={form.displayLabel} maxLength={DISPLAY_LABEL_MAX} onChange={(e) => set('displayLabel', e.target.value)} className={inputClass} placeholder={autoLabel(form)} />
@@ -484,7 +490,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
 
           {step === 2 && (
             <>
-              <div className="grid sm:grid-cols-2 gap-3">
+              <div className="grid @lg:grid-cols-2 gap-2.5 @lg:gap-3">
                 {REDEEM.map((r) => {
                   const locked = r.value === 'code' && !flags?.couponCodes && offer?.redemptionType !== 'code';
                   return (
@@ -511,7 +517,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                   label="Link to your ordering page"
                   hint={business.orderUrl ? `Leave empty to use your order link (${business.orderUrl}). It must be your own website or a known ordering provider, or a moderator checks it.` : 'It must be your own website or a known ordering provider (e.g. Foodbell), or a moderator checks it.'}
                 >
-                  <input value={form.redemptionUrl} onChange={(e) => set('redemptionUrl', e.target.value)} className={inputClass} placeholder="https://" />
+                  <input type="url" inputMode="url" autoCapitalize="none" value={form.redemptionUrl} onChange={(e) => set('redemptionUrl', e.target.value)} className={inputClass} placeholder="https://" />
                 </Field>
               )}
               {form.redemptionType === 'phone' && !business.phone && <Alert tone="warning">Add your phone number to your profile so customers can call.</Alert>}
@@ -520,7 +526,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
 
           {step === 3 && (
             <>
-              <div className="grid sm:grid-cols-2 gap-4">
+              <div className="grid @lg:grid-cols-2 gap-4">
                 <Field label="Starts" hint={flags?.scheduledOffers ? 'Leave empty to start as soon as it’s approved.' : `Scheduling for later is on Standard and above.`}>
                   <input type="date" value={form.startsAt} min={ukDateInputValue(new Date())} disabled={!flags?.scheduledOffers} onChange={(e) => set('startsAt', e.target.value)} className={inputClass} />
                 </Field>
@@ -543,7 +549,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                 </Alert>
               )}
               <Field label="Days of the week" hint="Leave all off for every day.">
-                <div className="flex gap-2 flex-wrap">
+                <div className="grid grid-cols-7 gap-1 @md:flex @md:gap-2 @md:flex-wrap">
                   {WEEKDAYS.map((d) => {
                     const on = form.eligibleWeekdays.includes(d);
                     return (
@@ -552,7 +558,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                         type="button"
                         aria-pressed={on}
                         onClick={() => set('eligibleWeekdays', on ? form.eligibleWeekdays.filter((x) => x !== d) : [...form.eligibleWeekdays, d])}
-                        className={`w-14 py-2 rounded-xl text-sm font-bold border cursor-pointer ${on ? 'bg-primary text-white border-primary' : 'border-line hover:border-primary'}`}
+                        className={`@md:w-14 py-2 rounded-xl text-[13px] @md:text-sm font-bold border cursor-pointer ${on ? 'bg-primary text-white border-primary' : 'border-line hover:border-primary'}`}
                       >
                         {WEEKDAY_LABELS[d]}
                       </button>
@@ -560,15 +566,15 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                   })}
                 </div>
               </Field>
-              <div className="grid sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-2 @lg:grid-cols-3 gap-4">
                 <Field label="From (time)">
                   <input type="time" value={form.dailyStartTime} onChange={(e) => set('dailyStartTime', e.target.value)} className={inputClass} />
                 </Field>
                 <Field label="Until (time)">
                   <input type="time" value={form.dailyEndTime} onChange={(e) => set('dailyEndTime', e.target.value)} className={inputClass} />
                 </Field>
-                <Field label="Usage cap" hint="Total redemptions; empty = no cap.">
-                  <input type="number" min={0} value={form.maxRedemptions} onChange={(e) => set('maxRedemptions', e.target.value)} className={inputClass} />
+                <Field label="Usage cap" hint="Total redemptions; empty = no cap." className="col-span-2 @lg:col-span-1">
+                  <input type="number" inputMode="numeric" min={0} value={form.maxRedemptions} onChange={(e) => set('maxRedemptions', e.target.value)} className={inputClass} />
                 </Field>
               </div>
             </>
@@ -578,16 +584,16 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
 
           <div className="flex items-center gap-3 flex-wrap pt-2 border-t border-line">
             {step > 0 && (
-              <button type="button" className={btn.secondary} onClick={() => setStep(step - 1)}>
+              <button type="button" className={`${btn.secondary} @max-md:flex-1`} onClick={() => setStep(step - 1)}>
                 ← Back
               </button>
             )}
             {step < STEPS.length - 1 ? (
-              <button type="button" className={btn.primary} onClick={() => setStep(step + 1)}>
+              <button type="button" className={`${btn.primary} @max-md:flex-1`} onClick={() => setStep(step + 1)}>
                 Next →
               </button>
             ) : (
-              <button type="button" className={btn.primary} disabled={!!busy} onClick={() => save(true)}>
+              <button type="button" className={`${btn.primary} @max-md:flex-1`} disabled={!!busy} onClick={() => save(true)}>
                 {busy === 'submit' ? 'Saving…' : submitLabel}
               </button>
             )}
@@ -596,7 +602,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                 {busy === 'save' ? 'Saving…' : 'Save draft'}
               </button>
             )}
-            <Link href="/dashboard/offers" className="text-sm font-bold text-muted ml-auto">
+            <Link href="/dashboard/offers" className="text-sm font-bold text-muted ml-auto py-3 -my-3">
               Cancel
             </Link>
           </div>

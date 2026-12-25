@@ -2,8 +2,6 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useBusiness } from '@/lib/business-context';
 import Logo from './Logo';
@@ -61,15 +59,10 @@ const ITEMS: Item[] = [
   { href: '/dashboard/support', label: 'Support', icon: HelpIcon },
 ];
 
-export default function BusinessSidebar({ onNavigate }: { onNavigate?: () => void }) {
+export default function BusinessSidebar({ unread, onNavigate }: { unread: number; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { logout } = useAuth();
   const { businesses, business, select, isOwner, manage } = useBusiness();
-  const [unread, setUnread] = useState(0);
-
-  useEffect(() => {
-    void api<{ count: number }>('/notifications/unread-count').then((r) => setUnread(r.count)).catch(() => {});
-  }, [pathname]);
 
   const items = ITEMS.filter((item) => !item.ownerOnly || isOwner || manage?.myRole === 'staff_override');
   const active = (item: Item) => (item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`));

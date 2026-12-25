@@ -29,13 +29,13 @@ function Other({ flash = false }: { flash?: boolean }) {
 function Yours({ label, businessName, inRow = false, clock = false }: { label: string; businessName: string; inRow?: boolean; clock?: boolean }) {
   return (
     <div className={`relative rounded-lg bg-card border-2 border-primary p-1.5 shadow-sm ${inRow ? 'w-[78%] flex-none' : ''}`}>
-      <span className="absolute -top-2.5 right-1.5 rounded-full bg-sun text-[#43310A] text-[9px] leading-none font-extrabold px-1.5 py-[3px]">Your offer</span>
+      <span className="absolute -top-2.5 right-1.5 rounded-full bg-sun text-[#43310A] text-[9px] leading-none font-extrabold px-1.5 py-[3px] whitespace-nowrap">Your offer</span>
       <div className="font-display text-[13px] leading-tight font-extrabold text-primary truncate">{label}</div>
       <div className="text-[9.5px] leading-tight font-bold truncate">{businessName}</div>
-      <div className="mt-1 flex items-center justify-between gap-1 text-[8.5px] leading-none font-extrabold">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[8.5px] leading-none font-extrabold">
         <span className="uppercase tracking-wide text-muted">Promoted</span>
         {clock && (
-          <span className="inline-flex items-center gap-0.5 text-danger">
+          <span className="inline-flex items-center gap-0.5 text-danger whitespace-nowrap">
             <ClockIcon className="w-2.5 h-2.5" />
             2h 15m
           </span>

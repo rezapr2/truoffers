@@ -47,9 +47,9 @@ export default function VerificationPage() {
 
   return (
     <DashboardPage title="Verification" subtitle={<VerifiedBadge level={level} />}>
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-8">
+      <div className="grid @lg:grid-cols-2 @min-[52rem]:grid-cols-4 gap-2.5 @lg:gap-3 mb-6 @lg:mb-8">
         {LEVELS.map((l) => (
-          <div key={l.level} className={`rounded-2xl p-4 border ${level === l.level ? 'border-primary bg-tint-blue' : level > l.level ? 'border-line bg-surface' : 'border-line'}`}>
+          <div key={l.level} className={`rounded-2xl px-4 py-3 @lg:py-4 border ${level === l.level ? 'border-primary bg-tint-blue' : level > l.level ? 'border-line bg-surface' : 'border-line'}`}>
             <div className="text-[12px] font-extrabold text-muted">Level {l.level}</div>
             <div className="font-extrabold">{l.title}</div>
             <div className="text-[12.5px] text-muted mt-1">{l.text}</div>
@@ -111,7 +111,7 @@ export default function VerificationPage() {
                 <div className="text-[12px] text-muted mb-2">Requested {date(c.createdAt)}</div>
                 <ul className="text-sm flex flex-col gap-1">
                   {c.changes.map((f) => (
-                    <li key={f.field}>
+                    <li key={f.field} className="wrap-anywhere">
                       <strong>{FIELD_LABELS[f.field] ?? f.field}:</strong> <span className="line-through text-muted">{String(f.from ?? '—')}</span> → {String(f.to ?? '—')}
                     </li>
                   ))}

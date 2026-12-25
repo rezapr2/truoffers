@@ -11,7 +11,7 @@ import { date, humanise, money } from '@/lib/format';
 import type { Boost, BoostPlace, Category, Offer, PromotionBooking, PromotionProduct } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, SectionTitle, Spinner, StatusPill, Toggle } from '@/components/ui';
 import PlacementPreview from '../_components/PlacementPreview';
-import { DashboardPage, OwnerOnly } from '../_components/shared';
+import { DashboardPage, List, ListRow, OwnerOnly } from '../_components/shared';
 
 interface Data {
   items: PromotionBooking[];
@@ -173,19 +173,19 @@ function PromoteInner() {
             </Alert>
           )}
 
-          <div className={`grid gap-3 ${data.products.length === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'}`}>
+          <div className={`grid gap-3 ${data.products.length === 4 ? '@lg:grid-cols-2 @min-[52rem]:grid-cols-4' : '@lg:grid-cols-3'}`}>
             {data.products.map((p) => (
               <button
                 key={p.key}
                 type="button"
                 onClick={() => setProductKey(p.key)}
                 aria-pressed={productKey === p.key}
-                className={`text-left rounded-2xl border p-4 cursor-pointer transition-colors flex sm:flex-col items-start gap-4 sm:gap-3 ${productKey === p.key ? 'border-primary bg-tint-blue' : 'border-line hover:border-primary'}`}
+                className={`text-left rounded-2xl border p-4 cursor-pointer transition-colors flex @lg:flex-col items-start gap-4 @lg:gap-3 ${productKey === p.key ? 'border-primary bg-tint-blue' : 'border-line hover:border-primary'}`}
               >
                 <PlacementPreview
                   placement={p.key}
                   example={{ label: offer?.displayLabel ?? '20% off', businessName: business.name, area: place || 'Your area', cuisine }}
-                  className="w-36 flex-none sm:w-full sm:max-w-[13rem] sm:self-center"
+                  className="w-36 flex-none @lg:w-full @lg:max-w-[13rem] @lg:self-center"
                 />
                 <div className="min-w-0">
                   <div className="font-extrabold">{p.name}</div>
@@ -201,8 +201,8 @@ function PromoteInner() {
             <Alert tone="info" action={<Link href="/dashboard/offers/new" className={btn.small}>Post an offer</Link>}>Promote unlocks once you have a live offer.</Alert>
           ) : (
             product && (
-              <Card className="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-6">
-                <div className="flex flex-col gap-4">
+              <Card className="grid @3xl:grid-cols-[minmax(0,1fr)_300px] gap-6">
+                <div className="@container min-w-0 flex flex-col gap-4">
                   {where && (
                     <p className="text-sm text-ink-soft">
                       {where.text}{' '}
@@ -242,8 +242,8 @@ function PromoteInner() {
                       </select>
                     </Field>
                   )}
-                  <div className="grid sm:grid-cols-3 gap-3">
-                    <Field label="Start">
+                  <div className="grid grid-cols-2 @md:grid-cols-3 gap-3">
+                    <Field label="Start" className="col-span-2 @md:col-span-1">
                       <input type="date" value={startsAt} min={ukDateInputValue(new Date())} onChange={(e) => setStartsAt(e.target.value)} className={inputClass} />
                     </Field>
                     <Field label="Length">
@@ -256,14 +256,14 @@ function PromoteInner() {
                       </select>
                     </Field>
                     <Field label="How many">
-                      <input type="number" min={1} max={unit === 'day' ? 30 : 8} value={quantity} onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))} className={inputClass} />
+                      <input type="number" inputMode="numeric" min={1} max={unit === 'day' ? 30 : 8} value={quantity} onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))} className={inputClass} />
                     </Field>
                   </div>
                   {data.credits.allowance > 0 && productKey === 'top_of_search' && (
                     <Toggle checked={useCredit && canUseCredit} disabled={!canUseCredit} onChange={setUseCredit} label="Use my free Top-of-search week" hint={canUseCredit ? 'One week, no charge.' : 'Available for one week of Top of search.'} />
                   )}
                 </div>
-                <aside className="bg-surface rounded-2xl p-5 flex flex-col gap-3">
+                <aside className="bg-surface rounded-2xl p-4 @lg:p-5 flex flex-col gap-3">
                   {checkError ? (
                     <Alert tone="warning">{checkError}</Alert>
                   ) : availability ? (
@@ -285,7 +285,7 @@ function PromoteInner() {
                             key={d.date}
                             title={`${d.date}: ${d.free} free`}
                             onClick={() => setStartsAt(d.date)}
-                            className={`h-7 rounded-md text-[10px] font-bold cursor-pointer ${d.date === startsAt ? 'ring-2 ring-primary' : ''} ${d.free === 0 ? 'bg-danger/15 text-danger' : 'bg-verified/15 text-verified'}`}
+                            className={`h-7 rounded-md text-[10px] pointer-coarse:text-[13px] font-bold cursor-pointer ${d.date === startsAt ? 'ring-2 ring-primary' : ''} ${d.free === 0 ? 'bg-danger/15 text-danger' : 'bg-verified/15 text-verified'}`}
                           >
                             {Number(d.date.slice(8))}
                           </button>
@@ -319,36 +319,41 @@ function PromoteInner() {
             {data.items.length + data.boosts.length === 0 ? (
               <p className="text-sm text-muted">No promotions yet.</p>
             ) : (
-              <div className="border border-line rounded-3xl overflow-hidden">
+              <List>
                 {data.boosts.map((b) => {
                   const now = new Date().toISOString();
                   const status = b.stoppedAt || b.endsAt <= now ? 'ended' : b.startsAt > now ? 'scheduled' : 'active';
                   return (
-                    <div key={b._id} className="flex items-center gap-4 px-5 py-3 border-t border-line first:border-t-0 text-sm flex-wrap">
-                      <span className="font-bold w-40">From TruOffers</span>
-                      <span className="flex-1 min-w-0 truncate">{b.offerId?.title ?? business.name}</span>
-                      <span className="text-muted">{b.places.map((p) => BOOST_PLACES[p]).join(', ')}</span>
-                      <span className="text-muted">{date(b.startsAt, { day: 'numeric', month: 'short' })} – {date(b.stoppedAt ?? b.endsAt, { day: 'numeric', month: 'short' })}</span>
-                      <StatusPill status={status} />
-                    </div>
+                    <ListRow
+                      key={b._id}
+                      lead="From TruOffers"
+                      title={b.offerId?.title ?? business.name}
+                      details={[b.places.map((p) => BOOST_PLACES[p]).join(', '), `${date(b.startsAt, { day: 'numeric', month: 'short' })} – ${date(b.stoppedAt ?? b.endsAt, { day: 'numeric', month: 'short' })}`]}
+                      status={<StatusPill status={status} />}
+                    />
                   );
                 })}
                 {data.items.map((p) => (
-                  <div key={p._id} className="flex items-center gap-4 px-5 py-3 border-t border-line first:border-t-0 text-sm flex-wrap">
-                    <span className="font-bold w-40">{data.products.find((x) => x.key === p.productKey)?.name ?? humanise(p.productKey)}</span>
-                    <span className="flex-1 min-w-0 truncate">{typeof p.offerId === 'object' ? p.offerId.title : ''}</span>
-                    <span className="text-muted">{p.scope.area ?? (typeof p.scope.categoryId === 'object' ? `${p.scope.categoryId.name}, ${p.scope.city}` : '')}</span>
-                    <span className="text-muted">{date(p.startsAt, { day: 'numeric', month: 'short' })} – {date(p.endsAt, { day: 'numeric', month: 'short' })}</span>
-                    <span className="font-bold">{p.source === 'plan_credit' ? 'Free (plan)' : p.source === 'admin_grant' ? 'Gift' : money(p.price)}</span>
-                    <StatusPill status={p.status} />
-                    {p.status === 'pending_payment' && (
-                      <button className={btn.small} onClick={() => api(`/promotions/${p._id}/cancel`, { method: 'POST' }).then(reload)}>
-                        Cancel
-                      </button>
-                    )}
-                  </div>
+                  <ListRow
+                    key={p._id}
+                    lead={data.products.find((x) => x.key === p.productKey)?.name ?? humanise(p.productKey)}
+                    title={typeof p.offerId === 'object' ? p.offerId.title : ''}
+                    details={[
+                      p.scope.area ?? (typeof p.scope.categoryId === 'object' ? `${p.scope.categoryId.name}, ${p.scope.city}` : ''),
+                      `${date(p.startsAt, { day: 'numeric', month: 'short' })} – ${date(p.endsAt, { day: 'numeric', month: 'short' })}`,
+                      <span key="price" className="font-bold text-ink">{p.source === 'plan_credit' ? 'Free (plan)' : p.source === 'admin_grant' ? 'Gift' : money(p.price)}</span>,
+                    ]}
+                    status={<StatusPill status={p.status} />}
+                    action={
+                      p.status === 'pending_payment' && (
+                        <button className={btn.small} onClick={() => api(`/promotions/${p._id}/cancel`, { method: 'POST' }).then(reload)}>
+                          Cancel
+                        </button>
+                      )
+                    }
+                  />
                 ))}
-              </div>
+              </List>
             )}
           </section>
         </div>

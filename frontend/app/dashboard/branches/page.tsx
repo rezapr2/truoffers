@@ -47,8 +47,8 @@ export default function BranchesPage() {
       )}
       <div className="border border-line rounded-3xl overflow-hidden">
         {data.locations.map(({ business: b, role, stats }) => (
-          <div key={b._id} className="flex items-center gap-4 px-5 py-4 border-t border-line first:border-t-0 flex-wrap">
-            <div className="flex-1 min-w-0">
+          <div key={b._id} className="flex items-center gap-x-4 gap-y-3 px-4 @lg:px-5 py-4 border-t border-line first:border-t-0 flex-wrap">
+            <div className="basis-full @2xl:basis-0 @2xl:flex-1 min-w-0">
               <div className="font-extrabold flex items-center gap-2 flex-wrap">
                 {b.name} {b._id === business._id && <Tag tone="info">Selected</Tag>}
                 {b.status !== 'active' && <Tag tone="warn">{b.status === 'pending' ? 'Hidden until verified' : b.status}</Tag>}
@@ -64,7 +64,7 @@ export default function BranchesPage() {
             </div>
             {b._id !== business._id && (
               <button
-                className={btn.small}
+                className={`${btn.small} ml-auto @2xl:ml-0`}
                 onClick={() => {
                   select(b._id);
                   router.push('/dashboard');

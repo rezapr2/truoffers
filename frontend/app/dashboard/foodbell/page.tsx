@@ -9,7 +9,7 @@ import { dateTime, money, plural } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
 import { Alert, btn, Card, Feedback, Field, inputClass, SectionTitle, Spinner, StatStrip, StatusPill } from '@/components/ui';
 import { CheckIcon, OffersIcon, PricingIcon, TruckIcon } from '@/components/icons';
-import { DashboardPage } from '../_components/shared';
+import { DashboardPage, List, ListRow } from '../_components/shared';
 
 interface Summary {
   at: string;
@@ -132,7 +132,7 @@ function NotConnected({
   onConnect: () => void;
 }) {
   return (
-    <div className="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
+    <div className="grid @3xl:grid-cols-[minmax(0,1fr)_340px] gap-6 items-start">
       <Card>
         {status.connection?.status === 'disconnected' && (
           <Alert tone="warning" className="mb-5">
@@ -153,7 +153,7 @@ function NotConnected({
         </ol>
         {canManage ? (
           <form
-            className="flex flex-col sm:flex-row gap-3 sm:items-end"
+            className="flex flex-col @md:flex-row gap-3 @md:items-end"
             onSubmit={(e) => {
               e.preventDefault();
               onConnect();
@@ -213,17 +213,17 @@ function Connected({ status, connection }: { status: FoodbellStatus; connection:
         {status.offers.length === 0 ? (
           <p className="text-sm text-muted">No deals yet. Deals you switch on in Foodbell’s TruOffers page show up here.</p>
         ) : (
-          <div className="border border-line rounded-3xl overflow-hidden">
+          <List>
             {status.offers.map((offer) => (
-              <div key={offer._id} className="flex items-center gap-3 px-5 py-3.5 border-t border-line first:border-t-0 flex-wrap">
-                <span className="font-display font-extrabold text-primary">{offer.displayLabel}</span>
-                <span className="font-bold flex-1 min-w-0 truncate">{offer.title}</span>
-                {offer.status === 'draft' && offer.submitWhenVerified && <span className="text-[12.5px] text-muted">Goes live once you’re verified</span>}
-                {offer.status === 'pending' && <span className="text-[12.5px] text-muted">A moderator is checking it</span>}
-                <StatusPill status={offer.status} />
-              </div>
+              <ListRow
+                key={offer._id}
+                lead={<span className="font-display text-base font-extrabold text-primary">{offer.displayLabel}</span>}
+                title={<span className="font-bold">{offer.title}</span>}
+                details={[offer.status === 'draft' && offer.submitWhenVerified && 'Goes live once you’re verified', offer.status === 'pending' && 'A moderator is checking it']}
+                status={<StatusPill status={offer.status} />}
+              />
             ))}
-          </div>
+          </List>
         )}
         <p className="text-[12.5px] text-muted mt-3">To change a deal, or stop showing it here, edit it in Foodbell. You can pause one on TruOffers from My offers.</p>
       </section>
@@ -248,7 +248,7 @@ function Connected({ status, connection }: { status: FoodbellStatus; connection:
           <p className="text-[13px] text-muted mb-3">Your verified details stay as they are. If Foodbell is right, change them in your profile and a moderator checks the change.</p>
           <div className="border border-line rounded-3xl overflow-hidden text-sm">
             {summary.differences.map((d) => (
-              <div key={d.field} className="grid sm:grid-cols-[120px_minmax(0,1fr)_minmax(0,1fr)] gap-1 sm:gap-4 px-5 py-3 border-t border-line first:border-t-0">
+              <div key={d.field} className="grid @xl:grid-cols-[120px_minmax(0,1fr)_minmax(0,1fr)] gap-1 @xl:gap-4 px-4 @lg:px-5 py-3 wrap-anywhere border-t border-line first:border-t-0">
                 <span className="font-extrabold">{FIELD_LABELS[d.field] ?? d.field}</span>
                 <span>
                   <span className="text-muted">TruOffers:</span> {d.listing ?? '—'}

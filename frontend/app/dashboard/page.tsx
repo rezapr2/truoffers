@@ -62,11 +62,11 @@ function Home() {
 
       {stats.length > 0 && <StatStrip stats={stats} />}
 
-      <div className="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-8 mt-8">
+      <div className="grid @3xl:grid-cols-[minmax(0,1fr)_340px] gap-8 mt-8">
         <div className="flex flex-col gap-8 min-w-0">
-          <section>
-            <SectionTitle aside={<Link href="/dashboard/offers" className="text-sm font-bold text-primary">All offers →</Link>}>Your offers</SectionTitle>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <section className="@container">
+            <SectionTitle aside={<Link href="/dashboard/offers" className="text-sm font-bold text-primary py-3 -my-3">All offers →</Link>}>Your offers</SectionTitle>
+            <div className="grid grid-cols-2 @md:grid-cols-4 gap-3">
               {[
                 ['Live', counts.live ?? 0, 'live'],
                 ['Scheduled', counts.scheduled ?? 0, 'scheduled'],
@@ -98,7 +98,7 @@ function Home() {
         </div>
 
         <aside>
-          <SectionTitle aside={<Link href="/dashboard/notifications" className="text-sm font-bold text-primary">All →</Link>}>Latest</SectionTitle>
+          <SectionTitle aside={<Link href="/dashboard/notifications" className="text-sm font-bold text-primary py-3 -my-3">All →</Link>}>Latest</SectionTitle>
           <ul className="flex flex-col">
             {(notes ?? []).slice(0, 6).map((n) => (
               <li key={n._id} className="flex gap-3 py-3 border-b border-line last:border-0">

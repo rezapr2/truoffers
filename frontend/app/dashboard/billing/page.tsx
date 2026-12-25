@@ -11,7 +11,7 @@ import { date, money } from '@/lib/format';
 import type { Payment, Plan, Subscription } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, SectionTitle, Spinner, StatusPill } from '@/components/ui';
 import { CheckIcon } from '@/components/icons';
-import { DashboardPage, OwnerOnly } from '../_components/shared';
+import { DashboardPage, List, ListRow, OwnerOnly } from '../_components/shared';
 
 interface Overview {
   canBuy: boolean;
@@ -103,8 +103,8 @@ function BillingInner() {
             </Alert>
           )}
 
-          <Card className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="flex-1">
+          <Card className="flex flex-col @xl:flex-row @xl:items-center gap-4">
+            <div className="flex-1 min-w-0">
               <div className="text-[12px] font-extrabold uppercase tracking-wide text-muted">Current plan</div>
               <div className="font-display text-2xl font-extrabold">{data.plan.name}</div>
               {sub ? (
@@ -139,25 +139,25 @@ function BillingInner() {
           </Card>
 
           <div className="flex items-center gap-3 flex-wrap">
-            <SectionTitle className="flex-1 mb-0">Plans</SectionTitle>
+            <SectionTitle className="flex-1 mb-0!">Plans</SectionTitle>
             <div className="flex bg-card border border-line rounded-full p-1">
               {(['monthly', 'annual'] as const).map((i) => (
-                <button key={i} onClick={() => setInterval_(i)} className={`text-[13px] font-bold px-4 py-2 rounded-full cursor-pointer transition-colors ${interval === i ? 'bg-tint-blue text-primary' : 'text-muted'}`}>
+                <button key={i} onClick={() => setInterval_(i)} className={`text-[13px] font-bold px-3 @sm:px-4 py-2 rounded-full whitespace-nowrap cursor-pointer transition-colors ${interval === i ? 'bg-tint-blue text-primary' : 'text-muted'}`}>
                   {i === 'monthly' ? 'Monthly' : 'Yearly (2 months free)'}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="grid md:grid-cols-3 gap-4">
+          <div className="grid @3xl:grid-cols-3 gap-4">
             {data.plans.map((plan) => {
               const isCurrent = plan.key === currentKey && (!sub || sub.interval === interval || plan.monthlyPrice === 0);
               const isPlanned = plan.key === planned?.key && currentKey === 'free';
               const price = interval === 'annual' ? plan.annualPrice : plan.monthlyPrice;
               return (
-                <div key={plan._id} className={`bg-card border rounded-3xl p-6 flex flex-col ${isCurrent || isPlanned ? 'border-primary ring-2 ring-primary/30' : 'border-line'}`}>
+                <div key={plan._id} className={`bg-card border rounded-3xl p-5 @sm:p-6 flex flex-col ${isCurrent || isPlanned ? 'border-primary ring-2 ring-primary/30' : 'border-line'}`}>
                   {isPlanned && <div className="text-[11px] font-extrabold uppercase tracking-wide text-primary mb-2">Your choice at sign-up</div>}
-                  <div className="flex items-baseline justify-between gap-2">
+                  <div className="flex items-baseline justify-between gap-2 flex-wrap">
                     <h3 className="font-display text-lg font-extrabold">{plan.name}</h3>
                     {plan.badgeText && <span className="text-[11px] font-extrabold uppercase bg-sun text-[#43310A] px-2.5 py-1 rounded-full">{plan.badgeText}</span>}
                   </div>
@@ -167,7 +167,7 @@ function BillingInner() {
                   </div>
                   {price > 0 && <div className="text-[12px] text-muted">{vatNote}</div>}
                   <div className="text-[13px] font-bold text-muted mb-4 mt-1">{plan.bestFor}</div>
-                  <ul className="text-[13px] text-ink-soft space-y-1.5 mb-6">
+                  <ul className="text-[13px] text-ink-soft grid gap-x-4 gap-y-1.5 mb-6 @lg:@max-3xl:grid-cols-2">
                     {plan.features.map((f) => (
                       <li key={f} className="flex gap-2">
                         <CheckIcon className="w-4 h-4 text-verified flex-none mt-0.5" /> {f}
@@ -183,8 +183,8 @@ function BillingInner() {
           </div>
 
           {(!sub || sub.price === 0 || sub.comp) && data.canBuy && (
-            <Card className="flex flex-col sm:flex-row sm:items-end gap-3">
-              <Field label="Discount code" className="flex-1 max-w-xs">
+            <Card className="flex flex-col @lg:flex-row @lg:items-end gap-3">
+              <Field label="Discount code" className="flex-1 @lg:max-w-xs">
                 <input value={coupon} onChange={(e) => setCoupon(e.target.value.toUpperCase())} className={inputClass} />
               </Field>
               <button
@@ -216,25 +216,28 @@ function BillingInner() {
             {data.payments.length === 0 ? (
               <p className="text-sm text-muted">No invoices yet.</p>
             ) : (
-              <div className="border border-line rounded-3xl overflow-hidden">
+              <List>
                 {data.payments.map((p) => (
-                  <div key={p._id} className="flex items-center gap-4 px-5 py-3 border-t border-line first:border-t-0 text-sm flex-wrap">
-                    <span className="w-28 text-muted">{date(p.paidAt ?? p.createdAt)}</span>
-                    <span className="flex-1 min-w-0 font-bold truncate">{p.description}</span>
-                    <span className="font-bold">{money(p.total)}</span>
-                    <StatusPill status={p.status} />
-                    {p.pdfUrl ? (
-                      <a className={btn.link} href={p.pdfUrl} target="_blank" rel="noopener noreferrer">
-                        PDF
-                      </a>
-                    ) : (
-                      <Link className={btn.link} href={`/dashboard/billing/invoices/${p._id}`}>
-                        View
-                      </Link>
-                    )}
-                  </div>
+                  <ListRow
+                    key={p._id}
+                    lead={<span className="font-normal text-muted">{date(p.paidAt ?? p.createdAt)}</span>}
+                    title={<span className="font-bold">{p.description}</span>}
+                    details={[<span key="total" className="font-bold text-ink">{money(p.total)}</span>]}
+                    status={<StatusPill status={p.status} />}
+                    action={
+                      p.pdfUrl ? (
+                        <a className={`${btn.link} inline-block py-2 -my-2`} href={p.pdfUrl} target="_blank" rel="noopener noreferrer">
+                          PDF
+                        </a>
+                      ) : (
+                        <Link className={`${btn.link} inline-block py-2 -my-2`} href={`/dashboard/billing/invoices/${p._id}`}>
+                          View
+                        </Link>
+                      )
+                    }
+                  />
                 ))}
-              </div>
+              </List>
             )}
           </section>
         </div>

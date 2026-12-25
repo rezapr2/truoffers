@@ -133,7 +133,7 @@ function MenuEditor({ businessId }: { businessId: string }) {
                   </span>
                   <span className="font-bold">£{item.price.toFixed(2)}</span>
                   {item.source !== 'foodbell' && (
-                    <button aria-label={`Remove ${item.name}`} className="text-muted hover:text-danger cursor-pointer" onClick={() => remove(item)}>
+                    <button aria-label={`Remove ${item.name}`} className="flex items-center justify-center w-8 h-8 -my-1 -mr-2 text-muted hover:text-danger cursor-pointer" onClick={() => remove(item)}>
                       <TrashIcon className="w-4 h-4" />
                     </button>
                   )}
@@ -153,7 +153,7 @@ function MenuEditor({ businessId }: { businessId: string }) {
                   {item.section} · <strong>{item.name}</strong>
                 </span>
                 <span className="font-bold">£{item.price.toFixed(2)}</span>
-                <button aria-label={`Remove ${item.name}`} className="hover:text-danger cursor-pointer" onClick={() => remove(item)}>
+                <button aria-label={`Remove ${item.name}`} className="flex items-center justify-center w-8 h-8 -my-1 -mr-2 hover:text-danger cursor-pointer" onClick={() => remove(item)}>
                   <TrashIcon className="w-4 h-4" />
                 </button>
               </li>
@@ -166,7 +166,7 @@ function MenuEditor({ businessId }: { businessId: string }) {
         <div
           role="group"
           aria-label="Add a dish"
-          className="grid sm:grid-cols-[140px_1fr_1fr_100px_auto] gap-2 items-end"
+          className="grid grid-cols-2 @2xl:grid-cols-[140px_1fr_1fr_100px_auto] gap-x-2 gap-y-3 items-end"
           onKeyDown={(e) => {
             if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
               e.preventDefault();
@@ -174,7 +174,7 @@ function MenuEditor({ businessId }: { businessId: string }) {
             }
           }}
         >
-          <Field label="Section">
+          <Field label="Section" className="col-span-2 @2xl:col-span-1">
             <input value={draft.section} list="menu-sections" onChange={(e) => setDraft({ ...draft, section: e.target.value })} placeholder="Pizzas" className={inputClass} />
           </Field>
           <datalist id="menu-sections">
@@ -182,14 +182,14 @@ function MenuEditor({ businessId }: { businessId: string }) {
               <option key={s} value={s} />
             ))}
           </datalist>
-          <Field label="Item">
+          <Field label="Item" className="col-span-2 @2xl:col-span-1">
             <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={inputClass} />
           </Field>
-          <Field label="Description">
+          <Field label="Description" className="col-span-2 @2xl:col-span-1">
             <input value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} className={inputClass} />
           </Field>
           <Field label="Price (£)">
-            <input type="number" min={0} step={0.01} value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} className={inputClass} />
+            <input type="number" inputMode="decimal" min={0} step={0.01} value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} className={inputClass} />
           </Field>
           <button type="button" className={btn.secondary} onClick={() => void add()}>
             Add
@@ -300,15 +300,15 @@ export default function ProfilePage() {
             <Toggle checked={form.collection} onChange={(v) => set('collection', v)} label="Collection available" />
           </div>
           {form.delivery && (
-            <div className="grid sm:grid-cols-3 gap-4">
+            <div className="grid @2xl:grid-cols-3 gap-4">
               <Field label="Delivery radius (miles)" hint="Shown as “Delivery within 3 mi”.">
-                <input type="number" min={0} max={50} step={0.5} value={form.deliveryRadiusMiles} onChange={(e) => set('deliveryRadiusMiles', e.target.value)} className={inputClass} />
+                <input type="number" inputMode="decimal" min={0} max={50} step={0.5} value={form.deliveryRadiusMiles} onChange={(e) => set('deliveryRadiusMiles', e.target.value)} className={inputClass} />
               </Field>
               <Field label="Or the districts you deliver to" hint="e.g. LS1, LS6. Shown instead of the radius.">
                 <input value={form.deliveryAreas} onChange={(e) => set('deliveryAreas', e.target.value.toUpperCase())} placeholder="LS1, LS6" className={inputClass} />
               </Field>
               <Field label="Minimum delivery order (£)" hint="Leave empty for none.">
-                <input type="number" min={0} max={200} step={0.5} value={form.minOrder} onChange={(e) => set('minOrder', e.target.value)} className={inputClass} />
+                <input type="number" inputMode="decimal" min={0} max={200} step={0.5} value={form.minOrder} onChange={(e) => set('minOrder', e.target.value)} className={inputClass} />
               </Field>
             </div>
           )}
@@ -319,7 +319,7 @@ export default function ProfilePage() {
           <Field label="Address" hint={lockHint('address')}>
             <input value={form.address} onChange={(e) => set('address', e.target.value)} className={inputClass} />
           </Field>
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid @lg:grid-cols-2 gap-4">
             <Field label="Postcode" required hint={lockHint('postcode')}>
               <input required value={form.postcode} onChange={(e) => set('postcode', e.target.value.toUpperCase())} className={inputClass} />
             </Field>
@@ -327,23 +327,23 @@ export default function ProfilePage() {
               <input value={form.town} onChange={(e) => set('town', e.target.value)} className={inputClass} />
             </Field>
             <Field label="Shop phone" hint={lockHint('phone') ?? 'Verification codes go to this number.'}>
-              <input value={form.phone} onChange={(e) => set('phone', e.target.value)} className={inputClass} />
+              <input type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} className={inputClass} />
             </Field>
             <Field label="Email">
               <input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} className={inputClass} />
             </Field>
             <Field label="Website">
-              <input value={form.website} onChange={(e) => set('website', e.target.value)} placeholder="https://" className={inputClass} />
+              <input inputMode="url" autoCapitalize="none" value={form.website} onChange={(e) => set('website', e.target.value)} placeholder="https://" className={inputClass} />
             </Field>
             <Field label="Online ordering link" hint={lockHint('orderUrl')}>
-              <input value={form.orderUrl} onChange={(e) => set('orderUrl', e.target.value)} placeholder="https://" className={inputClass} />
+              <input inputMode="url" autoCapitalize="none" value={form.orderUrl} onChange={(e) => set('orderUrl', e.target.value)} placeholder="https://" className={inputClass} />
             </Field>
           </div>
           <Alert tone={linkTone}>{linkText}</Alert>
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid @lg:grid-cols-2 gap-4">
             {(['facebook', 'instagram', 'tiktok', 'x'] as const).map((network) => (
               <Field key={network} label={network === 'x' ? 'X (Twitter)' : network.charAt(0).toUpperCase() + network.slice(1)}>
-                <input value={form.socialLinks[network]} onChange={(e) => set('socialLinks', { ...form.socialLinks, [network]: e.target.value })} placeholder="https://" className={inputClass} />
+                <input inputMode="url" autoCapitalize="none" value={form.socialLinks[network]} onChange={(e) => set('socialLinks', { ...form.socialLinks, [network]: e.target.value })} placeholder="https://" className={inputClass} />
               </Field>
             ))}
           </div>
@@ -364,13 +364,13 @@ export default function ProfilePage() {
               const isLogo = key === 'logoUrl';
               const cuisine = (categories ?? []).find((c) => form.categories.includes(c._id));
               return (
-                <div key={key} className="flex flex-col gap-2">
+                <div key={key} className={`flex flex-col gap-2 ${isLogo ? '' : 'w-full max-w-72'}`}>
                   <span className="text-sm font-extrabold">{isLogo ? 'Logo' : 'Cover photo'}</span>
                   <span className="text-[12px] text-muted -mt-1.5">{isLogo ? 'Square, at least 400×400' : 'Wide, at least 1600×600'}</span>
                   {isLogo ? (
                     <BusinessLogo business={{ name: form.name, logoUrl: form.logoUrl || undefined }} size="xl" className="ring-0" />
                   ) : (
-                    <CoverArt photo={form.coverUrl || form.photos[0]} cuisine={cuisine} tintKey={cuisine?.slug ?? form.name} className="w-72 h-28 rounded-2xl" artClass="w-16 h-16 right-6" sizes="288px" />
+                    <CoverArt photo={form.coverUrl || form.photos[0]} cuisine={cuisine} tintKey={cuisine?.slug ?? form.name} className="w-full h-28 rounded-2xl" artClass="w-16 h-16 right-6" sizes="288px" />
                   )}
                   <div className="flex items-center gap-3">
                     <label className={`${btn.small} cursor-pointer`}>
@@ -398,12 +398,12 @@ export default function ProfilePage() {
                 {form.photos.length} of {maxPhotos < 0 ? 'unlimited' : maxPhotos} photos on your plan
               </span>
             </div>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-3 @lg:grid-cols-5 gap-2.5 @lg:gap-3">
               {form.photos.map((photo) => (
                 <div key={photo} className="relative group">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={assetUrl(photo)} alt="" className="w-full aspect-square object-cover rounded-xl" />
-                  <button type="button" aria-label="Remove photo" onClick={() => set('photos', form.photos.filter((p) => p !== photo))} className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-card/90 flex items-center justify-center cursor-pointer">
+                  <button type="button" aria-label="Remove photo" onClick={() => set('photos', form.photos.filter((p) => p !== photo))} className="tap-overlay absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-card/90 flex items-center justify-center cursor-pointer">
                     <TrashIcon className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -442,8 +442,9 @@ export default function ProfilePage() {
           <MenuEditor businessId={business._id} />
         </Card>
 
-        <div className="sticky bottom-0 bg-card/95 backdrop-blur py-4 border-t border-line flex gap-3">
-          <button type="submit" disabled={busy === 'save' || business.frozen} className={btn.primary}>
+        {/* Above the tab bar on phones, across the full width */}
+        <div className="sticky bottom-[var(--tabbar,0px)] z-10 max-md:-mx-5 max-md:px-5 bg-card/95 backdrop-blur py-3 md:py-4 border-t border-line flex gap-3">
+          <button type="submit" disabled={busy === 'save' || business.frozen} className={`${btn.primary} max-md:flex-1`}>
             {busy === 'save' ? 'Saving…' : 'Save profile'}
           </button>
           <button type="button" className={btn.secondary} onClick={() => setForm(formOf(manage.business))}>

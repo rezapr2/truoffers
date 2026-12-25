@@ -21,20 +21,20 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
   if (!data) return <Spinner />;
   const { payment, business: to, seller } = data;
   return (
-    <div className="px-5 md:px-10 py-8 max-w-3xl">
+    <div className="px-5 md:px-10 lg:px-8 xl:px-10 py-6 md:py-8 max-w-3xl w-full print:p-0">
       <div className="flex justify-end mb-4 print:hidden">
         <button className={btn.secondary} onClick={() => window.print()}>
           Print or save as PDF
         </button>
       </div>
-      <div className="bg-card border border-line rounded-3xl p-8 print:border-0 print:p-0">
+      <div className="bg-card border border-line rounded-3xl p-5 sm:p-8 print:border-0 print:p-0">
         <div className="flex justify-between gap-6 flex-wrap mb-8">
           <div>
             <div className="font-display text-2xl font-extrabold text-primary">{seller.name}</div>
             {seller.address && <div className="text-sm text-muted whitespace-pre-line">{seller.address}</div>}
             {seller.email && <div className="text-sm text-muted">{seller.email}</div>}
           </div>
-          <div className="text-right">
+          <div className="sm:text-right print:text-right">
             <div className="font-display text-xl font-extrabold">Invoice</div>
             <div className="text-sm">{payment.number}</div>
             <div className="text-sm text-muted">{date(payment.paidAt ?? payment.createdAt)}</div>
@@ -52,7 +52,7 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
                 {payment.description}
                 {payment.periodEnd && <div className="text-muted text-[12px]">Until {date(payment.periodEnd)}</div>}
               </td>
-              <td className="py-3 text-right font-bold">{money(payment.amount)}</td>
+              <td className="py-3 pl-4 text-right font-bold align-top">{money(payment.amount)}</td>
             </tr>
             <tr>
               <td className="py-2 text-muted">VAT</td>
