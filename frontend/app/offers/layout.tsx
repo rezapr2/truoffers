@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Takeaway offers & deals near you',
+  title: 'Live Takeaway Deals by Postcode',
   description: 'Every live takeaway offer near you in one search: discounts, free items and meal deals from independent takeaways. Order direct.',
 };
 

@@ -28,17 +28,17 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'TruOffers — The UK takeaway offers search engine',
+    default: 'Takeaway Offers & Deals Near You | TruOffers UK',
     template: '%s | TruOffers',
   },
   description:
-    'Every live takeaway offer near you, in one search. Verified businesses, real reviews, direct ordering — no marketplace mark-ups.',
+    'Find live takeaway offers near you in one search. Enter your postcode, compare local deals and order direct from the takeaway.',
   openGraph: {
     type: 'website',
     siteName: 'TruOffers',
-    title: 'TruOffers — The UK takeaway offers search engine',
+    title: 'Takeaway Offers & Deals Near You | TruOffers UK',
     description:
-      'Every live takeaway offer near you, in one search. Verified businesses, real reviews, direct ordering.',
+      'Find live takeaway offers near you in one search. Enter your postcode, compare local deals and order direct from the takeaway.',
     locale: 'en_GB',
   },
   twitter: {
