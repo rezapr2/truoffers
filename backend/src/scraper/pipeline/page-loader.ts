@@ -7,7 +7,7 @@ import { DomainRateLimiter } from '../safety/rate-limiter.service';
 import { pageDirectives } from '../safety/robots-directives';
 import { RobotsService } from '../safety/robots.service';
 import { SafeFetchResult, SafeFetchService } from '../safety/safe-fetch.service';
-import { pageKey, parseCrawlUrl, registrableDomainOf, siteDomainOf } from '../safety/url';
+import { normaliseUrl, pageKey, parseCrawlUrl, registrableDomainOf, siteDomainOf } from '../safety/url';
 import { LOGO_LIMITS } from '../scraper.constants';
 import type { ScraperSettingsService } from '../review/scraper-settings.service';
 
@@ -41,6 +41,8 @@ export class PageLoader {
   readonly skipped = new Map<string, string>();
   // Page keys that answered 404 or 410: for a recheck, the offer on that page is gone.
   readonly gone = new Set<string>();
+  // Page keys that only redirect to another website, and the address there. That address is never requested.
+  readonly leadsTo = new Map<string, string>();
   fetchedCount = 0;
 
   // Pages loaded so far in this job, keyed by page key; their DOMs are still in memory.
@@ -123,6 +125,19 @@ export class PageLoader {
     return pending;
   }
 
+  /**
+   * The page a website is read from: its front page or, when that can't be used, the page that was submitted. A
+   * branch's own address may only send visitors on to the brand's website, with its ordering pages deeper in.
+   */
+  async openWebsite(submittedUrl: string): Promise<{ frontPageUrl: string; homepageUrl: string; homepage: LoadedPage | null }> {
+    const seedUrl = normaliseUrl(submittedUrl);
+    const frontPageUrl = normaliseUrl('/', seedUrl);
+    const frontPage = await this.load(frontPageUrl);
+    if (frontPage || pageKey(seedUrl) === pageKey(frontPageUrl)) return { frontPageUrl, homepageUrl: frontPageUrl, homepage: frontPage };
+    this.ctx.log(`Starting from the submitted page instead: ${seedUrl}`);
+    return { frontPageUrl, homepageUrl: seedUrl, homepage: await this.load(seedUrl) };
+  }
+
   private skip(url: string, reason: string): null {
     this.skipped.set(url, reason);
     this.ctx.log(`Skipped ${url}: ${reason}`);
@@ -171,17 +186,22 @@ export class PageLoader {
 
     const settings = await this.deps.settings.get();
     let response: SafeFetchResult;
+    let lastHop = target;
     try {
       response = await this.deps.fetcher.fetch(target.toString(), {
         purpose: 'page',
         signal: this.ctx.signal,
         extraNeverCrawlDomains: settings.extraNeverCrawlDomains,
         beforeRequest: async (hop) => {
+          lastHop = hop;
           await this.deps.gate.assertRequestAllowed(hop, this.gateContext());
           await this.throttle(hop, true);
         },
       });
     } catch (err) {
+      if (err instanceof CrawlDeniedError && err.denial === 'cross_site' && siteDomainOf(lastHop.hostname) !== this.ctx.siteDomain) {
+        this.leadsTo.set(key, lastHop.toString());
+      }
       if (err instanceof CrawlDeniedError && PAGE_LEVEL_DENIALS.has(err.denial)) return this.skip(url, err.message);
       if (err instanceof FetchFailedError && PAGE_LEVEL_FETCH_FAILURES.has(err.code)) return this.skip(url, err.message);
       throw err;

@@ -504,12 +504,33 @@ describe('scraping pipeline, end to end', () => {
     server.requests.length = 0;
     const imported = await waitForRun((await runs.startRun(site)).job.runId, finished);
     expect(imported.map((s) => s.type)).toEqual(STAGE_ORDER);
-    expect(await sites.findById(site._id).lean()).toMatchObject({ adapterId: 'provider-mealzo', failureCount: 0 });
+    const stored = await sites.findById(site._id).lean();
+    expect(stored).toMatchObject({ adapterId: 'provider-mealzo', failureCount: 0 });
+    // Customers sent to the bare address would end up on the other website, so the takeaway's website is that page.
+    expect(stored!.businesses.map((b) => b.extracted?.website)).toEqual([server.url(host, '/Deals')]);
+    expect(stored!.businesses[0].extracted!.evidence.website).toMatchObject({
+      method: 'submitted_page',
+      text: `${server.url(host, '/')} leads to ${server.url('pizza-palace.test', '/')}`,
+    });
     const titles = (await candidates.find({ domain: host }).lean()).map((c) => c.title);
     expect(titles).toEqual(expect.arrayContaining(['10% Discount On Online Orders', 'Any 2 Special Pizzas']));
     // Its links back to that address aren't followed.
     expect(server.requestsFor(host).filter((r) => r.path === '/')).toHaveLength(1);
     expect(server.requestsFor('pizza-palace.test')).toEqual([]);
+  });
+
+  it('keeps the website’s own address when it works, or is only unavailable to the robot', async () => {
+    const host = 'mz-saltoven.test';
+    const websiteOf = async () => {
+      const site = await authorise(host, { seedUrl: server.url(host, '/Deals') });
+      await waitForRun((await runs.startRun(site)).job.runId, finished);
+      const stored = await sites.findById(site._id).lean();
+      await sites.deleteMany({});
+      return stored!.businesses.map((b) => b.extracted?.website);
+    };
+    expect(await websiteOf()).toEqual([server.url(host, '/')]);
+    server.route(host, '/', (_req, res) => res.writeHead(403, { 'Content-Type': 'text/html' }).end('Forbidden'));
+    expect(await websiteOf()).toEqual([server.url(host, '/')]);
   });
 
   it('reads an OrderYoyo website from the data its pages carry, without calling the platform’s API', async () => {

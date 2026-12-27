@@ -38,6 +38,7 @@ import { BuiltinAdapter, mergeBusinesses } from '../extraction/adapters/builtin-
 import { cuisineHintsFromPage, rankCuisines } from '../extraction/cuisine';
 import type { AiOfferExtractor } from '../extraction/ai/ai-offer-extractor';
 import { promotionalTextBlocks } from '../extraction/html-blocks';
+import { evidenceFor } from '../extraction/evidence';
 import { LogoCandidate, logoCandidates } from '../extraction/logo';
 import { classifyPage, isCrawlablePath, pagePriority } from '../extraction/page-classifier';
 import { validateExtractedOffer } from '../extraction/validate-offer';
@@ -112,6 +113,8 @@ interface AnalyseOutput extends PageExtractionOutput {
   adapterId: string;
   adapterVersion: string;
   homepageUrl: string;
+  // Set when the website's own address only leads to another website
+  frontPage?: { url: string; leadsTo: string };
   plan: DiscoveredPage[];
   // Where the homepage shows the takeaway's logo, best first (only fetched for a matched listing, when matching)
   logos?: LogoCandidate[];
@@ -124,6 +127,23 @@ const OFFER_PAGE_ROLES: PageRole[] = ['offers', 'menu', 'branch', 'home'];
 const MAX_DISCOVERED_DOMAINS_PER_RUN = 50;
 const MAX_SOURCES_PER_OFFER = 10;
 const MAX_CUISINE_HINTS_PER_STAGE = 300;
+
+/**
+ * A takeaway's website is where its customers are sent. When the website's own address only leads to another website
+ * (a branch's, to the brand's), neither of the two is this takeaway's: the page that was submitted is.
+ */
+function preferSubmittedPage(business: ExtractedBusiness, { frontPage, homepageUrl }: Pick<AnalyseOutput, 'frontPage' | 'homepageUrl'>): void {
+  if (!frontPage || !business.website) return;
+  let found: string;
+  try {
+    found = pageKey(business.website);
+  } catch {
+    return;
+  }
+  if (found !== pageKey(frontPage.url) && found !== pageKey(frontPage.leadsTo)) return;
+  business.website = homepageUrl;
+  business.evidence.website = evidenceFor(homepageUrl, `${frontPage.url} leads to ${frontPage.leadsTo}`, 'submitted_page');
+}
 
 /**
  * The Phase 1 stages. Each stage fetches what it needs through one PageLoader, runs every extractor
@@ -268,19 +288,10 @@ export class PipelineService {
       if (held) return { held };
     }
 
-    const frontPageUrl = normaliseUrl(`${seed.protocol}//${seed.host}/`);
     const seedUrl = normaliseUrl(site.seedUrl);
     const loader = this.loader(ctx, site.domain);
     await ctx.progress(0, 3, 'Fetching homepage');
-    let homepageUrl = frontPageUrl;
-    let homepage = await loader.load(homepageUrl);
-    if (!homepage && pageKey(seedUrl) !== pageKey(frontPageUrl)) {
-      // A branch's own address may only send visitors on to the brand's website, with its ordering pages deeper in:
-      // the page that was submitted then stands in for the homepage.
-      await ctx.log(`Starting from the submitted page instead: ${seedUrl}`);
-      homepageUrl = seedUrl;
-      homepage = await loader.load(homepageUrl);
-    }
+    const { frontPageUrl, homepageUrl, homepage } = await loader.openWebsite(seedUrl);
     if (!homepage) {
       const reason = [...new Set([frontPageUrl, homepageUrl])].map((url) => loader.skipped.get(url) ?? 'unavailable').join('; submitted page: ');
       await this.sites.updateOne({ _id: site._id }, { $set: { lastFailedCheckAt: new Date(), lastError: `Homepage not usable: ${reason}` }, $inc: { failureCount: 1 } });
@@ -335,7 +346,9 @@ export class PipelineService {
     if (platform && logos.length < shown.length) {
       await ctx.log(`The logo is on ${platform.platform}'s image host, which is read only once ${platform.platform}'s provider policy is allowed`);
     }
-    const output: AnalyseOutput = { ...extracted, adapterId: adapter.id, adapterVersion: adapter.version, homepageUrl, plan, logos };
+    const leadsTo = loader.leadsTo.get(pageKey(frontPageUrl));
+    const frontPage = leadsTo ? { url: frontPageUrl, leadsTo } : undefined;
+    const output: AnalyseOutput = { ...extracted, adapterId: adapter.id, adapterVersion: adapter.version, homepageUrl, frontPage, plan, logos };
     return {
       output: output as unknown as Record<string, unknown>,
       resultCounts: {
@@ -640,6 +653,9 @@ export class PipelineService {
       ),
     );
 
+    const analyse = outputs[ImportJobType.ANALYSE_SEED_WEBSITE] as AnalyseOutput | undefined;
+    if (analyse) for (const business of found) preferSubmittedPage(business, analyse);
+
     const counts = { branches: found.length, autoMatched: 0, needsReview: 0, newProposed: 0, keptDecisions: 0, hoursUpdated: 0, logosUpdated: 0 };
     // Listings this website is matched to: they get its hours and logo
     const matched: Types.ObjectId[] = [];
@@ -707,7 +723,6 @@ export class PipelineService {
       if (decision.status === BranchMatchStatus.AUTO_MATCHED && decision.businessId) matched.push(decision.businessId);
       if (decision.status === BranchMatchStatus.AUTO_MATCHED && (await this.updateHours(decision.businessId, business))) counts.hoursUpdated++;
     }
-    const analyse = outputs[ImportJobType.ANALYSE_SEED_WEBSITE] as AnalyseOutput | undefined;
     if (matched.length && analyse?.logos?.length) {
       const loader = this.loader(ctx, site.domain, analyse.adapterId);
       counts.logosUpdated = await this.logos.apply(loader, analyse.logos, matched, (message) => void ctx.log(message));

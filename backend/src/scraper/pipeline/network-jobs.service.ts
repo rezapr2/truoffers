@@ -106,10 +106,10 @@ export class NetworkJobsService {
     );
   }
 
-  private context(site: SiteLean, ctx: StageContext, loader: PageLoader): WebsiteContext {
-    const seed = new URL(site.seedUrl);
+  private async context(site: SiteLean, ctx: StageContext, loader: PageLoader): Promise<WebsiteContext> {
+    const { homepageUrl } = await loader.openWebsite(site.seedUrl);
     return {
-      site: { id: String(site._id), domain: site.domain, homepageUrl: `${seed.protocol}//${seed.host}/` },
+      site: { id: String(site._id), domain: site.domain, homepageUrl },
       runId: String(ctx.job.runId),
       checkedAt: ctx.job.startedAt ?? new Date(),
       signal: ctx.signal,
@@ -121,8 +121,8 @@ export class NetworkJobsService {
   // The homepage plus the most promising offer pages, with generic extraction run while the DOM is in memory.
   private async examplePages(site: SiteLean, ctx: StageContext, limit: number): Promise<{ pages: ExamplePage[]; markers: SiteMarker[] }> {
     const loader = this.loader(ctx, site.domain);
-    const wctx = this.context(site, ctx, loader);
     await this.gate.assertSiteCrawlable(site.domain);
+    const wctx = await this.context(site, ctx, loader);
     const discovery = await this.generic.discover(wctx);
     const plan = discovery.pages.filter((p) => p.roles.includes('home') || p.roles.includes('offers')).slice(0, limit);
     const pages: ExamplePage[] = [];
@@ -294,9 +294,9 @@ export class NetworkJobsService {
         continue;
       }
       const loader = this.loader(ctx, site.domain);
-      const wctx = this.context(site, ctx, loader);
       try {
         await this.gate.assertSiteCrawlable(site.domain);
+        const wctx = await this.context(site, ctx, loader);
         const match = await adapter.canHandle(wctx);
         const discovery = await adapter.discover(wctx);
         const plan = discovery.pages.slice(0, NETWORK_LIMITS.testPagesPerSite);

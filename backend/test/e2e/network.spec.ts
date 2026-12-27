@@ -181,6 +181,25 @@ describe('website network, fingerprints and selector adapters, end to end', () =
     expect(view.body.groups).toEqual([{ key: fingerprintId, count: 1 }]);
   });
 
+  it('matches a website from the submitted page when its own address leads to another website', async () => {
+    const domain = 'kings-grill.test';
+    const kings = await site(domain);
+    await sites.updateOne({ domain }, { $set: { seedUrl: server.url(domain, '/offers') }, $unset: { matchCategory: 1, siteMarkers: 1 } });
+    server.requests.length = 0;
+    server.route(domain, '/', (_req, res) => res.writeHead(302, { Location: server.url('panda-noodles.test', '/') }).end());
+    try {
+      const since = new Date();
+      await request(http).post('/api/admin/scraper/fingerprints/match').set(admin()).send({ websiteIds: [String(kings!._id)], refetch: true }).expect(201);
+      const matchJob = await jobs.findOne({ type: ImportJobType.MATCH_FINGERPRINT, domain, createdAt: { $gte: since } }).lean();
+      await waitForJob(String(matchJob!._id));
+      expect([FingerprintMatchCategory.EXACT, FingerprintMatchCategory.HIGH_CONFIDENCE]).toContain((await site(domain))!.matchCategory);
+      expect(server.requestsFor('panda-noodles.test')).toEqual([]);
+    } finally {
+      server.reset();
+      await sites.updateOne({ domain }, { $set: { seedUrl: server.url(domain, '/') } });
+    }
+  });
+
   it('creates, tests and approves a selector adapter, then runs it across the network', async () => {
     const fingerprint = (await request(http).get(`/api/admin/scraper/fingerprints/${fingerprintId}`).set(admin())).body.fingerprint;
     await request(http)
