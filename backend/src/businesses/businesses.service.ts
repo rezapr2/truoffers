@@ -15,6 +15,7 @@ import { MenuItem, MenuItemDocument } from '../schemas/menu.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Category, CategoryDocument } from '../schemas/category.schema';
 import { User, UserDocument } from '../schemas/user.schema';
+import { Area, AreaDocument } from '../schemas/taxonomy.schema';
 import {
   BoostPlace,
   BusinessMemberRole,
@@ -29,6 +30,7 @@ import {
 } from '../common/enums';
 import { AuthUser } from '../common/decorators';
 import { BusinessAccessService, memberRole } from '../common/business-access';
+import { City, cityOf, citySlug } from '../common/cities';
 import { Capability, can } from '../common/permissions';
 import { BUSINESS_INTERNAL_FIELDS, offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '../common/postcode.util';
@@ -126,6 +128,7 @@ export class BusinessesService {
     @InjectModel(User.name) private userModel: Model<UserDocument>,
     @InjectModel(BusinessInvite.name) private inviteModel: Model<BusinessInviteDocument>,
     @InjectModel(BusinessChangeRequest.name) private changeModel: Model<BusinessChangeRequestDocument>,
+    @InjectModel(Area.name) private areaModel: Model<AreaDocument>,
     private readonly access: BusinessAccessService,
     private readonly audit: AuditService,
     private readonly email: EmailService,
@@ -142,6 +145,7 @@ export class BusinessesService {
   // ---------------------------------------------------------------------------------------------------
 
   async list(params: {
+    /** A city (every takeaway with its postcodes), or else a town as listings spell it */
     town?: string;
     category?: string;
     verified?: boolean;
@@ -173,7 +177,9 @@ export class BusinessesService {
       const geo = await geocodePostcode(params.from);
       if (geo) point = [geo.lng, geo.lat];
     }
-    if (params.town?.trim()) filter.town = townPattern(params.town);
+    const city = params.town?.trim() ? (await this.cityDistricts()).get(citySlug(params.town)) : undefined;
+    if (city) filter.postcodeArea = { $in: city.districts };
+    else if (params.town?.trim()) filter.town = townPattern(params.town);
     if (params.verified) filter.verificationLevel = { $gte: VerificationLevel.VERIFIED };
     if (params.featured) filter.featured = true;
     if (params.hasOffers) filter.activeOfferCount = { $gt: 0 };
@@ -265,6 +271,7 @@ export class BusinessesService {
       page,
       pages: Math.ceil(total / limit),
       ...(nearArea ? { nearArea } : {}),
+      ...(city ? { city: city.name } : {}),
     };
   }
 
@@ -284,7 +291,35 @@ export class BusinessesService {
     return { listed, verified, liveOffers };
   }
 
-  /** Towns with a public takeaway, most first. "Birmingham", "birmingham" and "Birmingham " are one, spelt as most listings do. */
+  /** Each city with a public takeaway, by its slug, with the postcode districts those takeaways are in. */
+  private async cityDistricts() {
+    const [areas, districts] = await Promise.all([
+      this.areaModel.find({ active: true }).select('name slug postcodeDistricts').sort({ sortOrder: 1, name: 1 }).lean(),
+      this.businessModel.aggregate<{ _id: string | null; count: number }>([
+        { $match: { status: BusinessStatus.ACTIVE } },
+        { $group: { _id: '$postcodeArea', count: { $sum: 1 } } },
+      ]),
+    ]);
+    const cities = new Map<string, City & { count: number; districts: string[] }>();
+    for (const { _id: district, count } of districts) {
+      const city = cityOf(district, areas);
+      if (!city) continue;
+      const entry = cities.get(city.slug) ?? { ...city, count: 0, districts: [] };
+      entry.count += count;
+      entry.districts.push(district!);
+      cities.set(city.slug, entry);
+    }
+    return cities;
+  }
+
+  /** Cities with a public takeaway, most first. Every takeaway is in one city at most (common/cities.ts). */
+  async cities() {
+    return [...(await this.cityDistricts()).values()]
+      .map(({ name, slug, count }) => ({ name, slug, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }
+
+  /** Towns with a public takeaway, most first, as their addresses name them. "Birmingham", "birmingham" and "Birmingham " are one, spelt as most listings do. */
   async towns() {
     return this.businessModel.aggregate<{ town: string; count: number }>([
       { $match: { status: BusinessStatus.ACTIVE, town: { $type: 'string' } } },

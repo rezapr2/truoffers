@@ -26,9 +26,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: path === '' ? 1 : 0.8,
   }));
 
-  const [listings, towns, help, blog] = await Promise.all([
+  const [listings, cities, towns, help, blog] = await Promise.all([
     // Every takeaway and live offer: the directory and offer lists stop at 50 and 100
     serverApi<{ businesses: { slug: string; updatedAt?: string }[]; offers: { _id: string; slug?: string; updatedAt?: string }[] }>('/businesses/sitemap'),
+    serverApi<{ slug: string }[]>('/businesses/cities'),
     serverApi<{ town: string }[]>('/businesses/towns'),
     serverApi<{ slug: string }[]>('/content/help'),
     // Every live post (the paged /blog list stops at 12)
@@ -56,8 +57,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  const townPages: MetadataRoute.Sitemap = (towns || []).map((t) => ({
-    url: `${SITE_URL}${townHref(t.town)}`,
+  // Most cities are also the town in some takeaway's address: one page, listed once
+  const townPages: MetadataRoute.Sitemap = [...new Set([...(cities || []).map((c) => c.slug), ...(towns || []).map((t) => t.town)].map(townHref))].map((href) => ({
+    url: `${SITE_URL}${href}`,
     changeFrequency: 'daily',
     priority: 0.7,
   }));

@@ -6,6 +6,7 @@ import { BusinessesService, townPattern } from '../../src/businesses/businesses.
 import { IS_PUBLIC_KEY } from '../../src/common/decorators';
 import { MenuItem, MenuItemSchema } from '../../src/schemas/menu.schema';
 import { Category, CategorySchema } from '../../src/schemas/category.schema';
+import { Area, AreaSchema } from '../../src/schemas/taxonomy.schema';
 import { testModels } from '../helpers/models';
 import { connectTestMongo, disconnectTestMongo, resetTestMongo } from '../helpers/mongo';
 
@@ -13,6 +14,7 @@ import { connectTestMongo, disconnectTestMongo, resetTestMongo } from '../helper
 describe('listings for search engines', () => {
   let businesses: any;
   let offers: any;
+  let areas: any;
   let service: BusinessesService;
   let n = 0;
 
@@ -28,7 +30,9 @@ describe('listings for search engines', () => {
     ({ businesses, offers } = testModels() as any);
     if (!mongoose.models[Category.name]) mongoose.model(Category.name, CategorySchema as any);
     const menu = mongoose.models[MenuItem.name] ?? mongoose.model(MenuItem.name, MenuItemSchema as any);
+    areas = mongoose.models[Area.name] ?? mongoose.model(Area.name, AreaSchema as any);
     const deps: unknown[] = [businesses, undefined, menu, offers];
+    deps[8] = areas;
     // Its last one: no takeaway is boosted here
     deps[BusinessesService.length - 1] = { live: async () => [] };
     service = new (BusinessesService as any)(...deps);
@@ -85,6 +89,38 @@ describe('listings for search engines', () => {
       { town: 'Leeds', count: 1 },
     ]);
     expect((await service.list({ town: 'birmingham' })).total).toBe(4);
+  });
+
+  it('lists a takeaway under the city its postcode is in, whatever its address calls the place', async () => {
+    const at = (postcode: string, town?: string) => listing({ postcode, postcodeArea: postcode.split(' ')[0], town });
+    await at('B1 1AA', 'Birmingham');
+    await at('B5 5NY', 'Digbeth');
+    await at('B68 0DY', 'Oldbury');
+    await at('B7 4AT', 'Darthmouth Middleway');
+    await at('B62 9DJ');
+    await at('LS6 3HN', 'Leeds');
+    await at('YO21 3PR', 'Whitby');
+    await at('YO1 7HH', 'York');
+    await listing({ postcode: 'M14 5TQ', postcodeArea: 'M14', town: 'Manchester', status: 'suspended' });
+    await areas.create([
+      { name: 'Birmingham', slug: 'birmingham', postcodeDistricts: ['B5', 'B12'] },
+      { name: 'Whitby', slug: 'whitby', postcodeDistricts: ['YO21'] },
+      // Hidden by an admin: not a city of its own
+      { name: 'Headingley', slug: 'headingley', postcodeDistricts: ['LS6'], active: false },
+    ]);
+    const cities = await service.cities();
+    expect(cities).toEqual([
+      { name: 'Birmingham', slug: 'birmingham', count: 5 },
+      { name: 'Leeds', slug: 'leeds', count: 1 },
+      { name: 'Whitby', slug: 'whitby', count: 1 },
+      { name: 'York', slug: 'york', count: 1 },
+    ]);
+    // Each city's page has as many as its link says
+    for (const { name, slug, count } of cities) expect(await service.list({ town: slug })).toMatchObject({ total: count, city: name });
+    // A town inside a city keeps its own page
+    const oldbury = await service.list({ town: 'oldbury' });
+    expect(oldbury.total).toBe(1);
+    expect(oldbury).not.toHaveProperty('city');
   });
 
   it('finds towns by the hyphenated name in their address', () => {

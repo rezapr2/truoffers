@@ -205,7 +205,7 @@ function Areas() {
       {!data ? (
         <Spinner />
       ) : data.length === 0 ? (
-        <EmptyState title="No cities yet">Cities give the takeaway directory its own pages, e.g. /takeaways/manchester, with SEO text.</EmptyState>
+        <EmptyState title="No cities yet">The takeaway directory finds each takeaway’s city from its postcode. Add one here to give its page, e.g. /takeaways/manchester, SEO text, or to list a town on its own.</EmptyState>
       ) : (
         <Table>
           <thead className="bg-surface">
@@ -275,7 +275,7 @@ function Areas() {
                 <input type="number" className={inputClass} value={Number(form.sortOrder)} onChange={(e) => set('sortOrder', Number(e.target.value))} />
               </Field>
             </div>
-            <Field label="Postcode districts" hint="e.g. M1, M2, M14">
+            <Field label="Postcode districts" hint="e.g. B96, B97, B98 to list Redditch on its own instead of under Birmingham. A city doesn’t need all of its districts here.">
               <input className={inputClass} value={String(form.postcodeDistricts)} onChange={(e) => set('postcodeDistricts', e.target.value)} />
             </Field>
             <Field label="SEO text" hint="Shown at the bottom of the city page.">

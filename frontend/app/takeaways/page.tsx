@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { serverApi } from '@/lib/server-api';
 import { serverLocation } from '@/lib/server-location';
-import { townHref } from '@/lib/town-url';
 import type { Business, Category } from '@/lib/types';
 import BusinessCard from '@/components/BusinessCard';
 import PageHero from '@/components/PageHero';
+import CityLinks from './CityLinks';
 import DirectoryFilters from './DirectoryFilters';
+import PageLinks from './PageLinks';
 import { directoryHref, searchedPostcode, type DirectoryQuery } from './directory-query';
 
 export const metadata = {
@@ -51,9 +52,9 @@ export default async function TakeawaysPage({
   api.set('page', String(page));
   api.set('limit', '24');
 
-  const [data, towns, categories] = await Promise.all([
+  const [data, cities, categories] = await Promise.all([
     serverApi<{ items: Business[]; total: number; page: number; pages: number; nearArea?: string }>(`/businesses?${api.toString()}`),
-    serverApi<{ town: string; count: number }[]>('/businesses/towns'),
+    serverApi<{ name: string; slug: string; count: number }[]>('/businesses/cities'),
     serverApi<Category[]>('/categories'),
   ]);
   // The API lists every takeaway when it can't place the postcode
@@ -80,18 +81,7 @@ export default async function TakeawaysPage({
             </Link>
           )
         )}
-        {/* Towns: each has its own page */}
-        <div className="flex gap-2.5 flex-wrap">
-          {(towns || []).map((t) => (
-            <Link
-              key={t.town}
-              href={townHref(t.town)}
-              className="bg-white/12 text-white text-sm font-bold px-4 py-2.5 rounded-full hover:bg-white hover:text-brand-deep transition-colors"
-            >
-              {t.town} · {t.count}
-            </Link>
-          ))}
-        </div>
+        <CityLinks cities={cities ?? []} />
       </PageHero>
 
       <div className="mx-auto max-w-7xl px-5 md:px-10 py-8">
@@ -132,22 +122,7 @@ export default async function TakeawaysPage({
           </div>
         )}
 
-        {data && data.pages > 1 && !unknownPostcode && (
-          <nav aria-label="Pages" className="flex gap-2 justify-center flex-wrap pt-10">
-            {Array.from({ length: data.pages }, (_, i) => (
-              <Link
-                key={i}
-                href={directoryHref(query, i + 1)}
-                aria-current={data.page === i + 1 ? 'page' : undefined}
-                className={`w-10 h-10 flex items-center justify-center rounded-full font-bold text-sm ${
-                  data.page === i + 1 ? 'bg-tint-blue text-primary' : 'bg-card border border-line'
-                }`}
-              >
-                {i + 1}
-              </Link>
-            ))}
-          </nav>
-        )}
+        {data && !unknownPostcode && <PageLinks page={data.page} pages={data.pages} href={(n) => directoryHref(query, n)} />}
       </div>
     </div>
   );

@@ -6,43 +6,51 @@ import { townHref, townSlug } from '@/lib/town-url';
 import type { Business } from '@/lib/types';
 import BusinessCard from '@/components/BusinessCard';
 import HelpBody from '@/components/HelpBody';
+import PageLinks from '../PageLinks';
 
-// A city set up in Categories & cities has its own name, icon and SEO text; any other town still gets a page.
+// A city has every takeaway with its postcodes; any other town has those whose address names it. A city set up in
+// Categories & cities also has its own name, icon and SEO text.
 interface Area {
   name?: string;
   icon?: string;
   seoText?: string;
 }
 
+type Props = { params: Promise<{ town: string }>; searchParams: Promise<{ page?: string }> };
+
+const pageNumber = (page?: string) => Math.max(1, parseInt(page ?? '1', 10) || 1);
+const pageHref = (town: string, page: number) => `${townHref(town)}${page > 1 ? `?page=${page}` : ''}`;
+
 // generateMetadata and the page share these requests
-const loadTown = cache(async (param: string) => {
+const loadTown = cache(async (param: string, page: number) => {
   const slug = townSlug(decodeURIComponent(param));
   const [area, data] = await Promise.all([
     serverApi<Area>(`/taxonomy/areas/${encodeURIComponent(slug)}`),
     // The API matches town names in any case, with hyphens for spaces
-    serverApi<{ items: Business[]; total: number }>(`/businesses?town=${encodeURIComponent(slug)}&limit=48`),
+    serverApi<{ items: Business[]; total: number; page: number; pages: number; city?: string }>(`/businesses?town=${encodeURIComponent(slug)}&limit=48&page=${page}`),
   ]);
-  // Named as its takeaways spell it ("Stoke-on-Trent"), else made from the address
-  const title = area?.name || data?.items[0]?.town?.trim() || slug.replace(/(^|-)(\p{L})/gu, (_, gap: string, letter: string) => `${gap && ' '}${letter.toUpperCase()}`);
+  // A town is named as its takeaways spell it ("Stoke-on-Trent"), else made from the address
+  const title = area?.name || data?.city || data?.items[0]?.town?.trim() || slug.replace(/(^|-)(\p{L})/gu, (_, gap: string, letter: string) => `${gap && ' '}${letter.toUpperCase()}`);
   return { area, data, title };
 });
 
-export async function generateMetadata({ params }: { params: Promise<{ town: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { town } = await params;
-  const { area, data, title } = await loadTown(town);
+  const page = pageNumber((await searchParams).page);
+  const { area, data, title } = await loadTown(town, page);
   return {
     title: `Takeaways in ${title} – Live Offers & Deals`,
     description: `Find the best takeaway offers in ${title}. Verified businesses, real reviews and direct ordering.`,
     // One address per town, however it was linked ("West%20Bromwich", "west-bromwich")
-    alternates: { canonical: townHref(decodeURIComponent(town)) },
+    alternates: { canonical: pageHref(decodeURIComponent(town), page) },
     // Any word makes a town page: the empty ones are kept out of search results until a takeaway is listed there
     ...(data && data.total === 0 && !area?.name ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
-export default async function TownPage({ params }: { params: Promise<{ town: string }> }) {
+export default async function TownPage({ params, searchParams }: Props) {
   const { town } = await params;
-  const { area, data, title } = await loadTown(town);
+  const { area, data, title } = await loadTown(town, pageNumber((await searchParams).page));
 
   return (
     <div className="mx-auto max-w-7xl px-5 md:px-10 py-8">
@@ -63,7 +71,8 @@ export default async function TownPage({ params }: { params: Promise<{ town: str
           <BusinessCard key={b._id} business={b} />
         ))}
       </div>
-      {(!data || data.items.length === 0) && (
+      {data && <PageLinks page={data.page} pages={data.pages} href={(n) => pageHref(decodeURIComponent(town), n)} />}
+      {(!data || data.total === 0) && (
         <div className="bg-card border border-line rounded-2xl p-10 text-center text-muted font-semibold">
           No takeaways listed in {title} yet.{' '}
           <Link href="/business" className="text-primary font-bold">

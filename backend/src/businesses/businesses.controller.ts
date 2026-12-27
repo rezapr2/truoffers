@@ -52,6 +52,14 @@ export class BusinessesController {
     });
   }
 
+  // The directory's city links
+  @Public()
+  @Get('cities')
+  cities() {
+    return this.service.cities();
+  }
+
+  // For the website's sitemap.xml: towns keep a page of their own, inside a city or not
   @Public()
   @Get('towns')
   towns() {
