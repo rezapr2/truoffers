@@ -5,7 +5,7 @@ import { cache } from 'react';
 import BusinessJsonLd from '@/components/BusinessJsonLd';
 import JsonLd from '@/components/JsonLd';
 import { serverApiResult } from '@/lib/server-api';
-import { takeawayDescription, takeawayPlace } from '@/lib/takeaway-seo';
+import { takeawayDescription, takeawayTitle } from '@/lib/takeaway-seo';
 import { townHref } from '@/lib/town-url';
 import TakeawayProfile, { type ProfileData } from './TakeawayProfile';
 
@@ -20,9 +20,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (result.status === 'missing') return { title: 'Takeaway not found', robots: { index: false } };
   // The API didn't answer: nothing to say yet, and above all not "noindex" for a takeaway that is still listed
   if (result.status === 'unavailable') return { title: 'Takeaway offers & deals', alternates: { canonical: `/takeaway/${slug}` } };
-  const { business, offers } = result.data;
-  const title = `${takeawayPlace(business)} – Offers & Deals`;
-  const description = takeawayDescription(business, offers);
+  const { business } = result.data;
+  const title = takeawayTitle(business);
+  const description = takeawayDescription(business);
   const canonical = `/takeaway/${business.slug}`;
   const image = business.coverUrl || business.photos?.[0];
   const imageUrl = image ? (image.startsWith('http') ? image : `${SITE_URL}${image}`) : undefined;

@@ -39,8 +39,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const page = pageNumber((await searchParams).page);
   const { area, data, title } = await loadTown(town, page);
   return {
-    title: `Takeaways in ${title} – Live Offers & Deals`,
-    description: `Find the best takeaway offers in ${title}. Verified businesses, real reviews and direct ordering.`,
+    title: `Takeaway Offers in ${title}`,
+    description: `See the latest takeaway offers in ${title}. Compare deals on pizza, curry, kebabs and more, then order direct from the takeaway. Free to use.`,
     // One address per town, however it was linked ("West%20Bromwich", "west-bromwich")
     alternates: { canonical: pageHref(decodeURIComponent(town), page) },
     // Any word makes a town page: the empty ones are kept out of search results until a takeaway is listed there

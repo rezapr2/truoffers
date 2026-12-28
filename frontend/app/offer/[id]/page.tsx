@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { offerPrice } from '@/lib/offer-display';
 import { serverApiResult } from '@/lib/server-api';
+import { offerDescription, offerTitle } from '@/lib/takeaway-seo';
 import type { Business, CheckingOffer, Offer } from '@/lib/types';
 import OfferDetail from './OfferDetail';
 
@@ -22,11 +23,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const offer = result.status === 'ok' ? result.data : null;
   if (!offer || 'availability' in offer) return { title: 'Offer', robots: { index: false } };
   const business = businessOf(offer);
-  const title = `${offer.displayLabel} at ${business?.name ?? 'a local takeaway'}: ${offer.title}`;
-  const description = [offer.description, business?.town ? `${business.name}, ${business.town}.` : undefined, 'Redeem it on TruOffers — no app or account needed.']
-    .filter(Boolean)
-    .join(' ')
-    .slice(0, 300);
+  const title = offerTitle(offer, business);
+  const description = offerDescription(offer, business);
   const canonical = `/offer/${offer._id}${offer.slug ? `-${offer.slug}` : ''}`;
   const image = offer.imageUrl ? (offer.imageUrl.startsWith('/api/') ? `${SITE_URL}${offer.imageUrl}` : offer.imageUrl) : undefined;
   return {
