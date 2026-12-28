@@ -7,7 +7,8 @@ import UnsubscribeResult from '@/components/UnsubscribeResult';
 
 function Unsubscribe() {
   const params = useSearchParams();
-  return <UnsubscribeResult link={{ u: params.get('u') ?? undefined, s: params.get('s') ?? undefined, c: params.get('c') === 'sms' ? 'sms' : 'email' }} />;
+  const channel = params.get('c');
+  return <UnsubscribeResult link={{ u: params.get('u') ?? undefined, s: params.get('s') ?? undefined, c: channel === 'sms' || channel === 'deals' ? channel : 'email' }} />;
 }
 
 export default function UnsubscribePage() {

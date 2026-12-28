@@ -563,6 +563,7 @@ export class AuthService {
       offerAlertPhoneHint: user.offerAlertPhone ? `•••• ${user.offerAlertPhone.slice(-3)}` : null,
       marketingEmails: !!user.marketingEmails,
       marketingSms: !!user.marketingSms,
+      localDeals: !!user.localDeals,
     };
   }
 

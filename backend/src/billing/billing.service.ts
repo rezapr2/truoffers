@@ -301,13 +301,22 @@ export class BillingService {
     return sub;
   }
 
-  async recordMockPayment(businessId: Types.ObjectId, sub: SubscriptionDocument | null, description: string, net: number, plan?: Pick<Plan, 'vatRatePercent'>, couponCode?: string, promotionId?: Types.ObjectId) {
+  async recordMockPayment(
+    businessId: Types.ObjectId,
+    sub: SubscriptionDocument | null,
+    description: string,
+    net: number,
+    plan?: Pick<Plan, 'vatRatePercent'>,
+    couponCode?: string,
+    promotionId?: Types.ObjectId,
+    kind = promotionId ? 'promotion' : 'subscription',
+  ) {
     const totals = await this.breakdown(net, plan);
     return this.payments.create({
       businessId,
       subscriptionId: sub?._id,
       promotionId,
-      kind: promotionId ? 'promotion' : 'subscription',
+      kind,
       description,
       amount: totals.amount,
       vat: totals.vat,
@@ -627,7 +636,7 @@ export class BillingService {
     }, 'owners');
   }
 
-  /** One-off Stripe Checkout for something other than a plan (promotions). */
+  /** One-off Stripe Checkout for something other than a plan (promotions, add-ons). */
   async oneOffCheckout(input: {
     business: BusinessDocument;
     email: string;
@@ -661,7 +670,7 @@ export class BillingService {
     return session;
   }
 
-  /** Records a paid one-off checkout (promotion) as a payment. */
+  /** Records a paid one-off checkout (promotion, add-on) as a payment. */
   async recordCheckoutPayment(session: Stripe.Checkout.Session, kind: string, description: string, businessId: Types.ObjectId, promotionId?: Types.ObjectId) {
     const total = pounds(session.amount_total);
     const vat = pounds(session.total_details?.amount_tax ?? 0);

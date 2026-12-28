@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import CodeInput from './CodeInput';
+import LocalDealsToggle from './LocalDealsToggle';
 import { Alert, btn, Field, inputClass, Modal, Toggle } from './ui';
 import { BellIcon } from './icons';
 import { currentSubscription, disablePush, enablePush, needsInstallForPush, pushSupported, vapidKey } from '@/lib/push';
@@ -178,6 +179,9 @@ export default function FollowAlerts({ open, onOpenChange }: { open: boolean; on
               </div>
             </form>
           )}
+          <div className="border-t border-line pt-5">
+            <LocalDealsToggle />
+          </div>
           <button type="button" onClick={() => onOpenChange(false)} className={`${btn.primary} py-3`}>
             Done
           </button>

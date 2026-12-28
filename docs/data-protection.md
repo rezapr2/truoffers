@@ -64,6 +64,10 @@ appear after JavaScript runs is opened in a headless browser, using the same ide
 permission checks. Images, media, fonts and analytics or advertising services are never loaded.
 Only the page text needed for evidence is kept, exactly as for ordinary pages.
 
+**Order links.** Separately from importing, TruOffers opens the ordering link on each claimed takeaway's
+listing about once a week, or daily while it is failing, to check that it works. It keeps only whether the page opened and when, never
+the page itself, and tells the owner when the link has stopped working.
+
 **Claim invitations.** Administrators can generate an invitation for a takeaway to claim its
 listing. TruOffers never sends it. The administrator sends it themselves and records that they
 did.

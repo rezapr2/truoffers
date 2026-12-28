@@ -63,12 +63,15 @@ export class EmailService {
 
   /**
    * An email written by an admin (campaigns) rather than a template. Marketing emails carry an unsubscribe
-   * link in the body and the List-Unsubscribe headers that mail providers show as a button.
+   * link in the body and the List-Unsubscribe headers that mail providers show as a button. `because` says why the
+   * person gets it, when it isn't "you asked for news and offers". `oneClickUrl` is where the button posts, when that
+   * isn't the link in the body.
    */
-  async sendDirect(input: { to: string; label: string; subject: string; body: string; unsubscribeUrl?: string }): Promise<{ status: string }> {
+  async sendDirect(input: { to: string; label: string; subject: string; body: string; unsubscribeUrl?: string; oneClickUrl?: string; because?: string }): Promise<{ status: string }> {
     try {
       const settings = await this.settings.get();
-      const body = input.unsubscribeUrl ? `${input.body.trim()}\n\n—\nYou are getting this because you asked for news and offers from ${settings.siteName}. Unsubscribe: ${input.unsubscribeUrl}` : input.body.trim();
+      const because = input.because ?? `you asked for news and offers from ${settings.siteName}`;
+      const body = input.unsubscribeUrl ? `${input.body.trim()}\n\n—\nYou are getting this because ${because}. Unsubscribe: ${input.unsubscribeUrl}` : input.body.trim();
       return await this.deliver({
         to: input.to,
         label: input.label,
@@ -76,7 +79,7 @@ export class EmailService {
         body,
         from: settings.emailFrom || process.env.EMAIL_FROM || 'TruOffers <hello@truoffers.co.uk>',
         siteName: settings.siteName,
-        headers: input.unsubscribeUrl ? { 'List-Unsubscribe': `<${input.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,
+        headers: input.unsubscribeUrl ? { 'List-Unsubscribe': `<${input.oneClickUrl ?? input.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : undefined,
       });
     } catch (err) {
       return this.failed(input.to, input.label, err);

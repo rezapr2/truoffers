@@ -15,6 +15,7 @@ import { PhoneVerificationService } from '../platform/phone-verification.service
 import { readTextOptOutToken } from '../platform/text-opt-out';
 import { normaliseUkPhone } from '../common/business-identity';
 import { BusinessStatus, PUBLIC_OFFER_STATUSES } from '../common/enums';
+import { localDealsPoint } from '../common/local-deals';
 import { PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { AnalyticsModule, AnalyticsService } from '../analytics/analytics.module';
 
@@ -44,12 +45,14 @@ class UpdateMeDto {
   // Marketing consent per channel (campaigns)
   @IsOptional() @IsBoolean() marketingEmails?: boolean;
   @IsOptional() @IsBoolean() marketingSms?: boolean;
+  // Deals that takeaways nearby pay to send (src/addons)
+  @IsOptional() @IsBoolean() localDeals?: boolean;
 }
 
 class UnsubscribeDto {
   @IsOptional() @IsMongoId() u?: string;
   @IsOptional() @IsString() @MaxLength(64) s?: string;
-  @IsOptional() @IsIn(['email', 'sms']) c?: 'email' | 'sms';
+  @IsOptional() @IsIn(['email', 'sms', 'deals']) c?: 'email' | 'sms' | 'deals';
   // The short link in texts has everything in one token
   @IsOptional() @IsString() @MaxLength(64) t?: string;
 }
@@ -124,6 +127,7 @@ export class UsersService {
   async updateMe(userId: string, dto: UpdateMeDto) {
     const user = await this.userModel.findById(userId);
     if (!user) throw new NotFoundException('User not found');
+    const before = { postcode: user.postcode, localDeals: !!user.localDeals };
     if (dto.name) user.name = dto.name;
     if (dto.postcode !== undefined) user.postcode = dto.postcode.toUpperCase().trim() || undefined;
     if (dto.phone !== undefined) user.phone = dto.phone.trim() || undefined;
@@ -137,6 +141,20 @@ export class UsersService {
       if (dto.marketingSms !== undefined) user.marketingSms = dto.marketingSms;
       user.marketingConsentAt = new Date();
     }
+    if (dto.localDeals !== undefined) user.localDeals = dto.localDeals;
+    if (user.localDeals && !user.postcode) {
+      if (dto.localDeals) throw new BadRequestException({ message: 'Add your postcode first, so we know which takeaways are near you.', code: 'postcode_needed' });
+      // The postcode was taken off: nowhere is local any more
+      user.localDeals = false;
+    }
+    if (user.localDeals !== before.localDeals) user.localDealsConsentAt = new Date();
+    if (!user.localDeals) user.localDealsPoint = undefined;
+    else if (!user.localDealsPoint || user.postcode !== before.postcode) {
+      const point = await localDealsPoint(user.postcode!);
+      if (!point && !before.localDeals) throw new BadRequestException({ message: 'We couldn’t find that postcode. Check it and try again.', code: 'postcode_needed' });
+      // A new postcode that can't be looked up just now is tried again by LocalDealsService.locateMissing
+      user.localDealsPoint = point ?? undefined;
+    }
     await user.save();
     return {
       name: user.name,
@@ -145,6 +163,7 @@ export class UsersService {
       ...this.alertSettings(user),
       marketingEmails: user.marketingEmails,
       marketingSms: user.marketingSms,
+      localDeals: user.localDeals,
     };
   }
 
@@ -155,13 +174,14 @@ export class UsersService {
       email: { marketingEmails: false, marketingConsentAt: new Date() },
       sms: { marketingSms: false, marketingConsentAt: new Date() },
       alerts_sms: { offerAlertsSms: false },
+      deals: { localDeals: false, localDealsConsentAt: new Date() },
     }[channel];
-    const result = await this.userModel.updateOne({ _id: userId }, { $set: off });
+    const result = await this.userModel.updateOne({ _id: userId }, { $set: off, ...(channel === 'deals' ? { $unset: { localDealsPoint: 1 } } : {}) });
     if (!result.matchedCount) throw new NotFoundException('Account not found');
     return { unsubscribed: true, channel };
   }
 
-  private unsubscribeTarget(input: UnsubscribeDto): { userId: string; channel: 'email' | 'sms' | 'alerts_sms' } {
+  private unsubscribeTarget(input: UnsubscribeDto): { userId: string; channel: 'email' | 'sms' | 'alerts_sms' | 'deals' } {
     const text = input.t ? readTextOptOutToken(input.t) : null;
     if (text) return { userId: text.userId, channel: text.kind === 'alerts' ? 'alerts_sms' : 'sms' };
     const channel = input.c ?? 'email';

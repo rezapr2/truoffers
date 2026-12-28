@@ -18,7 +18,7 @@ export class Payment {
   @Prop({ type: SchemaTypes.ObjectId, ref: 'Promotion' })
   promotionId?: Types.ObjectId;
 
-  // subscription | promotion
+  // subscription | promotion | addon
   @Prop({ required: true })
   kind: string;
 

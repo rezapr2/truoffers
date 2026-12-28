@@ -13,6 +13,7 @@ import { ContentModule } from './content/content.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
 import { BillingModule } from './billing/billing.module';
 import { PromotionsModule } from './promotions/promotions.module';
+import { AddonsModule } from './addons/addons.module';
 import { ReportsModule } from './reports/reports.module';
 import { AiModule } from './ai/ai.module';
 import { QrModule } from './qr/qr.module';
@@ -66,6 +67,7 @@ import { ScraperModule } from './scraper/scraper.module';
     SuppliersModule,
     BillingModule,
     PromotionsModule,
+    AddonsModule,
     ReportsModule,
     AiModule,
     QrModule,

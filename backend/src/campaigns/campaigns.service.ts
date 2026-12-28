@@ -39,9 +39,9 @@ type Recipient = Pick<User, 'name' | 'email' | 'phone' | 'marketingEmails' | 'ma
 
 /**
  * The unsubscribe link in marketing emails: opens a page that turns the consent off without signing in. Texts
- * carry a shorter one (platform/text-opt-out.ts).
+ * carry a shorter one (platform/text-opt-out.ts). `deals`: local deals (src/addons).
  */
-export function unsubscribeLink(userId: string, channel: 'email' | 'sms', api = false): string {
+export function unsubscribeLink(userId: string, channel: 'email' | 'sms' | 'deals', api = false): string {
   const query = `u=${userId}&c=${channel}&s=${signValue(`unsubscribe:${channel}`, userId)}`;
   return api ? siteUrl(`/api/users/unsubscribe?${query}`) : siteUrl(`/unsubscribe?${query}`);
 }

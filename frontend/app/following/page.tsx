@@ -1,16 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useApi } from '@/lib/hooks';
 import { useSavedLocation } from '@/lib/location';
 import type { Business, Offer } from '@/lib/types';
 import BusinessCard from '@/components/BusinessCard';
+import LocalDealsToggle from '@/components/LocalDealsToggle';
 import OfferCard from '@/components/OfferCard';
 import PageHero from '@/components/PageHero';
-import { Alert, btn, EmptyState, SectionTitle, Spinner } from '@/components/ui';
+import { Alert, btn, Card, EmptyState, SectionTitle, Spinner } from '@/components/ui';
 
 /**
  * The empty state's suggestions: the most followed takeaways near the customer (their saved location, else the
@@ -106,6 +107,18 @@ function Feed() {
   );
 }
 
+/** Asks about local deals while they're off; stays for the visit once turned on, so the change can be seen. */
+function LocalDealsPrompt() {
+  const { user } = useAuth();
+  const [asked] = useState(!user?.localDeals);
+  if (!asked) return null;
+  return (
+    <Card className="mb-10">
+      <LocalDealsToggle />
+    </Card>
+  );
+}
+
 export default function FollowingPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
@@ -119,6 +132,7 @@ export default function FollowingPage() {
     <div>
       <PageHero title="Following" subtitle="The latest offers from the takeaways you follow." />
       <div className="mx-auto max-w-7xl px-5 md:px-10 py-10">
+        <LocalDealsPrompt />
         <Feed />
       </div>
     </div>

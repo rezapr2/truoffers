@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import BusinessCard from '@/components/BusinessCard';
+import LocalDealsToggle from '@/components/LocalDealsToggle';
 import OfferCard from '@/components/OfferCard';
 import PageHero from '@/components/PageHero';
 import { Alert, btn, Card, EmptyState, Feedback, Field, inputClass, Modal, SectionTitle, Spinner, StatusPill, Toggle } from '@/components/ui';
@@ -91,6 +92,7 @@ function PreferencesCard() {
           hint="An email when a takeaway you follow posts an offer."
           disabled={!!action.busy}
         />
+        <LocalDealsToggle />
         <Toggle
           checked={!!user?.marketingEmails}
           onChange={(v) => set({ marketingEmails: v }, v ? 'You will get our offers and news by email' : 'Unsubscribed from marketing emails')}

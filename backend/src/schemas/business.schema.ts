@@ -109,6 +109,16 @@ export class FoodbellConnection {
   @Prop({ type: Object }) lastSyncSummary?: Record<string, unknown>;
 }
 
+// Whether the order link opens (src/addons/order-links.service.ts). For the owner, never public.
+@Schema({ _id: false })
+export class OrderLinkCheck {
+  // The link that was checked: a changed one starts again
+  @Prop({ required: true }) url: string;
+  // Checks in a row, on different days, that found it broken
+  @Prop({ default: 0 }) failures: number;
+  @Prop({ type: Date, required: true }) checkedAt: Date;
+}
+
 // Typed in by the takeaway or an admin, mirrored from Foodbell, or collected from the takeaway's website or Google
 export const HOURS_SOURCES = ['manual', 'foodbell', 'website', 'google'] as const;
 export type HoursSource = (typeof HOURS_SOURCES)[number];
@@ -215,6 +225,9 @@ export class Business {
   // Direct ordering link (Foodbell or own site)
   @Prop()
   orderUrl?: string;
+
+  @Prop({ type: OrderLinkCheck })
+  orderLinkCheck?: OrderLinkCheck;
 
   // Shown as the separate "Foodbell partner" tag; never stands in for TruOffers verification.
   @Prop({ default: false })

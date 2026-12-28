@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import { Role } from '../common/enums';
+import { GeoPoint } from './business.schema';
 
 export type UserDocument = HydratedDocument<User>;
 
@@ -143,8 +144,29 @@ export class User {
   // When the consent above last changed, for the record
   @Prop({ type: Date })
   marketingConsentAt?: Date;
+
+  // Consent to deals that takeaways nearby pay to send ("Quiet-day alert", src/addons). Separate from everything
+  // above: off until the person turns it on.
+  @Prop({ default: false })
+  localDeals: boolean;
+
+  // When that last changed, for the record
+  @Prop({ type: Date })
+  localDealsConsentAt?: Date;
+
+  // Kept only while localDeals is on: the postcode's position, rounded to about 1 km
+  @Prop({ type: GeoPoint })
+  localDealsPoint?: GeoPoint;
+
+  // The latest local deals sent, newest first, for the weekly limit
+  @Prop({ type: [Date], default: undefined })
+  localDealsSentAt?: Date[];
+
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'AddonOrder' })
+  lastLocalDeal?: Types.ObjectId;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
 UserSchema.index({ role: 1 });
 UserSchema.index({ followedBusinesses: 1 });
+UserSchema.index({ localDealsPoint: '2dsphere' });

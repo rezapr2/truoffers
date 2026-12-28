@@ -245,7 +245,7 @@ function Payments() {
         placeholder="Business name"
         filters={[
           { key: 'status', label: 'Status', options: ['paid', 'open', 'failed', 'refunded', 'partially_refunded'].map((s) => ({ value: s, label: humanise(s) })) },
-          { key: 'kind', label: 'Kind', options: [{ value: 'subscription', label: 'Subscription' }, { value: 'promotion', label: 'Promotion' }] },
+          { key: 'kind', label: 'Kind', options: [{ value: 'subscription', label: 'Subscription' }, { value: 'promotion', label: 'Promotion' }, { value: 'addon', label: 'Add-on' }] },
         ]}
         values={filters}
         onFilter={(k, v) => {

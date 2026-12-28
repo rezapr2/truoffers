@@ -5,12 +5,13 @@ import { useEffect, useState } from 'react';
 import { Alert, Spinner } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 
-type Channel = 'email' | 'sms' | 'alerts_sms';
+type Channel = 'email' | 'sms' | 'alerts_sms' | 'deals';
 
 const DONE: Record<Channel, string> = {
   email: 'We won’t send you offers and news by email any more. Emails about your account, such as password resets, still arrive.',
   sms: 'We won’t text you offers and news any more. Texts about takeaways you follow, if you turned them on, have their own unsubscribe link.',
   alerts_sms: 'We won’t text you when a takeaway you follow posts an offer. Emails and notifications you turned on still arrive.',
+  deals: 'We won’t send you deals from takeaways near you any more. News from takeaways you follow still arrives.',
 };
 
 /** Unsubscribes with the values from a link in an email (u, s, c) or a text (t), and says what was turned off. */

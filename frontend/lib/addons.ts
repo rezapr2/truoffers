@@ -1,0 +1,85 @@
+/** Add-ons for takeaways (backend/src/addons). */
+
+export type AddonKey = 'quiet_day_alert' | 'ordering_website' | 'done_for_you' | 'social_post' | 'promo_video';
+export type AddonKind = 'alert' | 'service' | 'enquiry';
+export type AddonOrderStatus = 'pending_payment' | 'scheduled' | 'sending' | 'new' | 'in_progress' | 'done' | 'cancelled';
+
+export interface AddonPrice {
+  amount: number;
+  vat: number;
+  total: number;
+  inclusive: boolean;
+}
+
+export interface AddonProduct {
+  key: AddonKey;
+  kind: AddonKind;
+  name: string;
+  description: string;
+  /** alert | one-off | month */
+  per: string;
+  price: AddonPrice;
+}
+
+export interface AddonOrder {
+  _id: string;
+  productKey: AddonKey;
+  kind: AddonKind;
+  name: string;
+  status: AddonOrderStatus;
+  price: number;
+  per: string;
+  offerId?: { _id: string; title: string; displayLabel?: string } | null;
+  brief?: string;
+  contactPhone?: string;
+  sendAt?: string;
+  audience?: number;
+  sentPush: number;
+  sentEmail: number;
+  resultUrl?: string;
+  cancelReason?: string;
+  refundDueAt?: string;
+  refundedAt?: string;
+  createdAt: string;
+}
+
+/** How many people an alert could reach; `reach` is null when it's too few to sell one. */
+export interface AlertReach {
+  enough: boolean;
+  reach: number | null;
+  minReach: number;
+  radiusMiles: number;
+}
+
+export interface OrderingNeed {
+  reason: 'no_link' | 'broken_link';
+  url?: string;
+}
+
+export interface AddonsOverview {
+  products: AddonProduct[];
+  orders: AddonOrder[];
+  offers: { _id: string; title: string; displayLabel?: string; endsAt?: string }[];
+  alert: AlertReach & { perWeek: number; quietFrom: number; quietUntil: number; bookAheadDays: number };
+  ordering: OrderingNeed | null;
+  business: { verified: boolean; live: boolean; address: string; phone?: string };
+}
+
+export function addonStatus(order: Pick<AddonOrder, 'status' | 'refundedAt' | 'refundDueAt'>): { status: string; label: string } {
+  switch (order.status) {
+    case 'pending_payment':
+      return { status: 'pending_payment', label: 'Not paid' };
+    case 'scheduled':
+      return { status: 'scheduled', label: 'Scheduled' };
+    case 'sending':
+      return { status: 'scheduled', label: 'Going out' };
+    case 'new':
+      return { status: 'pending', label: 'Waiting to start' };
+    case 'in_progress':
+      return { status: 'scheduled', label: 'In progress' };
+    case 'done':
+      return { status: 'paid', label: 'Done' };
+    default:
+      return { status: 'cancelled', label: order.refundedAt ? 'Refunded' : order.refundDueAt ? 'Refund on its way' : 'Cancelled' };
+  }
+}

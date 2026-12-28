@@ -10,6 +10,7 @@ import { useBusiness } from '@/lib/business-context';
 import { useApi } from '@/lib/hooks';
 import { timeAgo } from '@/lib/format';
 import type { Notification, Offer } from '@/lib/types';
+import OrderingWebsiteCard from './_components/OrderingWebsiteCard';
 import { DashboardPage, PlanUsage, VerificationBanner } from './_components/shared';
 
 interface Week {
@@ -95,6 +96,8 @@ function Home() {
               )}
             </Card>
           </section>
+
+          <OrderingWebsiteCard />
         </div>
 
         <aside>

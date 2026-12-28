@@ -101,7 +101,9 @@ Where the two disagree, the MVP spec wins.
   (drafts only), confirm the account email, then add one more piece of evidence: a document (private storage), a domain email
   or website meta tag, a food hygiene (FHRS) match, or a shop-front photo with a code. A moderator
   reviews it side by side with a checklist and can approve, ask for more information (the claim
-  closes after 14 days) or reject with a reason. A second claim on an owned listing freezes it as a
+  closes after 14 days) or reject with a reason. For a landline the main button is "Call the shop", because most
+  landlines can't get texts, and "Can't use this number? Contact us" opens the contact form with the takeaway
+  filled in. A second claim on an owned listing freezes it as a
   dispute. Edits to the name, address, phone or order link of a verified listing wait for a
   moderator, and verification is renewed every 12 months. Verified Foodbell customers don't need the extra
   evidence or the moderator.
@@ -133,6 +135,17 @@ Where the two disagree, the MVP spec wins.
   Flash deal, with slots, optional approval and a "Promoted" label. They replace the old ad wallet.
   The Homepage spot ("Featured offers" on the homepage) is off sale until an admin puts it on sale.
   `/dashboard/promote` draws where each one shows; keep `PlacementPreview` in step with those pages.
+- **Add-ons**: `/dashboard/addons` sells one-off extras, and `/admin/addons` is where the team works through the orders
+  and sets the prices. An add-on with a cost entered can't be priced at or below it.
+  - *Quiet-day alert*: sends one live offer to customers near the takeaway who turned on "Deals from takeaways near me"
+    (account and Following pages; off by default, separate from marketing). Nobody gets more than 2 in any 7 days from all
+    takeaways together. It goes by push, or by email to people without it, between 9am and 10pm, and is marked "Promoted".
+    It is only sold when at least 20 people could get it, and refunded if it can't go out. The rules are in
+    `backend/src/common/local-deals.ts` and `backend/src/addons/local-deals.service.ts`.
+  - *Ordering website*: a request to the team for a Foodbell website, shown to takeaways with no order link or a broken
+    one. Nothing is charged here. Claimed takeaways' order links are checked weekly, and one counts as broken after
+    failing on two different days (`backend/src/addons/order-links.service.ts`).
+  - *Done-for-you setup*, *social media post* and *promo video*: paid up front, then done by the team by hand.
 - **Boosts**: in `/admin/promotions` a super admin puts a takeaway or its offer first on the homepage, the
   offers page, its cuisine, Flash deals, the takeaways page, or all of them, from any day for up to a year:
   a kick-start for a new client, or a sponsorship. Each place can be narrowed (postcode areas, cuisines) or,
@@ -541,6 +554,8 @@ Honest gaps against the blueprint, so nobody plans around something that isn't t
   site is installable as an app with web push (see "Site-wide" above).
 - **Push for campaigns**: push (web and Android) carries "new offer from a takeaway you follow" and, in the app,
   "new offer near you"; campaigns still go by email and text.
+- **Quiet-day alerts to app users without an account**: they go only to people with an account who turned on local
+  deals. The app has no switch for it yet, so app users turn it on at `/account` on the website.
 - **Android App Links**: links to truoffers.co.uk open the website, not the app. It needs the release signing key's
   fingerprint in `frontend/public/.well-known/assetlinks.json` and an intent filter.
 

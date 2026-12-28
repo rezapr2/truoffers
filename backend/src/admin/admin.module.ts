@@ -13,6 +13,7 @@ import { Role } from '../common/enums';
 import { Capability, RequireCapability } from '../common/permissions';
 import { MAX_SEARCH_RADIUS_MILES, MIN_SEARCH_RADIUS_MILES } from '../common/search-radius';
 import { HygieneModule } from '../hygiene/hygiene.module';
+import { AddonOrder, AddonOrderSchema } from '../schemas/addon.schema';
 import { AnalyticsEvent, AnalyticsEventSchema } from '../schemas/analytics-event.schema';
 import { Business, BusinessSchema } from '../schemas/business.schema';
 import { Claim, ClaimSchema } from '../schemas/claim.schema';
@@ -393,6 +394,7 @@ export class AdminTeamController {
       { name: Subscription.name, schema: SubscriptionSchema },
       { name: Payment.name, schema: PaymentSchema },
       { name: Promotion.name, schema: PromotionSchema },
+      { name: AddonOrder.name, schema: AddonOrderSchema },
       { name: MenuItem.name, schema: MenuItemSchema },
       { name: Report.name, schema: ReportSchema },
       { name: ReportCase.name, schema: ReportCaseSchema },

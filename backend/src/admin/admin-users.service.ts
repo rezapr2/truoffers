@@ -209,6 +209,10 @@ export class AdminUsersService {
       sessionsValidAfter: new Date(),
       marketingEmails: false,
       marketingSms: false,
+      localDeals: false,
+      localDealsPoint: undefined,
+      localDealsSentAt: undefined,
+      lastLocalDeal: undefined,
     });
     await user.save();
     await this.push.forgetUser(user._id);

@@ -25,6 +25,7 @@ import {
   RobotIcon,
   SettingsIcon,
   ShieldIcon,
+  SparklesIcon,
   StoreIcon,
   TagIcon,
   UsersIcon,
@@ -37,6 +38,7 @@ interface Queues {
   reportsOpen: number;
   suspensionReviews: number;
   supportOpen?: number;
+  addonsWaiting?: number;
 }
 
 interface Item {
@@ -67,6 +69,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { href: '/admin/plans', label: 'Plans & pricing', icon: PricingIcon, capability: 'plans.manage' },
       { href: '/admin/promotions', label: 'Promotions', icon: MegaphoneIcon, capability: 'admin.panel' },
+      { href: '/admin/addons', label: 'Add-ons', icon: SparklesIcon, capability: 'admin.panel', badge: (q) => q.addonsWaiting ?? 0 },
       { href: '/admin/billing', label: 'Subscriptions & payments', icon: CardIcon, capability: 'billing.view' },
       { href: '/admin/coupons', label: 'Coupons', icon: TagIcon, capability: 'coupons.manage' },
     ],

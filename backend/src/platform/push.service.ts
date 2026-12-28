@@ -4,7 +4,7 @@ import { Model, Types } from 'mongoose';
 import * as webpush from 'web-push';
 import { PushSubscription, PushSubscriptionDocument } from '../schemas/push-subscription.schema';
 import { AppDevice, AppDeviceDocument } from '../schemas/app-device.schema';
-import { FcmService } from './fcm.service';
+import { AppPushChannel, FcmService } from './fcm.service';
 
 export interface PushMessage {
   title: string;
@@ -15,6 +15,8 @@ export interface PushMessage {
   tag?: string;
   /** For the Android app: what a tap opens, e.g. { type: 'offer', offerId }. The url is added to it. */
   appData?: Record<string, string>;
+  /** The Android app's notification channel; "Takeaways you follow" unless given. */
+  appChannel?: AppPushChannel;
 }
 
 /**
@@ -105,7 +107,7 @@ export class PushService {
       return await this.fcm.send(ids, {
         title: message.title,
         body: message.body,
-        channel: 'followed_takeaways',
+        channel: message.appChannel ?? 'followed_takeaways',
         tag: message.tag,
         data: { ...message.appData, url: message.url },
       });
@@ -119,7 +121,7 @@ export class PushService {
     if (!this.ready || process.env.NODE_ENV === 'test') return 0;
     const subs = await this.subs.find({ userId: new Types.ObjectId(String(userId)) }).lean();
     let sent = 0;
-    const { appData: _appData, ...webMessage } = message;
+    const { appData: _appData, appChannel: _appChannel, ...webMessage } = message;
     const payload = JSON.stringify(webMessage);
     for (const s of subs) {
       try {
