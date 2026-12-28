@@ -117,21 +117,25 @@ export class OffersService {
   // Public
   // -------------------------------------------------------------------------------------------------
 
-  /** Live offers from everywhere, or one takeaway's. From everywhere, the ones an admin boosted come first. */
+  /**
+   * Live offers from everywhere, or one takeaway's (none if it isn't public). From everywhere, the ones an admin
+   * boosted come first.
+   */
   async listPublic(params: { businessId?: string; category?: string; limit?: number }) {
     const now = new Date();
+    if (params.businessId && !Types.ObjectId.isValid(params.businessId)) return [];
     const category = params.category ? await this.categoryModel.findOne({ slug: params.category }).select('_id').lean() : null;
     if (params.category && !category) return [];
-    const activeBusinesses = await this.businessModel.distinct('_id', { status: BusinessStatus.ACTIVE, ...(category ? { categories: category._id } : {}) });
+    const activeBusinesses = await this.businessModel.distinct('_id', {
+      status: BusinessStatus.ACTIVE,
+      ...(params.businessId ? { _id: new Types.ObjectId(params.businessId) } : {}),
+      ...(category ? { categories: category._id } : {}),
+    });
     const filter: Record<string, unknown> = {
       status: { $in: PUBLIC_OFFER_STATUSES },
       businessId: { $in: activeBusinesses },
       $or: [{ endsAt: null }, { endsAt: { $gte: now } }],
     };
-    if (params.businessId) {
-      if (!Types.ObjectId.isValid(params.businessId)) return [];
-      filter.businessId = new Types.ObjectId(params.businessId);
-    }
     const limit = Math.min(100, params.limit || 24);
     const find = (extra: Record<string, unknown> = {}) =>
       this.offerModel
