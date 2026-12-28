@@ -137,6 +137,51 @@ export function offerTiming(
   return bits.length ? bits.join(' · ') : null;
 }
 
+export interface OfferTerm {
+  key: 'starts' | 'days' | 'times' | 'ends' | 'for' | 'minOrder' | 'maxDiscount' | 'who' | 'limit';
+  label: string;
+  value: string;
+}
+
+type TermedOffer = Pick<
+  Offer,
+  'startsAt' | 'endsAt' | 'eligibleWeekdays' | 'dailyStartTime' | 'dailyEndTime' | 'collection' | 'delivery' | 'minOrder' | 'maxDiscount' | 'newCustomersOnly' | 'maxRedemptions'
+>;
+
+/**
+ * The offer's key terms, in the order they are shown. Its own page and its card on the takeaway's profile both list
+ * these, so the two always say the same. "No end date" is said, not left out: customers look for one.
+ */
+export function offerTerms(offer: TermedOffer, now = new Date()): OfferTerm[] {
+  const { startsAt, endsAt, collection, delivery, maxDiscount } = offer;
+  const day = (value: string) => ukDate(value, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+  const orderTypes = collection && delivery ? 'Collection & Delivery' : collection ? 'Collection only' : delivery ? 'Delivery only' : '';
+  const terms: (OfferTerm | false)[] = [
+    !!startsAt && new Date(startsAt) > now && { key: 'starts', label: 'Starts', value: day(startsAt) },
+    { key: 'days', label: 'Days', value: dayList(offer.eligibleWeekdays ?? []) || 'Every day' },
+    { key: 'times', label: 'Times', value: offer.dailyStartTime && offer.dailyEndTime ? `${offer.dailyStartTime}–${offer.dailyEndTime}` : 'Any time they’re open' },
+    { key: 'ends', label: 'Ends', value: endsAt ? [day(endsAt), endTime(endsAt)].filter(Boolean).join(', ') : 'No end date' },
+    !!orderTypes && { key: 'for', label: 'For', value: orderTypes },
+    offer.minOrder > 0 && { key: 'minOrder', label: 'Min order', value: priceText(offer.minOrder) },
+    !!maxDiscount && maxDiscount > 0 && { key: 'maxDiscount', label: 'Max discount', value: `Up to ${priceText(maxDiscount)} off` },
+    !!offer.newCustomersOnly && { key: 'who', label: 'Who', value: 'New customers only' },
+    offer.maxRedemptions > 0 && { key: 'limit', label: 'Limit', value: `First ${offer.maxRedemptions} customers` },
+  ];
+  return terms.filter((term) => !!term);
+}
+
+/**
+ * The offer's written terms, whole, or null when all they say is already in its key terms: an imported offer's are
+ * often just "New customers only. Up to £25 off".
+ */
+export function writtenTerms(offer: TermedOffer & Pick<Offer, 'terms'>): string | null {
+  const text = offer.terms?.trim();
+  if (!text) return null;
+  const plain = (words: string) => words.toLowerCase().replace(/[\s.]+$/, '').trim();
+  const listed = new Set(offerTerms(offer).map((term) => plain(term.value)));
+  return text.split(/\.\s+/).every((sentence) => listed.has(plain(sentence))) ? null : text;
+}
+
 export const distanceLabel = (miles: number | null | undefined) =>
   miles == null ? null : miles < 0.1 ? 'Under 0.1 mi' : `${miles < 10 ? miles.toFixed(1) : Math.round(miles)} mi`;
 

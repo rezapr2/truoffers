@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { cache } from 'react';
+import { cache, Suspense } from 'react';
 import { offerPrice } from '@/lib/offer-display';
+import { offerHref } from '@/lib/offer-url';
 import { offerDescription, offerTitle } from '@/lib/offer-wording';
 import { serverApiResult } from '@/lib/server-api';
 import type { Business, CheckingOffer, EndedOffer, Offer } from '@/lib/types';
+import NearbyOffers from './NearbyOffers';
 import OfferDetail from './OfferDetail';
 import OfferEnded from './OfferEnded';
 
@@ -34,7 +36,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const business = businessOf(offer);
   const title = offerTitle(offer, business);
   const description = offerDescription(offer, business);
-  const canonical = `/offer/${offer._id}${offer.slug ? `-${offer.slug}` : ''}`;
+  const canonical = offerHref(offer);
   const image = offer.imageUrl ? (offer.imageUrl.startsWith('/api/') ? `${SITE_URL}${offer.imageUrl}` : offer.imageUrl) : undefined;
   return {
     title,
@@ -71,12 +73,13 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
 
   const business = businessOf(offer);
   const price = offerPrice(offer);
+  const url = `${SITE_URL}${offerHref(offer)}`;
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Offer',
     name: offerTitle(offer, business),
     description: offerDescription(offer, business, { full: true }),
-    url: `${SITE_URL}/offer/${offer._id}${offer.slug ? `-${offer.slug}` : ''}`,
+    url,
     ...(price !== undefined ? { price: price.toFixed(2), priceCurrency: 'GBP' } : {}),
     ...(offer.endsAt ? { validThrough: offer.endsAt } : {}),
     ...(offer.startsAt ? { validFrom: offer.startsAt } : {}),
@@ -88,7 +91,16 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
-      <OfferDetail offer={offer} />
+      <OfferDetail
+        offer={offer}
+        url={url}
+        nearby={
+          // Not worth holding the offer back for
+          <Suspense fallback={null}>
+            <NearbyOffers offerId={offer._id} />
+          </Suspense>
+        }
+      />
     </>
   );
 }

@@ -72,4 +72,17 @@ describe('the public offer list', () => {
     expect(await titles({ businessId: 'not-an-id' })).toEqual([]);
     expect(await titles({ businessId: String(new mongoose.Types.ObjectId()) })).toEqual([]);
   });
+
+  it('suggests only offers that can still be used beside another one', async () => {
+    const [from] = await offers.find({ businessId: shop._id });
+    const nearby = async () => {
+      const { body } = await request(app.getHttpServer()).get(`/offers/${from.id}/nearby`).expect(200);
+      return body.map((o: { title: string }) => o.title);
+    };
+    // Newer than the one that is on, so it would be the one shown
+    await offer(other._id, 'All claimed', { maxRedemptions: 5, redemptionCount: 5 });
+    expect(await nearby()).toEqual(['Someone else’s']);
+    await offers.deleteOne({ title: 'Someone else’s' });
+    expect(await nearby()).toEqual([]);
+  });
 });

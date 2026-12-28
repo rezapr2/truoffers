@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, ViewTransition } from 'react';
 import { track } from '@/lib/analytics';
-import { distanceLabel, isLongLabel, offerBusiness, openStatus, priceText, shownPrice } from '@/lib/offer-display';
+import { distanceLabel, isLongLabel, offerBusiness, offerTerms, openStatus, priceText, shownPrice, writtenTerms } from '@/lib/offer-display';
+import { offerHref } from '@/lib/offer-url';
 import type { Offer } from '@/lib/types';
 import BusinessLogo from './BusinessLogo';
 import OfferMenu from './OfferMenu';
@@ -23,13 +24,19 @@ export default function OfferCard({
   offer,
   variant = 'default',
   outlineFeatured = false,
+  linked = false,
 }: {
   offer: Offer;
   index?: number;
-  /** `profile`: on the takeaway's own page, where its name, logo, badges and opening hours are already shown. */
+  /**
+   * `profile`: on the takeaway's own page, where its name, logo, badges and opening hours are already shown. It lists
+   * the offer's key terms instead, the same ones as the offer's page.
+   */
   variant?: 'default' | 'profile';
   /** Give a featured offer a dashed brand border, so it stands out in a list of offers. */
   outlineFeatured?: boolean;
+  /** Make the title a link to the offer's page. The rest of the card still opens the redeem sheet. */
+  linked?: boolean;
 }) {
   const onProfile = variant === 'profile';
   // The 2px dashed border takes 1px of padding, so a featured card is the same size as the rest
@@ -105,7 +112,15 @@ export default function OfferCard({
             {offer.displayLabel}
           </div>
         </ViewTransition>
-        <div className="mt-1.5 text-[14.5px] font-bold text-ink-soft line-clamp-2">{offer.title}</div>
+        <div className="mt-1.5 text-[14.5px] font-bold text-ink-soft line-clamp-2">
+          {linked ? (
+            <Link href={offerHref(offer)} onClick={(e) => e.stopPropagation()} className="underline underline-offset-2 decoration-line hover:text-primary hover:decoration-primary transition-colors">
+              {offer.title}
+            </Link>
+          ) : (
+            offer.title
+          )}
+        </div>
         {!onProfile && (
           <div className="mt-2.5 flex items-center gap-2 min-w-0">
             <Link
@@ -136,12 +151,13 @@ export default function OfferCard({
             )}
           </div>
         )}
-        <OfferTiming offer={offer} className="mt-1.5" />
+        <OfferTiming offer={offer} countdownOnly={onProfile} className="mt-1.5" />
+        {onProfile && <KeyTerms offer={offer} />}
 
         <div className="mt-auto pt-4 flex items-center justify-between gap-3">
           <span className="min-w-0 flex items-baseline gap-2">
             {price !== undefined && <span className="flex-none font-display text-[20px] font-extrabold text-ink">{priceText(price)}</span>}
-            <span className="min-w-0 text-[13px] font-extrabold text-primary truncate">{offer.minOrder > 0 ? `Min order £${offer.minOrder}` : ''}</span>
+            <span className="min-w-0 text-[13px] font-extrabold text-primary truncate">{!onProfile && offer.minOrder > 0 ? `Min order £${offer.minOrder}` : ''}</span>
           </span>
           <button
             type="button"
@@ -159,6 +175,29 @@ export default function OfferCard({
       </div>
       <RedeemSheet offer={offer} open={redeeming} onClose={() => setRedeeming(false)} />
     </article>
+  );
+}
+
+/** The same key terms as on the offer's page (its "When you can use it" and Terms). */
+function KeyTerms({ offer }: { offer: Offer }) {
+  const written = writtenTerms(offer);
+  return (
+    <div className="mt-3 pt-3 border-t border-line text-[12.5px]">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
+        {offerTerms(offer).map(({ key, label, value }) => (
+          <div key={key}>
+            <dt className="font-semibold text-muted">{label}</dt>
+            <dd className="font-bold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {written && (
+        <p className="mt-2 text-ink-soft line-clamp-3 wrap-anywhere">
+          <span className="font-bold">Terms: </span>
+          {written}
+        </p>
+      )}
+    </div>
   );
 }
 

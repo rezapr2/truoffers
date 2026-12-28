@@ -1,12 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, ViewTransition } from 'react';
+import { useEffect, useState, useSyncExternalStore, ViewTransition, type ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { responsiveImage } from '@/lib/images';
 import { track } from '@/lib/analytics';
-import { endTime, ukDate, ukDayMonth } from '@/lib/dates';
-import { offerHref } from '@/lib/offer-url';
+import { ukDayMonth } from '@/lib/dates';
 import { offerDescription, offerTitle } from '@/lib/offer-wording';
 import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Business, Offer } from '@/lib/types';
@@ -15,10 +14,9 @@ import FollowButton from '@/components/FollowButton';
 import ReportOffer from '@/components/ReportOffer';
 import SaveOfferButton from '@/components/SaveOfferButton';
 import VerifiedBadge, { FoodbellTag } from '@/components/VerifiedBadge';
-import { CalendarIcon, CheckIcon, ClockIcon, CopyIcon, PhoneIcon, ShareIcon, StoreIcon, TruckIcon, UsersIcon } from '@/components/icons';
+import { CalendarIcon, CheckIcon, ClockIcon, CopyIcon, PhoneIcon, ShareIcon, StoreIcon, TagIcon, TruckIcon, UsersIcon } from '@/components/icons';
 import { Modal } from '@/components/ui';
-import OfferCard from '@/components/OfferCard';
-import { dayList, isLongLabel, lastUsable, openStatus, priceText, shownPrice, validityNow } from '@/lib/offer-display';
+import { isLongLabel, lastUsable, offerTerms, openStatus, priceText, shownPrice, validityNow, writtenTerms, type OfferTerm } from '@/lib/offer-display';
 
 function sessionId() {
   try {
@@ -28,20 +26,19 @@ function sessionId() {
   }
 }
 
-function ShareButtons({ offer, business }: { offer: Offer; business: Partial<Business> }) {
-  const [url, setUrl] = useState('');
+const neverChanges = () => () => {};
+
+/** `url` is the offer's own address, from the server, so the links are complete before any script runs. */
+function ShareButtons({ offer, business, url, text }: { offer: Offer; business: Partial<Business>; url: string; text: string }) {
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the page's own address is only known in the browser
-    setUrl(`${window.location.origin}${offerHref(offer)}`);
-  }, [offer]);
-  const text = `${offer.displayLabel} at ${business.name}: ${offer.title}`;
+  // Only the browser knows. The first render has to match the server's, so this button joins the others after it
+  const canShare = useSyncExternalStore(neverChanges, () => 'share' in navigator, () => false);
   const shared = (network: string) => track('share_offer', { offerId: offer._id, businessId: business._id, metadata: { network } });
   const link = 'w-10 h-10 rounded-full border border-line bg-card flex items-center justify-center text-[13px] font-extrabold hover:border-primary hover:text-primary transition-colors';
   return (
     <div className="flex items-center gap-2 flex-wrap">
       <span className="text-sm font-bold text-muted mr-1">Share</span>
-      {typeof navigator !== 'undefined' && 'share' in navigator && (
+      {canShare && (
         <button
           aria-label="Share"
           className={`${link} cursor-pointer`}
@@ -83,13 +80,12 @@ function ShareButtons({ offer, business }: { offer: Offer; business: Partial<Bus
   );
 }
 
-export default function OfferDetail({ offer }: { offer: Offer }) {
+export default function OfferDetail({ offer, url, nearby }: { offer: Offer; /** Its full address, to share */ url: string; nearby?: ReactNode }) {
   const business = (typeof offer.businessId === 'object' ? offer.businessId : {}) as Partial<Business>;
   const offeredBy = business.name ? { name: business.name, town: business.town } : null;
   const [copied, setCopied] = useState(false);
   const [toast, setToast] = useState(false);
   const [showScreen, setShowScreen] = useState(false);
-  const [nearby, setNearby] = useState<Offer[] | null>(null);
   // The time the page opened, so "valid now" and the countdown choice don't change between renders
   const [now] = useState(() => new Date());
   const orderUrl = offer.redemptionUrl || business.orderUrl;
@@ -97,11 +93,6 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
   useEffect(() => {
     track('offer_detail_view', { offerId: offer._id, businessId: business._id });
   }, [offer._id, business._id]);
-
-  // "More offers nearby"
-  useEffect(() => {
-    void api<Offer[]>(`/offers/${offer._id}/nearby?limit=4`).then(setNearby).catch(() => setNearby([]));
-  }, [offer._id]);
 
   // The copied-code notice stays a few seconds, long enough to tap through to the order site
   useEffect(() => {
@@ -144,8 +135,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
   const price = shownPrice(offer);
   const longLabel = isLongLabel(offer.displayLabel);
   const status = openStatus(business.openingHours, now);
-  const days = offer.eligibleWeekdays?.length ? dayList(offer.eligibleWeekdays) : '';
-  const hours = offer.dailyStartTime && offer.dailyEndTime ? `${offer.dailyStartTime}–${offer.dailyEndTime}` : '';
+  const terms = writtenTerms(offer);
   // A countdown when the end is close; a date otherwise
   const last = lastUsable(offer);
   const endsSoon = !!last && last.getTime() - now.getTime() < 3 * 24 * 3600_000;
@@ -168,6 +158,12 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
             <div className={`font-display font-extrabold text-primary mb-3 text-balance ${longLabel ? 'text-4xl md:text-5xl' : 'text-5xl md:text-6xl'}`}>{offer.displayLabel}</div>
           </ViewTransition>
           <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight text-balance">{offerTitle(offer, offeredBy)}</h1>
+          {business.slug && (
+            <Link href={`/takeaway/${business.slug}`} className="mt-3 inline-flex items-center gap-2 font-bold text-primary underline underline-offset-4 hover:text-primary-dark transition-colors">
+              <StoreIcon className="w-4 h-4 flex-none" />
+              View {business.name}’s profile
+            </Link>
+          )}
           <div className="mt-5 flex items-center gap-x-4 gap-y-3 flex-wrap">
             {price !== undefined && <span className="font-display text-3xl font-extrabold">{priceText(price)}</span>}
             <span
@@ -223,21 +219,16 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
           {offer.redemptionType === 'direct_link' && <p className="font-bold mb-4">Order through the button below; the discount is applied on the takeaway’s own site.</p>}
 
           <ValidityPanel
-            days={days}
-            hours={hours}
-            endsAt={offer.endsAt}
-            channels={[offer.collection && 'Collection', offer.delivery && 'Delivery'].filter(Boolean).join(' & ')}
-            minOrder={offer.minOrder}
-            newCustomersOnly={!!offer.newCustomersOnly}
+            terms={offerTerms(offer, now)}
             openLabel={status?.label}
             open={status?.open}
             maxRedemptions={offer.maxRedemptions}
             redemptionCount={offer.redemptionCount}
           />
-          {offer.terms && (
+          {terms && (
             <p className="text-sm text-ink-soft mb-6">
               <span className="font-extrabold">Terms: </span>
-              {offer.terms}
+              {terms}
             </p>
           )}
 
@@ -265,7 +256,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
           </div>
 
           <div className="mt-8 pt-5 border-t border-line flex items-center justify-between gap-4 flex-wrap">
-            <ShareButtons offer={offer} business={business} />
+            <ShareButtons offer={offer} business={business} url={url} text={offerTitle(offer, offeredBy)} />
             <div className="flex items-center gap-4 flex-wrap">
               <SaveOfferButton offerId={offer._id} offerTitle={offer.title} />
               <ReportOffer offerId={offer._id} offerTitle={offer.title} />
@@ -277,7 +268,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
           <div className="w-16 h-16 rounded-full bg-sun-soft flex items-center justify-center font-display font-extrabold text-2xl text-brand-deep mb-3 overflow-hidden">
             {business.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img {...responsiveImage(business.logoUrl, '64px', 160)} alt="" decoding="async" className="w-full h-full object-cover" />
+              <img {...responsiveImage(business.logoUrl, '64px', 160)} alt={`${business.name} logo`} decoding="async" className="w-full h-full object-cover" />
             ) : (
               business.name?.charAt(0)
             )}
@@ -323,22 +314,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
         </div>
       </Modal>
 
-      {/* More offers nearby (or of the same cuisine) */}
-      {nearby && nearby.length > 0 && (
-        <section className="mt-12">
-          <div className="flex items-baseline justify-between gap-4 mb-5">
-            <h2 className="font-display text-2xl font-extrabold tracking-tight">More offers nearby</h2>
-            <Link href="/offers" className="text-sm font-bold text-primary flex-none">
-              See all offers →
-            </Link>
-          </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {nearby.map((o) => (
-              <OfferCard key={o._id} offer={o} />
-            ))}
-          </div>
-        </section>
-      )}
+      {nearby}
 
       {/* Phones: the ways to redeem stay at hand while scrolling (in place of the tab bar on offer pages) */}
       {hasBarAction && (
@@ -412,38 +388,36 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
   );
 }
 
-/** "When you can use it": days, times, end date, channel, minimum order, who for, and how many are left. */
+const TERM_ICONS: Record<OfferTerm['key'], typeof ClockIcon> = {
+  starts: CalendarIcon,
+  days: CalendarIcon,
+  times: ClockIcon,
+  ends: CalendarIcon,
+  for: StoreIcon,
+  minOrder: StoreIcon,
+  maxDiscount: TagIcon,
+  who: UsersIcon,
+  limit: UsersIcon,
+};
+
+/** "When you can use it": the offer's key terms, whether the takeaway is open, and how many are left. */
 function ValidityPanel({
-  days,
-  hours,
-  endsAt,
-  channels,
-  minOrder,
-  newCustomersOnly,
+  terms,
   openLabel,
   open,
   maxRedemptions,
   redemptionCount,
 }: {
-  days: string;
-  hours: string;
-  endsAt?: string;
-  channels: string;
-  minOrder: number;
-  newCustomersOnly: boolean;
+  terms: OfferTerm[];
   openLabel?: string;
   open?: boolean;
   maxRedemptions: number;
   redemptionCount: number;
 }) {
-  const rows: [React.ReactNode, string, React.ReactNode][] = [
-    [<CalendarIcon key="d" className="w-4 h-4" />, 'Days', days || 'Every day'],
-    [<ClockIcon key="t" className="w-4 h-4" />, 'Times', hours || 'Any time they’re open'],
-    [<CalendarIcon key="e" className="w-4 h-4" />, 'Ends', endsAt ? [ukDate(endsAt, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }), endTime(endsAt)].filter(Boolean).join(', ') : 'No end date'],
-    [channels.includes('Delivery') ? <TruckIcon key="c" className="w-4 h-4" /> : <StoreIcon key="c" className="w-4 h-4" />, 'For', channels || '—'],
-  ];
-  if (minOrder > 0) rows.push([<StoreIcon key="m" className="w-4 h-4" />, 'Min order', `£${minOrder}`]);
-  if (newCustomersOnly) rows.push([<UsersIcon key="n" className="w-4 h-4" />, 'Who', 'New customers only']);
+  const rows: [ReactNode, string, ReactNode][] = terms.map(({ key, label, value }) => {
+    const Icon = key === 'for' && value.includes('Delivery') ? TruckIcon : TERM_ICONS[key];
+    return [<Icon key={key} className="w-4 h-4" />, label, value];
+  });
   if (openLabel) rows.push([<ClockIcon key="o" className="w-4 h-4" />, 'Takeaway', <span key="ol" className={open ? 'text-verified' : ''}>{openLabel}</span>]);
 
   const left = Math.max(0, maxRedemptions - (redemptionCount ?? 0));

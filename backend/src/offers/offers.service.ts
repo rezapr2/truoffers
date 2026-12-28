@@ -236,9 +236,9 @@ export class OffersService {
       .select(PUBLIC_OFFER_PROJECTION)
       .populate({ path: 'businessId', select: `${OFFER_CARD_BUSINESS_FIELDS} location`, populate: { path: 'categories', select: 'name slug emoji' } })
       .lean();
-    // One offer per takeaway (its newest), in the order above
+    // One offer per takeaway (its newest that can still be used), in the order above
     const byBusiness = new Map<string, (typeof offers)[number]>();
-    for (const o of offers.sort((a, b) => +((b as { createdAt?: Date }).createdAt ?? 0) - +((a as { createdAt?: Date }).createdAt ?? 0))) {
+    for (const o of offers.filter((found) => stillOn(found, now)).sort((a, b) => +((b as { createdAt?: Date }).createdAt ?? 0) - +((a as { createdAt?: Date }).createdAt ?? 0))) {
       const key = String((o.businessId as unknown as { _id: Types.ObjectId })._id);
       if (!byBusiness.has(key)) byBusiness.set(key, o);
     }
