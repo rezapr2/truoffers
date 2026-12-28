@@ -1,8 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, ApiError, errorMessage } from '@/lib/api';
-import { ADD_FORM_KEY, readLocal, writeLocal } from '@/lib/onboarding';
+import { ADD_FORM_KEY, claimHelpHref, readLocal, writeLocal } from '@/lib/onboarding';
 import { useSite } from '@/lib/site';
 import type { Business, Category } from '@/lib/types';
 import OpeningHoursFields from '../OpeningHoursFields';
@@ -31,6 +32,8 @@ export default function BusinessStep({ initialQuery = '', onChoose }: { initialQ
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<Business[] | null>(null);
   const [confirm, setConfirm] = useState<Business | null>(null);
+  // Chosen, but the listing has no number to send a code to
+  const [noPhone, setNoPhone] = useState<Business | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const site = useSite();
@@ -60,9 +63,11 @@ export default function BusinessStep({ initialQuery = '', onChoose }: { initialQ
   async function choose(businessId: string) {
     setBusy(true);
     setError(null);
+    setNoPhone(null);
     try {
       await onChoose({ businessId });
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'no_listing_phone') setNoPhone(results?.find((b) => b._id === businessId) ?? null);
       setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -78,7 +83,11 @@ export default function BusinessStep({ initialQuery = '', onChoose }: { initialQ
         <p className="text-sm text-muted mt-1">Search by name or postcode. Many takeaways are already listed and just need claiming.</p>
       </div>
       {site?.foodbellVerification && <FoodbellShortcut onChoose={onChoose} />}
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error && (
+        <Alert tone="danger" action={noPhone && <Link href={claimHelpHref(noPhone)} className={btn.small}>Contact us</Link>}>
+          {error}
+        </Alert>
+      )}
       <form onSubmit={search} className="flex gap-2 bg-card border border-line rounded-full p-1.5 pl-5 items-center field-shell">
         <SearchIcon className="w-5 h-5 text-muted flex-none" />
         <input

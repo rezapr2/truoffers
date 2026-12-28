@@ -20,11 +20,22 @@ export const SUPPORT_TOPICS = [
 ];
 
 /** Opens a support ticket. Guests pass reCAPTCHA; replies come by email with a private link. */
-export default function ContactForm({ businessId, onSent, compact }: { businessId?: string; onSent?: (ticket: { _id: string; number: string; link: string }) => void; compact?: boolean }) {
+export default function ContactForm({
+  businessId,
+  onSent,
+  compact,
+  initial,
+}: {
+  businessId?: string;
+  onSent?: (ticket: { _id: string; number: string; link: string }) => void;
+  compact?: boolean;
+  /** What a link into the form already says, for the person to finish. */
+  initial?: { topic: string; subject: string; message: string };
+}) {
   const { user } = useAuth();
   const site = useSite();
   const { ref: captchaRef, token: captchaToken, failed: captchaFailed, required: captchaRequired } = useRecaptcha(user ? undefined : site?.recaptchaSiteKey);
-  const [form, setForm] = useState({ name: '', email: '', topic: businessId ? 'listing' : 'account', subject: '', message: '' });
+  const [form, setForm] = useState({ name: '', email: '', topic: businessId ? 'listing' : 'account', subject: '', message: '', ...initial });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<{ _id: string; number: string; link: string } | null>(null);

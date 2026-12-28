@@ -97,7 +97,8 @@ describe('Business onboarding (claim flow)', () => {
   it('takes a guest from an existing listing to an owner account and a chosen plan, keeping progress', async () => {
     const start = await call('post', '/onboarding', { businessId: String(pizza._id) }).expect(201);
     const { token } = start.body;
-    expect(start.body).toMatchObject({ step: 'phone', business: { name: 'Pizza Place', isNew: false }, phoneCheck: { phoneHint: '•••• 0001' } });
+    // A landline: the page offers the call before the text
+    expect(start.body).toMatchObject({ step: 'phone', business: { name: 'Pizza Place', isNew: false }, phoneCheck: { phoneHint: '•••• 0001', canText: false } });
 
     const sent = await call('post', `/onboarding/${token}/phone/send`, { channel: 'sms' }).expect(201);
     expect(sent.body.devCode).toMatch(/^\d{6}$/);
@@ -158,12 +159,20 @@ describe('Business onboarding (claim flow)', () => {
     const account = await call('post', `/onboarding/${start.body.token}/account`, { name: 'Nina Noodle', email: 'nina@noodle.test', password: 'Noodle-pass-1' }).expect(201);
     const created = await businesses.findOne({ name: 'Noodle Bar' }).lean();
     expect(created).toMatchObject({ status: BusinessStatus.PENDING, verificationLevel: VerificationLevel.CLAIM_PENDING });
+    // Still "Add your takeaway", though it now has a listing
+    expect(account.body.onboarding.business).toMatchObject({ name: 'Noodle Bar', isNew: true });
     expect((await claims.findById(account.body.onboarding.claimId).lean())?.kind).toBe(ClaimKind.NEW);
 
     // Free needs no checkout and leaves nothing planned
     const done = await call('post', `/onboarding/${start.body.token}/plan`, { planKey: 'free' }, account.body.accessToken).expect(201);
     expect(done.body.step).toBe('done');
     expect(created?.plannedPlanKey).toBeUndefined();
+  });
+
+  it('offers the text first when the shop line is a mobile', async () => {
+    const van = await businesses.create(listing('Taco Van', 'LS6 5EE', '07400 123456'));
+    const start = await call('post', '/onboarding', { businessId: String(van._id) }).expect(201);
+    expect(start.body.phoneCheck).toMatchObject({ phoneHint: '•••• 3456', canText: true });
   });
 
   it('puts the claim on a signed-in customer, who becomes the owner', async () => {

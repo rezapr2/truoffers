@@ -10,6 +10,12 @@ export function normaliseUkPhone(raw?: string | null): string | null {
   return parsed.number;
 }
 
+// UK mobiles are 07 numbers, apart from 070 (personal numbers) and 076 (pagers, except 07624 on the Isle of Man)
+const UK_MOBILE = /^\+447(?:[1-57-9]\d{8}|624\d{6})$/;
+
+/** Whether a text will reach an E.164 number. Many landlines can't get one, so they are offered a call first. */
+export const canReceiveTexts = (phoneE164: string | null | undefined): boolean => !!phoneE164 && UK_MOBILE.test(phoneE164);
+
 const UK_POSTCODE = /^([A-Z]{1,2}\d[A-Z\d]?)(\d[A-Z]{2})$/;
 
 // "ls11aa" / "LS1  1AA" -> "LS1 1AA"; null when it isn't a UK postcode.

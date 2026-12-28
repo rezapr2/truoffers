@@ -295,7 +295,7 @@ describe('Verification for Foodbell customers', () => {
       expect(draft.body.offer.status).toBe(OfferStatus.DRAFT);
 
       const options = await call('get', `/claims/${claim.body._id}/foodbell`, undefined, user.token).expect(200);
-      expect(options.body).toEqual({ available: true, storeName: 'Halfway There Thai', phoneHint: `•••• ${mobile.slice(-4)}` });
+      expect(options.body).toEqual({ available: true, storeName: 'Halfway There Thai', phoneHint: `•••• ${mobile.slice(-4)}`, canText: true });
       const stranger = await person();
       await call('get', `/claims/${claim.body._id}/foodbell`, undefined, stranger.token).expect(404);
 

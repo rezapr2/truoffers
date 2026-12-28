@@ -8,7 +8,7 @@ import type { ClaimView } from './ClaimWorkspace';
 import CodeInput from './CodeInput';
 import { Alert, btn, Card } from './ui';
 
-type Options = { available: false } | { available: true; storeName: string; phoneHint: string };
+type Options = { available: false } | { available: true; storeName: string; phoneHint: string; canText: boolean };
 
 /**
  * The short way through verification for a takeaway that already runs on Foodbell: one code to the number Foodbell
@@ -54,22 +54,30 @@ export default function FoodbellVerify({ claimId, onVerified }: { claimId: strin
     }
   }
 
+  // A landline can't get a text, so the call comes first
+  const landline = data.canText === false;
+  const textButton = (
+    <button key="sms" className={landline ? btn.secondary : btn.primary} disabled={!!busy} onClick={() => send('sms')}>
+      {busy === 'sms' ? 'Sending…' : landline ? 'Try a text instead' : sent ? 'Text me a new code' : 'Text me a code'}
+    </button>
+  );
+  const callButton = (
+    <button key="call" className={landline ? btn.primary : btn.secondary} disabled={!!busy} onClick={() => send('call')}>
+      {busy === 'call' ? 'Calling…' : !landline ? 'Call me instead' : sent ? 'Call me again' : 'Call me with a code'}
+    </button>
+  );
+
   return (
     <Card className="border-primary bg-tint-blue/50 flex flex-col gap-4">
       <div>
         <h3 className="font-display text-lg font-extrabold">You’re already on Foodbell, so this takes one code</h3>
         <p className="text-sm text-ink-soft mt-1">
-          {data.storeName} is a verified Foodbell store. Enter the code we send to the number Foodbell has for you, <strong>{data.phoneHint}</strong>, and your verification is complete. You can skip the steps below.
+          {data.storeName} is a verified Foodbell store. Enter the code we {landline ? 'read out when we call' : 'send to'} the number Foodbell has for you, <strong>{data.phoneHint}</strong>, and your verification is complete. You can skip the steps below.
         </p>
       </div>
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="flex gap-2 flex-wrap">
-        <button className={btn.primary} disabled={!!busy} onClick={() => send('sms')}>
-          {busy === 'sms' ? 'Sending…' : sent ? 'Text me a new code' : 'Text me a code'}
-        </button>
-        <button className={btn.secondary} disabled={!!busy} onClick={() => send('call')}>
-          {busy === 'call' ? 'Calling…' : 'Call me instead'}
-        </button>
+        {landline ? [callButton, textButton] : [textButton, callButton]}
       </div>
       {devCode && <Alert tone="info">Development only: the code is {devCode}</Alert>}
       {sent && (

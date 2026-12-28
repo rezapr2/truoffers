@@ -121,10 +121,15 @@ function OnboardingInner() {
   if (!loaded) return <Spinner />;
 
   const step = changing || !view ? 'business' : view.step;
+  const claiming = step !== 'business' && view?.business && !view.business.isNew ? view.business.name : null;
+  // A link from a listing or an invitation is about to choose the takeaway
+  const arriving = step === 'business' && !changing && (params.get('business') || params.get('invite'));
 
   return (
     <div className="mx-auto w-full max-w-3xl px-5 py-10 md:py-14">
-      <h1 className="font-display text-3xl md:text-4xl font-extrabold tracking-tight">Add your takeaway to TruOffers</h1>
+      <h1 className="font-display text-3xl md:text-4xl font-extrabold tracking-tight wrap-anywhere">
+        {claiming ? `Claim ${claiming}` : arriving ? 'Claim your takeaway' : 'Add your takeaway to TruOffers'}
+      </h1>
       <p className="text-muted font-semibold mt-1.5 mb-8">Free to join. Verified takeaways get the ✓ badge, live offers and customers nearby.</p>
 
       <ProgressSteps step={step} />

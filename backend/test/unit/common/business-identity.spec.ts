@@ -1,5 +1,6 @@
 import {
   canonicalUkPostcode,
+  canReceiveTexts,
   deriveBusinessIdentity,
   normaliseBusinessName,
   normaliseUkPhone,
@@ -19,6 +20,23 @@ describe('business identity normalisation', () => {
   // 07700 900xxx is Ofcom's reserved drama range for mobiles: not a diallable number.
   it.each(['call us', '123', '', undefined, '07700 900123'])('rejects invalid phone %p', (raw) => {
     expect(normaliseUkPhone(raw)).toBeNull();
+  });
+
+  it.each([
+    ['0121 496 0101', false],
+    ['020 7946 0958', false],
+    ['0330 123 4567', false],
+    ['07400 123456', true],
+    ['+44 7911 123456', true],
+    ['07624 123456', true],
+  ])('knows whether %s can get a text', (raw, expected) => {
+    const phone = normaliseUkPhone(raw);
+    expect(phone).not.toBeNull();
+    expect(canReceiveTexts(phone)).toBe(expected);
+  });
+
+  it.each([null, undefined, '', '+447012345678', '+447612345678'])('does not offer a text to %p', (phone) => {
+    expect(canReceiveTexts(phone)).toBe(false);
   });
 
   it.each([

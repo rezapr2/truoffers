@@ -1,10 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { api, download, errorMessage, upload } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { date, dateTime } from '@/lib/format';
-import { FOODBELL_VERIFIED } from '@/lib/onboarding';
+import { claimHelpHref, FOODBELL_VERIFIED } from '@/lib/onboarding';
 import FoodbellVerify from './FoodbellVerify';
 import { Alert, btn, Card, Field, inputClass, StatusPill } from './ui';
 import { CheckIcon, UploadIcon } from './icons';
@@ -15,7 +16,7 @@ export interface ClaimView {
   kind: 'existing' | 'new' | 'reverification';
   business: { _id: string; name: string; slug: string; address?: string; town?: string; postcode: string; phone?: string; website?: string; orderUrl?: string; verificationLevel: number; status: string };
   phoneOtpPassed: boolean;
-  phoneCheck: { phoneHint: string | null; sentAt?: string; expiresAt?: string; attemptsLeft: number; sendsLeft: number; passedAt?: string; channel?: string };
+  phoneCheck: { phoneHint: string | null; canText: boolean; sentAt?: string; expiresAt?: string; attemptsLeft: number; sendsLeft: number; passedAt?: string; channel?: string };
   /** Passed the check to the number Foodbell has on file */
   foodbellCheck?: { storeName: string; passedAt: string };
   domainCheckPassed: boolean;
@@ -111,6 +112,26 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
 
   const closed = ['approved', 'rejected', 'expired', 'withdrawn'].includes(claim.status);
 
+  // A landline is offered the call first: many can't get texts
+  const landline = claim.phoneCheck.canText === false;
+  const cannotSend = !!busy || !editable || claim.phoneCheck.sendsLeft < 1;
+  const sendCode = (channel: 'sms' | 'call') =>
+    run(channel, () => api<{ devCode?: string }>(`${base}/phone/send`, { method: 'POST', body: JSON.stringify({ channel }) }), (r) => {
+      setDevCode(r.devCode ?? null);
+      setNotice(channel === 'sms' ? 'Code sent by text.' : 'We’re calling the shop now. The call reads out the code.');
+      void api<ClaimView>(base).then(update);
+    });
+  const textButton = (
+    <button className={landline ? btn.secondary : btn.primary} disabled={cannotSend} onClick={() => sendCode('sms')}>
+      {busy === 'sms' ? 'Sending…' : landline ? 'Try a text instead' : claim.phoneCheck.sentAt ? 'Text me a new code' : 'Text me a code'}
+    </button>
+  );
+  const callButton = (
+    <button className={landline ? btn.primary : btn.secondary} disabled={cannotSend} onClick={() => sendCode('call')}>
+      {busy === 'call' ? 'Calling…' : landline ? `Call the shop${claim.phoneCheck.sentAt && claim.phoneCheck.channel === 'call' ? ' again' : ''}` : 'Call the shop instead'}
+    </button>
+  );
+
   return (
     <div className="flex flex-col gap-5">
       <Card className="flex flex-col sm:flex-row sm:items-center gap-4">
@@ -158,40 +179,28 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
             <CheckIcon className="w-4 h-4" /> Checked with your number on Foodbell on {dateTime(claim.foodbellCheck.passedAt)}
           </p>
         ) : !claim.phoneCheck.phoneHint ? (
-          <Alert tone="warning">This listing has no valid phone number, so we can’t send a code. Please contact us to claim it.</Alert>
+          <Alert tone="warning" action={<Link href={claimHelpHref(claim.business)} className={btn.small}>Contact us</Link>}>
+            This listing has no valid phone number, so we can’t send a code. Please contact us to claim it.
+          </Alert>
         ) : (
           <div className="flex flex-col gap-4">
             <p className="text-sm text-ink-soft">
-              We’ll send a 6-digit code to the number on the listing, <strong>{claim.phoneCheck.phoneHint}</strong>. It works for 10 minutes and you have 3 tries.
+              {landline ? 'We’ll call the number on the listing, ' : 'We’ll send a 6-digit code to the number on the listing, '}
+              <strong>{claim.phoneCheck.phoneHint}</strong>
+              {landline ? ', and read out a 6-digit code.' : '.'} It works for 10 minutes and you have 3 tries.
+              {landline && ' This is a landline, and many landlines can’t get texts.'}
             </p>
             <div className="flex gap-2 flex-wrap">
-              <button
-                className={btn.primary}
-                disabled={!!busy || !editable || claim.phoneCheck.sendsLeft < 1}
-                onClick={() =>
-                  run('sms', () => api<{ devCode?: string }>(`${base}/phone/send`, { method: 'POST', body: JSON.stringify({ channel: 'sms' }) }), (r) => {
-                    setDevCode(r.devCode ?? null);
-                    setNotice('Code sent by text.');
-                    void api<ClaimView>(base).then(update);
-                  })
-                }
-              >
-                {busy === 'sms' ? 'Sending…' : claim.phoneCheck.sentAt ? 'Text me a new code' : 'Text me a code'}
-              </button>
-              <button
-                className={btn.secondary}
-                disabled={!!busy || !editable || claim.phoneCheck.sendsLeft < 1}
-                onClick={() =>
-                  run('call', () => api<{ devCode?: string }>(`${base}/phone/send`, { method: 'POST', body: JSON.stringify({ channel: 'call' }) }), (r) => {
-                    setDevCode(r.devCode ?? null);
-                    setNotice('We’re calling the shop now. The call reads out the code.');
-                    void api<ClaimView>(base).then(update);
-                  })
-                }
-              >
-                {busy === 'call' ? 'Calling…' : 'Call the shop instead'}
-              </button>
+              {landline ? callButton : textButton}
+              {landline ? textButton : callButton}
             </div>
+            <p className="text-sm text-muted">
+              Can’t use this number?{' '}
+              <Link href={claimHelpHref(claim.business)} className={btn.link}>
+                Contact us
+              </Link>{' '}
+              if you’re not at the shop or the number is wrong.
+            </p>
             {devCode && <p className="text-[13px] bg-surface rounded-xl px-4 py-2.5 font-bold">Development mode — your code is <span className="text-primary font-display text-lg">{devCode}</span></p>}
             {claim.phoneCheck.sentAt && (
               <form

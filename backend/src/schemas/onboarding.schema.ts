@@ -30,6 +30,10 @@ export class Onboarding {
   @Prop({ type: SchemaTypes.Mixed })
   newBusiness?: Record<string, unknown>;
 
+  // The sign-up adds a takeaway rather than claiming a listed one. Kept after step 3, when newBusiness has gone.
+  @Prop()
+  addsListing?: boolean;
+
   // Set when the takeaway is a verified Foodbell store: the code can go to the number Foodbell has on file
   @Prop({ type: OnboardingFoodbell })
   foodbell?: OnboardingFoodbell;

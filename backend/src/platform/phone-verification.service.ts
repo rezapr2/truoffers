@@ -4,6 +4,9 @@ import { SettingsService } from './settings.service';
 
 export type OtpChannel = 'sms' | 'call';
 
+// Twilio's error for "SMS is not supported by landline phone number"
+const TWILIO_LANDLINE = 60205;
+
 export interface OtpStart {
   mode: 'twilio' | 'mock';
   // Mock mode only: the hash to store, and (outside production) the code itself so the flow can be tested
@@ -74,7 +77,8 @@ export class PhoneVerificationService {
       body: new URLSearchParams(form).toString(),
       signal: AbortSignal.timeout(15_000),
     });
-    const payload = (await res.json().catch(() => ({}))) as { message?: string; status?: string };
+    const payload = (await res.json().catch(() => ({}))) as { message?: string; status?: string; code?: number };
+    if (payload.code === TWILIO_LANDLINE) throw new BadRequestException({ message: 'This number can’t get text messages. Choose the phone call instead.', code: 'landline' });
     if (res.status === 404) throw new BadRequestException('The code has expired. Send a new one.');
     if (!res.ok) {
       this.logger.warn(`Twilio ${resource} failed (${res.status}): ${payload.message ?? ''}`);

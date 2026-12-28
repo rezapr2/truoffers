@@ -14,7 +14,7 @@ import { BillingService } from '../billing/billing.service';
 import { BusinessesService } from '../businesses/businesses.service';
 import { CreateBusinessDto } from '../businesses/businesses.dto';
 import { ClaimsService } from '../claims/claims.service';
-import { normaliseUkPhone } from '../common/business-identity';
+import { canReceiveTexts, normaliseUkPhone } from '../common/business-identity';
 import { AuthUser } from '../common/decorators';
 import { BusinessMemberRole, BusinessStatus, isVerifiedLevel, Role } from '../common/enums';
 import { FoodbellVerificationService } from '../foodbell/foodbell-verification.service';
@@ -107,7 +107,7 @@ export class OnboardingService {
           postcode: b.postcode,
           verificationLevel: b.verificationLevel,
           hasOwner: b.members.some((m) => m.role === BusinessMemberRole.OWNER),
-          isNew: false,
+          isNew: !!draft.addsListing,
         };
       }
     } else if (draft.newBusiness) {
@@ -120,13 +120,15 @@ export class OnboardingService {
       step: this.step(draft),
       business,
       // A verified Foodbell store: the code can go to the owner's number there, and finishes the verification
-      foodbell: draft.foodbell ? { storeName: draft.foodbell.name, phoneHint: lastDigits(draft.foodbell.verificationPhone) } : null,
+      foodbell: draft.foodbell ? { storeName: draft.foodbell.name, phoneHint: lastDigits(draft.foodbell.verificationPhone), canText: canReceiveTexts(draft.foodbell.verificationPhone) } : null,
       codeTo: draft.codeTo ?? null,
       verified,
       // Personal details, so only once the person has answered the owner's phone
       prefill: draft.codeTo === 'foodbell' && check?.passedAt && !draft.claimId ? { name: draft.foodbell?.ownerName ?? '', email: draft.foodbell?.ownerEmail ?? '' } : null,
       phoneCheck: {
         phoneHint: lastDigits(target ?? (draft.codeTo === 'shop' ? check?.phone : null)),
+        // False for a landline: the page offers the call first
+        canText: canReceiveTexts(target ?? (draft.codeTo === 'shop' ? check?.phone : null)),
         channel: check?.channel,
         sentAt: check?.sentAt,
         expiresAt: check?.expiresAt,
@@ -208,7 +210,7 @@ export class OnboardingService {
     const { businessId, newBusiness } = choice;
     const fresh = draft ? null : randomToken();
     const target = draft ?? new this.drafts({ tokenHash: sha256(fresh!) });
-    target.set({ businessId, newBusiness, phoneCheck: {} });
+    target.set({ businessId, newBusiness, addsListing: !!newBusiness, phoneCheck: {} });
     // Mongoose keeps undefined paths; clear the other kind of choice explicitly
     if (!businessId) target.set('businessId', undefined);
     if (!newBusiness) target.set('newBusiness', undefined);

@@ -3,7 +3,7 @@ import { CreateBusinessDto } from '../businesses/businesses.dto';
 import { ClaimsAdminService } from '../claims/claims-admin.service';
 import { ClaimsService } from '../claims/claims.service';
 import { sameTakeaway, TakeawayDetails } from '../claims/same-takeaway';
-import { canonicalUkPostcode, normaliseUkPhone, normaliseWebsiteHost } from '../common/business-identity';
+import { canonicalUkPostcode, canReceiveTexts, normaliseUkPhone, normaliseWebsiteHost } from '../common/business-identity';
 import { AuthUser } from '../common/decorators';
 import { BusinessMemberRole, BusinessStatus, ClaimKind, ClaimStatus } from '../common/enums';
 import { normaliseUrl } from '../common/order-link';
@@ -160,7 +160,9 @@ export class FoodbellVerificationService {
   async options(claimId: string, user: AuthUser) {
     const { business, open } = await this.claimAndBusiness(claimId, user);
     const match = open ? await this.match(business) : null;
-    return match ? { available: true, storeName: match.name, phoneHint: `•••• ${match.verificationPhone.slice(-4)}` } : { available: false };
+    return match
+      ? { available: true, storeName: match.name, phoneHint: `•••• ${match.verificationPhone.slice(-4)}`, canText: canReceiveTexts(match.verificationPhone) }
+      : { available: false };
   }
 
   async sendCode(claimId: string, channel: OtpChannel, user: AuthUser) {

@@ -11,7 +11,7 @@ import * as cheerio from 'cheerio';
 import { Model, Types } from 'mongoose';
 import { AuthUser } from '../common/decorators';
 import { memberRole } from '../common/business-access';
-import { normaliseUkPhone } from '../common/business-identity';
+import { canReceiveTexts, normaliseUkPhone } from '../common/business-identity';
 import {
   BusinessMemberRole,
   BusinessSource,
@@ -314,6 +314,8 @@ export class ClaimsService {
       phoneCheck: {
         // Only the last digits of the shop line: the claimant must already know the number
         phoneHint: phoneTarget ? `•••• ${phoneTarget.slice(-4)}` : null,
+        // False for a landline: the page offers the call first
+        canText: canReceiveTexts(phoneTarget),
         sentAt: phoneCheck?.sentAt,
         expiresAt: phoneCheck?.expiresAt,
         attempts: phoneCheck?.attempts ?? 0,

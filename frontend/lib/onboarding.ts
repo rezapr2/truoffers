@@ -17,7 +17,7 @@ export interface OnboardingView {
     isNew: boolean;
   } | null;
   /** The takeaway is a verified Foodbell store: a code to the owner's number there finishes the verification. */
-  foodbell: { storeName: string; phoneHint: string | null } | null;
+  foodbell: { storeName: string; phoneHint: string | null; canText: boolean } | null;
   /** Which number the last code went to. */
   codeTo: 'shop' | 'foodbell' | null;
   /** The takeaway on this sign-up has the verified badge. */
@@ -26,6 +26,8 @@ export interface OnboardingView {
   prefill: { name: string; email: string } | null;
   phoneCheck: {
     phoneHint: string | null;
+    /** False for a landline: many can't get texts, so the call comes first. */
+    canText: boolean;
     channel?: 'sms' | 'call';
     sentAt?: string;
     expiresAt?: string;
@@ -39,6 +41,12 @@ export interface OnboardingView {
 }
 
 export const FOODBELL_VERIFIED = 'Since you are already a verified Foodbell user, your verification is complete.';
+
+/** The contact form, filled in for an owner who can't answer the phone number on the listing. */
+export function claimHelpHref(takeaway?: { name: string; postcode?: string } | null): string {
+  const name = [takeaway?.name, takeaway?.postcode].filter(Boolean).join(', ');
+  return `/contact?topic=claim${name ? `&takeaway=${encodeURIComponent(name)}` : ''}`;
+}
 
 export const ONBOARDING_STEPS: { key: Exclude<OnboardingStep, 'done'>; label: string }[] = [
   { key: 'business', label: 'Your takeaway' },

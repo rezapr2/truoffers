@@ -1,10 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth-context';
-import type { OnboardingView } from '@/lib/onboarding';
+import { claimHelpHref, type OnboardingView } from '@/lib/onboarding';
 import { useRecaptcha } from '@/lib/recaptcha';
 import { useSite } from '@/lib/site';
 import CodeInput from '../CodeInput';
@@ -40,6 +41,7 @@ export default function PhoneStep({
   const foodbell = useShop ? null : view.foodbell;
   const to = foodbell ? 'foodbell' : 'shop';
   const sent = !!check.sentAt && view.codeTo === to;
+  const landline = (foodbell ?? check).canText === false;
   const lastDigits = (hint?: string | null) => hint?.replace(/^•+\s*/, '');
 
   useEffect(() => {
@@ -85,6 +87,20 @@ export default function PhoneStep({
   }
 
   const needsCaptcha = captchaRequired && !captchaToken && !sent;
+  const cannotSend = !!busy || wait > 0 || check.sendsLeft < 1 || needsCaptcha;
+  const callAgain = sent && check.channel === 'call';
+  const textButton = (
+    <button type="button" className={landline ? btn.secondary : btn.primary} disabled={cannotSend} onClick={() => send('sms')}>
+      {!landline && <PhoneIcon className="w-4 h-4" />}
+      {busy === 'sms' ? 'Sending…' : landline ? 'Try a text instead' : sent ? 'Text me a new code' : 'Text me a code'}
+    </button>
+  );
+  const callButton = (
+    <button type="button" className={landline ? btn.primary : btn.secondary} disabled={cannotSend} onClick={() => send('call')}>
+      {landline && <PhoneIcon className="w-4 h-4" />}
+      {busy === 'call' ? 'Calling…' : `Call ${foodbell ? 'me' : 'the shop'}${landline ? (callAgain ? ' again' : '') : ' instead'}`}
+    </button>
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -96,7 +112,9 @@ export default function PhoneStep({
           </p>
         ) : (
           <p className="text-sm text-muted mt-1">
-            We’ll send a 6-digit code to the shop line ending <strong className="text-ink">{lastDigits(check.phoneHint)}</strong>. Answer it at the shop to prove the takeaway is yours.
+            {landline ? 'We’ll call the shop line ending ' : 'We’ll send a 6-digit code to the shop line ending '}
+            <strong className="text-ink">{lastDigits(check.phoneHint)}</strong>
+            {landline ? ' and read out a 6-digit code. Be at the shop, ready to answer, to prove the takeaway is yours.' : '. Answer it at the shop to prove the takeaway is yours.'}
           </p>
         )}
       </div>
@@ -126,15 +144,12 @@ export default function PhoneStep({
       {captchaFailed && <Alert tone="warning">The robot check didn’t load. Refresh the page and try again.</Alert>}
 
       <div className="flex gap-3 flex-wrap">
-        <button type="button" className={btn.primary} disabled={!!busy || wait > 0 || check.sendsLeft < 1 || needsCaptcha} onClick={() => send('sms')}>
-          <PhoneIcon className="w-4 h-4" />
-          {busy === 'sms' ? 'Sending…' : sent ? 'Text me a new code' : 'Text me a code'}
-        </button>
-        <button type="button" className={btn.secondary} disabled={!!busy || wait > 0 || check.sendsLeft < 1 || needsCaptcha} onClick={() => send('call')}>
-          {busy === 'call' ? 'Calling…' : foodbell ? 'Call me instead' : 'Call the shop instead'}
-        </button>
+        {landline ? callButton : textButton}
+        {landline ? textButton : callButton}
         {wait > 0 && <span className="self-center text-[13px] text-muted">You can ask again in {wait}s</span>}
       </div>
+
+      {landline && <p className="text-[13px] text-muted -mt-2">This is a landline, and many landlines can’t get texts.</p>}
 
       {view.foodbell && (useShop || check.phoneHint) && (
         <button
@@ -169,6 +184,14 @@ export default function PhoneStep({
           </div>
         </form>
       )}
+
+      <p className="text-sm text-muted">
+        Can’t use this number?{' '}
+        <Link href={claimHelpHref(business)} className={btn.link}>
+          Contact us
+        </Link>{' '}
+        if you’re not at the shop or the number is wrong.
+      </p>
     </div>
   );
 }
