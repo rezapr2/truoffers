@@ -32,13 +32,13 @@ export const metadata: Metadata = {
     template: '%s | TruOffers',
   },
   description:
-    'Find live takeaway offers near you in one search. Enter your postcode, compare local deals and order direct from the takeaway.',
+    'Find live takeaway offers near you in one search. Enter your postcode, compare local deals and order direct from the takeaway. Free to use.',
   openGraph: {
     type: 'website',
     siteName: 'TruOffers',
     title: 'Takeaway Offers & Deals Near You | TruOffers UK',
     description:
-      'Find live takeaway offers near you in one search. Enter your postcode, compare local deals and order direct from the takeaway.',
+      'Find live takeaway offers near you in one search. Enter your postcode, compare local deals and order direct from the takeaway. Free to use.',
     locale: 'en_GB',
   },
   twitter: {

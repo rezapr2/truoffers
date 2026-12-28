@@ -105,10 +105,8 @@ export default async function HomePage() {
         {/* ---------------- Hero: one job, the search ---------------- */}
         <section className="flex-1 flex items-center bg-brand-deep hero-pattern text-white rounded-b-[2rem] md:rounded-b-[3rem]">
           <div className={`w-full mx-auto max-w-3xl px-5 md:px-10 text-center ${featured.length ? 'py-10 md:py-12' : 'py-16 md:py-20'}`}>
-            <h1 className="rise font-display text-[40px] leading-[1.06] md:text-[64px] font-extrabold tracking-tight mb-4 md:mb-5">
-              Delicious deals
-              <br />
-              at your doorstep
+            <h1 className="rise font-display text-[40px] leading-[1.06] md:text-[64px] font-extrabold tracking-tight text-balance mb-4 md:mb-5">
+              Find takeaway offers near you
             </h1>
             <p
               className="rise text-[15px] md:text-lg text-leaf-soft/85 mb-8 md:mb-10 leading-relaxed text-balance"
