@@ -538,7 +538,8 @@ Unless provider review is on, it also releases websites held for a provider that
   rather than to the web server.
 - **Finding every takeaway.** `sitemap.xml` lists all takeaways and live offers, from `GET /api/businesses/sitemap`.
   Town pages (`/takeaways/west-bromwich`) link to each one; a town typed with stray spaces or in another case counts as
-  the same town, and towns with nothing listed are noindex. The homepage's WebSite JSON-LD gives Google the site's name,
+  the same town, and towns with nothing listed are noindex. The footer links to the towns that have live offers
+  (`components/Footer.tsx`, refreshed every 10 minutes). The homepage's WebSite JSON-LD gives Google the site's name,
   with "True Offers" as another way to write it.
 - **Cookies (UK GDPR / PECR).** A banner with equal Accept / Reject before anything optional is stored. The
   only optional item is an anonymous visit ID for analytics; events are still counted without it (Insights

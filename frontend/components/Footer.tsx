@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import Logo from './Logo';
 import { SUPPLIERS_ENABLED } from '@/lib/features';
+import { sharedApi } from '@/lib/server-api';
+import { townHref } from '@/lib/town-url';
 
 // The footer's link columns. Everything for takeaway owners and suppliers sits under one "For business"
 // heading, so customers' links and businesses' links never mix in a single row.
@@ -36,7 +38,33 @@ const GROUPS: { heading: string; links: { href: string; label: string; highlight
   },
 ];
 
-export default function Footer() {
+// Not real towns, only how two takeaways' addresses were typed. Remove once those addresses are corrected.
+const NOT_TOWNS = ['smethwick-s', 'darthmouth-middleway'].map(townHref);
+
+/** The town pages that have a live offer to show, A to Z. */
+async function townsWithOffers(): Promise<{ href: string; name: string }[]> {
+  const [cities, towns] = await Promise.all([
+    sharedApi<{ name: string; slug: string; offers: number }[]>('/businesses/cities', 600),
+    sharedApi<{ town: string; offers: number }[]>('/businesses/towns', 600),
+  ]);
+  // A city's page has the takeaways with its postcodes, whatever town their addresses name, so its own figure decides
+  const cityHrefs = new Set((cities ?? []).map((c) => townHref(c.slug)));
+  const found = new Map<string, string>();
+  for (const c of cities ?? []) if (c.offers > 0) found.set(townHref(c.slug), c.name);
+  for (const t of towns ?? []) {
+    const href = townHref(t.town);
+    if (t.offers > 0 && !cityHrefs.has(href) && !found.has(href)) found.set(href, t.town);
+  }
+  return [...found]
+    .filter(([href]) => !NOT_TOWNS.includes(href))
+    .map(([href, name]) => ({ href, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export default async function Footer() {
+  // Awaited here rather than streamed in later, so the links are in the page's HTML for search engines
+  const towns = await townsWithOffers();
+
   return (
     <footer className="bg-brand-deep text-white">
       <div className="mx-auto max-w-7xl px-5 md:px-10 pt-12 pb-10 md:pt-16 md:pb-12">
@@ -74,6 +102,23 @@ export default function Footer() {
             </nav>
           ))}
         </div>
+
+        {towns.length > 0 && (
+          <nav aria-labelledby="footer-towns" className="border-t border-white/12 pt-6 mb-6">
+            <h2 id="footer-towns" className="text-[12px] font-extrabold uppercase tracking-[0.12em] text-sun mb-3">
+              Takeaway offers by town
+            </h2>
+            <ul className="flex flex-wrap gap-x-6 gap-y-1">
+              {towns.map((t) => (
+                <li key={t.href}>
+                  <Link href={t.href} className="inline-block py-1.5 text-sm font-bold text-leaf-soft/85 hover:text-white">
+                    {t.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
 
         <div className="flex flex-col sm:flex-row sm:justify-between gap-3 text-[13px] font-semibold border-t border-white/12 pt-6 text-leaf-soft/80">
           <span>© 2026 TruOffers.co.uk — Made for independent takeaways</span>

@@ -30,6 +30,19 @@ export async function serverApiResult<T = unknown>(path: string): Promise<Server
   }
 }
 
+/**
+ * For public data that is the same for everyone and shown on every page (the footer). The answer is kept for `seconds`,
+ * and the request's headers aren't read, so pages built ahead of time still are. A failure isn't kept.
+ */
+export async function sharedApi<T = unknown>(path: string, seconds: number): Promise<T | null> {
+  try {
+    const res = await fetch(`${API_URL}${path}`, { next: { revalidate: seconds } });
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function serverApi<T = unknown>(path: string): Promise<T | null> {
   const result = await serverApiResult<T>(path);
   return result.status === 'ok' ? result.data : null;

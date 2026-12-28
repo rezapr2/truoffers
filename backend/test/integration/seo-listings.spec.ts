@@ -85,10 +85,34 @@ describe('listings for search engines', () => {
     const old = await listing();
     await businesses.collection.updateOne({ _id: old._id }, { $set: { town: 'Birmingham ' } });
     expect(await service.towns()).toEqual([
-      { town: 'Birmingham', count: 4 },
-      { town: 'Leeds', count: 1 },
+      { town: 'Birmingham', count: 4, offers: 0 },
+      { town: 'Leeds', count: 1, offers: 0 },
     ]);
     expect((await service.list({ town: 'birmingham' })).total).toBe(4);
+  });
+
+  // The website's footer links to the ones with offers
+  it('says how many live offers each town and city has, from public takeaways only', async () => {
+    const at = (postcode: string, town: string, activeOfferCount: number, status = 'active') =>
+      listing({ postcode, postcodeArea: postcode.split(' ')[0], town, activeOfferCount, status });
+    await at('B1 1AA', 'Birmingham', 2);
+    await at('B1 1AB', 'birmingham', 1);
+    await at('B68 0DY', 'Oldbury', 3);
+    await at('M14 5TQ', 'Manchester', 0);
+    await at('LS6 3HN', 'Leeds', 1);
+    await at('LS6 3HP', 'Leeds', 4, 'unpublished');
+    expect(await service.towns()).toEqual([
+      { town: 'Birmingham', count: 2, offers: 3 },
+      { town: 'Leeds', count: 1, offers: 1 },
+      { town: 'Manchester', count: 1, offers: 0 },
+      { town: 'Oldbury', count: 1, offers: 3 },
+    ]);
+    // Oldbury's are Birmingham's too: its page lists every takeaway with its postcodes
+    expect(await service.cities()).toEqual([
+      { name: 'Birmingham', slug: 'birmingham', count: 3, offers: 6 },
+      { name: 'Leeds', slug: 'leeds', count: 1, offers: 1 },
+      { name: 'Manchester', slug: 'manchester', count: 1, offers: 0 },
+    ]);
   });
 
   it('lists a takeaway under the city its postcode is in, whatever its address calls the place', async () => {
@@ -110,10 +134,10 @@ describe('listings for search engines', () => {
     ]);
     const cities = await service.cities();
     expect(cities).toEqual([
-      { name: 'Birmingham', slug: 'birmingham', count: 5 },
-      { name: 'Leeds', slug: 'leeds', count: 1 },
-      { name: 'Whitby', slug: 'whitby', count: 1 },
-      { name: 'York', slug: 'york', count: 1 },
+      { name: 'Birmingham', slug: 'birmingham', count: 5, offers: 0 },
+      { name: 'Leeds', slug: 'leeds', count: 1, offers: 0 },
+      { name: 'Whitby', slug: 'whitby', count: 1, offers: 0 },
+      { name: 'York', slug: 'york', count: 1, offers: 0 },
     ]);
     // Each city's page has as many as its link says
     for (const { name, slug, count } of cities) expect(await service.list({ town: slug })).toMatchObject({ total: count, city: name });

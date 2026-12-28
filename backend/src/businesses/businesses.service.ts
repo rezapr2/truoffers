@@ -296,40 +296,41 @@ export class BusinessesService {
   private async cityDistricts() {
     const [areas, districts] = await Promise.all([
       this.areaModel.find({ active: true }).select('name slug postcodeDistricts').sort({ sortOrder: 1, name: 1 }).lean(),
-      this.businessModel.aggregate<{ _id: string | null; count: number }>([
+      this.businessModel.aggregate<{ _id: string | null; count: number; offers: number }>([
         { $match: { status: BusinessStatus.ACTIVE } },
-        { $group: { _id: '$postcodeArea', count: { $sum: 1 } } },
+        { $group: { _id: '$postcodeArea', count: { $sum: 1 }, offers: { $sum: '$activeOfferCount' } } },
       ]),
     ]);
-    const cities = new Map<string, City & { count: number; districts: string[] }>();
-    for (const { _id: district, count } of districts) {
+    const cities = new Map<string, City & { count: number; offers: number; districts: string[] }>();
+    for (const { _id: district, count, offers } of districts) {
       const city = cityOf(district, areas);
       if (!city) continue;
-      const entry = cities.get(city.slug) ?? { ...city, count: 0, districts: [] };
+      const entry = cities.get(city.slug) ?? { ...city, count: 0, offers: 0, districts: [] };
       entry.count += count;
+      entry.offers += offers;
       entry.districts.push(district!);
       cities.set(city.slug, entry);
     }
     return cities;
   }
 
-  /** Cities with a public takeaway, most first. Every takeaway is in one city at most (common/cities.ts). */
+  /** Cities with a public takeaway, most first, and their live offers. Every takeaway is in one city at most (common/cities.ts). */
   async cities() {
     return [...(await this.cityDistricts()).values()]
-      .map(({ name, slug, count }) => ({ name, slug, count }))
+      .map(({ name, slug, count, offers }) => ({ name, slug, count, offers }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }
 
-  /** Towns with a public takeaway, most first, as their addresses name them. "Birmingham", "birmingham" and "Birmingham " are one, spelt as most listings do. */
+  /** Towns with a public takeaway, most first, and their live offers, as their addresses name them. "Birmingham", "birmingham" and "Birmingham " are one, spelt as most listings do. */
   async towns() {
-    return this.businessModel.aggregate<{ town: string; count: number }>([
+    return this.businessModel.aggregate<{ town: string; count: number; offers: number }>([
       { $match: { status: BusinessStatus.ACTIVE, town: { $type: 'string' } } },
-      { $group: { _id: { $trim: { input: '$town' } }, count: { $sum: 1 } } },
+      { $group: { _id: { $trim: { input: '$town' } }, count: { $sum: 1 }, offers: { $sum: '$activeOfferCount' } } },
       { $match: { _id: { $ne: '' } } },
       { $sort: { count: -1, _id: 1 } },
-      { $group: { _id: { $toLower: '$_id' }, town: { $first: '$_id' }, count: { $sum: '$count' } } },
+      { $group: { _id: { $toLower: '$_id' }, town: { $first: '$_id' }, count: { $sum: '$count' }, offers: { $sum: '$offers' } } },
       { $sort: { count: -1, town: 1 } },
-      { $project: { town: 1, count: 1, _id: 0 } },
+      { $project: { town: 1, count: 1, offers: 1, _id: 0 } },
     ]);
   }
 
