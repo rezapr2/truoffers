@@ -37,14 +37,19 @@ const loadTown = cache(async (param: string, page: number) => {
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { town } = await params;
   const page = pageNumber((await searchParams).page);
-  const { area, data, title } = await loadTown(town, page);
+  const [{ title }, withOffers] = await Promise.all([
+    loadTown(town, page),
+    // How many of the town's takeaways have a live offer, whichever page of them this is
+    serverApi<{ total: number }>(`/businesses?town=${encodeURIComponent(townSlug(decodeURIComponent(town)))}&hasOffers=true&limit=1`),
+  ]);
   return {
     title: `Takeaway Offers in ${title}`,
     description: `See the latest takeaway offers in ${title}. Compare deals on pizza, curry, kebabs and more, then order direct from the takeaway. Free to use.`,
     // One address per town, however it was linked ("West%20Bromwich", "west-bromwich")
     alternates: { canonical: pageHref(decodeURIComponent(town), page) },
-    // Any word makes a town page: the empty ones are kept out of search results until a takeaway is listed there
-    ...(data && data.total === 0 && !area?.name ? { robots: { index: false, follow: true } } : {}),
+    // Kept out of search results until the town has a live offer (sitemap.ts leaves it out too). Not when the API
+    // didn't answer: that says nothing about the town.
+    ...(withOffers?.total === 0 ? { robots: { index: false, follow: true } } : {}),
   };
 }
 

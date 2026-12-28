@@ -538,9 +538,14 @@ Unless provider review is on, it also releases websites held for a provider that
   rather than to the web server.
 - **Finding every takeaway.** `sitemap.xml` lists all takeaways and live offers, from `GET /api/businesses/sitemap`.
   Town pages (`/takeaways/west-bromwich`) link to each one; a town typed with stray spaces or in another case counts as
-  the same town, and towns with nothing listed are noindex. The footer links to the towns that have live offers
-  (`components/Footer.tsx`, refreshed every 10 minutes). The homepage's WebSite JSON-LD gives Google the site's name,
+  the same town. The footer links to the towns that have live offers (`components/Footer.tsx`, refreshed every 10
+  minutes). The homepage's WebSite JSON-LD gives Google the site's name,
   with "True Offers" as another way to write it.
+- **Towns and cuisines with no live offers are noindex**, and come back by themselves with their next offer: both are
+  worked out from the live offers on every request. A town page carries the robots tag and leaves `sitemap.xml` until
+  then (`townsWithOffers` in `lib/town-url.ts`). A cuisine's page (`/offers?category=thai`, or the directory's) gets an
+  `X-Robots-Tag` header from `proxy.ts`; those pages aren't in the sitemap. Don't block any of them in `robots.ts`:
+  Google has to load a page to see that it is noindex. When the API doesn't answer, nothing is made noindex.
 - **Cookies (UK GDPR / PECR).** A banner with equal Accept / Reject before anything optional is stored. The
   only optional item is an anonymous visit ID for analytics; events are still counted without it (Insights
   needs the totals) but carry no ID. Details and the choice live at `/cookies` (`lib/consent.ts`).
@@ -779,7 +784,7 @@ Campaign emails carry `List-Unsubscribe` and one-click `List-Unsubscribe-Post` h
   and syncs Google reviews nightly (batched to respect Places API quotas).
 - **Ops**: `GET /api/health` (DB state, Redis and scraper worker status, uptime — only the DB affects
   `status`), graceful shutdown hooks, `.env.example` files.
-- **SEO** (§17.2): `sitemap.xml` (static + town pages, every takeaway and live offer), `robots.txt` (dashboards
+- **SEO** (§17.2): `sitemap.xml` (static pages, towns with live offers, every takeaway and live offer), `robots.txt` (dashboards
   disallowed), OpenGraph metadata with title template, schema.org Restaurant/Offer JSON-LD on
   business profiles.
 - **UX resilience**: branded 404 and error pages, global loading state, stale-token auto-logout

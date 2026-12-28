@@ -113,6 +113,13 @@ describe('listings for search engines', () => {
       { name: 'Leeds', slug: 'leeds', count: 1, offers: 1 },
       { name: 'Manchester', slug: 'manchester', count: 1, offers: 0 },
     ]);
+    // A town's page asks this way, and is noindex at 0: it must agree with the figures the sitemap goes by
+    const withOffers = async (town: string) => (await service.list({ town, hasOffers: true, limit: 1 })).total;
+    for (const { slug, offers: live } of await service.cities()) expect([slug, (await withOffers(slug)) > 0]).toEqual([slug, live > 0]);
+    expect(await withOffers('oldbury')).toBe(1);
+    expect(await withOffers('nowhere')).toBe(0);
+    await businesses.updateOne({ town: 'Manchester' }, { $set: { activeOfferCount: 1 } });
+    expect(await withOffers('manchester')).toBe(1);
   });
 
   it('lists a takeaway under the city its postcode is in, whatever its address calls the place', async () => {

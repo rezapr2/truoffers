@@ -2,7 +2,7 @@ import Link from 'next/link';
 import Logo from './Logo';
 import { SUPPLIERS_ENABLED } from '@/lib/features';
 import { sharedApi } from '@/lib/server-api';
-import { townHref } from '@/lib/town-url';
+import { townHref, townsWithOffers, type CityOffers, type TownOffers } from '@/lib/town-url';
 
 // The footer's link columns. Everything for takeaway owners and suppliers sits under one "For business"
 // heading, so customers' links and businesses' links never mix in a single row.
@@ -42,28 +42,19 @@ const GROUPS: { heading: string; links: { href: string; label: string; highlight
 const NOT_TOWNS = ['smethwick-s', 'darthmouth-middleway'].map(townHref);
 
 /** The town pages that have a live offer to show, A to Z. */
-async function townsWithOffers(): Promise<{ href: string; name: string }[]> {
+async function townLinks(): Promise<{ href: string; name: string }[]> {
   const [cities, towns] = await Promise.all([
-    sharedApi<{ name: string; slug: string; offers: number }[]>('/businesses/cities', 600),
-    sharedApi<{ town: string; offers: number }[]>('/businesses/towns', 600),
+    sharedApi<CityOffers[]>('/businesses/cities', 600),
+    sharedApi<TownOffers[]>('/businesses/towns', 600),
   ]);
-  // A city's page has the takeaways with its postcodes, whatever town their addresses name, so its own figure decides
-  const cityHrefs = new Set((cities ?? []).map((c) => townHref(c.slug)));
-  const found = new Map<string, string>();
-  for (const c of cities ?? []) if (c.offers > 0) found.set(townHref(c.slug), c.name);
-  for (const t of towns ?? []) {
-    const href = townHref(t.town);
-    if (t.offers > 0 && !cityHrefs.has(href) && !found.has(href)) found.set(href, t.town);
-  }
-  return [...found]
-    .filter(([href]) => !NOT_TOWNS.includes(href))
-    .map(([href, name]) => ({ href, name }))
+  return townsWithOffers(cities, towns)
+    .filter(({ href }) => !NOT_TOWNS.includes(href))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export default async function Footer() {
   // Awaited here rather than streamed in later, so the links are in the page's HTML for search engines
-  const towns = await townsWithOffers();
+  const towns = await townLinks();
 
   return (
     <footer className="bg-brand-deep text-white">
