@@ -532,10 +532,15 @@ Unless provider review is on, it also releases websites held for a provider that
 - **Takeaway pages in search results.** Someone searching for a takeaway by name should find its offers here, so
   `/takeaway/{slug}` is rendered whole on the server: name, offers, menu, address and hours, every tab included
   (the closed ones are only hidden). Its title and description, and its offers', are made in `lib/takeaway-seo.ts`. It
-  carries Restaurant + Offer and breadcrumb JSON-LD. Only a 404 from the API makes a takeaway or offer noindex: when
+  carries Restaurant + Offer and breadcrumb JSON-LD. Only the API saying a takeaway or offer is gone makes it noindex: when
   the API doesn't answer, `serverApiResult` says `unavailable`, so a restart can't get listings dropped from Google.
   Server renders pass on the visitor's address (`X-Forwarded-For`), so the API's per-IP limit applies to visitors
   rather than to the web server.
+- **Expired offers.** From the moment an offer can no longer be used (its end, its last day or hours, or all claimed) it
+  is out of `sitemap.xml`, and its page is noindex, says "This offer has ended" and shows the takeaway's current offers
+  with a link to its profile. The page asks for that with `GET /api/offers/:id?ended=1`. Without `ended=1` an expired
+  offer is a 404, which the Android app shows as "This offer has ended". Offers of a takeaway that isn't public stay a
+  404 either way.
 - **Finding every takeaway.** `sitemap.xml` lists all takeaways and live offers, from `GET /api/businesses/sitemap`.
   Town pages (`/takeaways/west-bromwich`) link to each one; a town typed with stray spaces or in another case counts as
   the same town. The footer links to the towns that have live offers (`components/Footer.tsx`, refreshed every 10

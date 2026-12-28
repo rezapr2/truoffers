@@ -5,13 +5,14 @@ import { cache } from 'react';
 import { offerPrice } from '@/lib/offer-display';
 import { serverApiResult } from '@/lib/server-api';
 import { offerDescription, offerTitle } from '@/lib/takeaway-seo';
-import type { Business, CheckingOffer, Offer } from '@/lib/types';
+import type { Business, CheckingOffer, EndedOffer, Offer } from '@/lib/types';
 import OfferDetail from './OfferDetail';
+import OfferEnded from './OfferEnded';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
 
-// generateMetadata and the page share one request.
-const loadOffer = cache((id: string) => serverApiResult<Offer | CheckingOffer>(`/offers/${encodeURIComponent(id)}`));
+// generateMetadata and the page share one request. ended=1: an offer that is over comes back as ended, not as a 404.
+const loadOffer = cache((id: string) => serverApiResult<Offer | CheckingOffer | EndedOffer>(`/offers/${encodeURIComponent(id)}?ended=1`));
 
 const businessOf = (offer: Offer) => (typeof offer.businessId === 'object' ? (offer.businessId as Business) : null);
 
@@ -21,7 +22,15 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   // The API didn't answer: not a reason to have search engines drop an offer that may well be live
   if (result.status === 'unavailable') return { title: 'Offer' };
   const offer = result.status === 'ok' ? result.data : null;
-  if (!offer || 'availability' in offer) return { title: 'Offer', robots: { index: false } };
+  if (!offer) return { title: 'Offer', robots: { index: false } };
+  if ('availability' in offer) {
+    if (offer.availability === 'checking') return { title: 'Offer', robots: { index: false } };
+    return {
+      title: `Offer ended: ${offerTitle(offer, offer.business)}`,
+      description: `This offer has ended. See the current offers from ${offer.business.name}.`,
+      robots: { index: false },
+    };
+  }
   const business = businessOf(offer);
   const title = offerTitle(offer, business);
   const description = offerDescription(offer, business);
@@ -44,8 +53,9 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   if (result.status === 'unavailable') throw new Error('The offer could not be loaded');
   const offer = result.data;
 
-  // An imported offer the robot could not find on the business's website is hidden while it checks again.
   if ('availability' in offer) {
+    if (offer.availability === 'ended') return <OfferEnded offer={offer} />;
+    // An imported offer the robot could not find on the business's website is hidden while it checks again.
     return (
       <div className="mx-auto max-w-3xl px-5 py-20 text-center">
         <h1 className="font-display text-3xl font-extrabold mb-3">We’re checking this offer</h1>

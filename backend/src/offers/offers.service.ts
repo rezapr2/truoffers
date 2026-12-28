@@ -211,8 +211,12 @@ export class OffersService {
       });
   }
 
-  /** Accepts "{id}" or the shareable "{id}-{slug}". Unpublished offers and hidden listings don't load. */
-  async getPublic(idOrSlug: string) {
+  /**
+   * Accepts "{id}" or the shareable "{id}-{slug}". Unpublished offers and hidden listings don't load. Nor do expired
+   * offers, unless asked for with `ended`: the Android app shows a 404 as "This offer has ended", and would take
+   * anything else for an offer that is still on.
+   */
+  async getPublic(idOrSlug: string, options: { ended?: boolean } = {}) {
     const id = idOrSlug.slice(0, 24);
     const offer = Types.ObjectId.isValid(id)
       ? await this.offerModel
@@ -222,8 +226,43 @@ export class OffersService {
           .lean()
       : null;
     const business = offer?.businessId as unknown as { status?: BusinessStatus } | null | undefined;
-    if (!offer || business?.status !== BusinessStatus.ACTIVE) return this.checkingAvailability(id);
-    return this.publicShape(offer);
+    if (offer && business?.status === BusinessStatus.ACTIVE && (!options.ended || stillOn(offer))) return this.publicShape(offer);
+    return (options.ended && (await this.endedOffer(id))) || this.checkingAvailability(id);
+  }
+
+  /** An offer that is over: which one it was, and what its takeaway has on now. Null when there is none to show. */
+  private async endedOffer(id: string) {
+    if (!Types.ObjectId.isValid(id)) return null;
+    const offer = await this.offerModel
+      .findOne({
+        _id: id,
+        $or: [
+          // Over, but not marked yet: the job runs every 5 minutes, and only looks at the end date
+          { status: { $in: PUBLIC_OFFER_STATUSES } },
+          { status: OfferStatus.EXPIRED, external: null },
+          // A Foodbell deal expires when it is taken down there, even one a moderator was still to pass, or had
+          // rejected or hidden: its words must not appear here now
+          { status: OfferStatus.EXPIRED, publishedAt: { $ne: null }, moderationFlags: null, rejectReasonCode: null, hiddenByReportsAt: null },
+        ],
+      })
+      .select('title businessId endsAt eligibleWeekdays dailyStartTime dailyEndTime')
+      .populate('businessId', 'name slug town status')
+      .lean();
+    const business = offer?.businessId as unknown as { _id: Types.ObjectId; name: string; status?: BusinessStatus } | null | undefined;
+    if (!offer || business?.status !== BusinessStatus.ACTIVE) return null;
+    const now = new Date();
+    const last = lastUsable(offer);
+    const current = await this.listPublic({ businessId: String(business._id) });
+    return {
+      _id: offer._id,
+      title: offer.title,
+      slug: offerSlug(offer.title, business.name),
+      availability: 'ended' as const,
+      // Left out when it stopped before its end date, or had none: all claimed, or taken off
+      endedAt: last && last <= now ? last : undefined,
+      business,
+      offers: current.filter((o) => stillOn(o, now)),
+    };
   }
 
   /**

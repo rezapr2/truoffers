@@ -42,7 +42,7 @@ const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(
 type OfferedBy = Pick<Business, 'name' | 'town'> | null;
 const UNNAMED = { name: 'a local takeaway' };
 
-export const offerTitle = (offer: Offer, business: OfferedBy) => `${capitalised(offerInBrief(offer))} at ${takeawayPlace(business ?? UNNAMED)}`;
+export const offerTitle = (offer: Pick<Offer, 'title'>, business: OfferedBy) => `${capitalised(offerInBrief(offer))} at ${takeawayPlace(business ?? UNNAMED)}`;
 
 /** "Get 15% off at…", "Get any 2x pizzas at…"; "Spend over £20, get 10% off at…" already says what to do, so has no "Get". */
 export function offerDescription(offer: Offer, business: OfferedBy): string {

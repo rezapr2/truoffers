@@ -28,10 +28,11 @@ export class OffersController {
     return this.service.listPublic({ businessId, category, limit: limit ? parseInt(limit, 10) : undefined });
   }
 
+  /** `ended=1` (the website): an offer that is over comes back as ended, with its takeaway's current ones, not as a 404. */
   @Public()
   @Get('offers/:id')
-  get(@Param('id') id: string) {
-    return this.service.getPublic(id);
+  get(@Param('id') id: string, @Query('ended') ended?: string) {
+    return this.service.getPublic(id, { ended: ended === '1' });
   }
 
   /** "More offers nearby": other takeaways' offers around this one, or of the same cuisine. */

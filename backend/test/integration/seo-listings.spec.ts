@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { DateTime } from 'luxon';
 import mongoose from 'mongoose';
 import request from 'supertest';
 import { BusinessesController } from '../../src/businesses/businesses.controller';
@@ -71,6 +72,16 @@ describe('listings for search engines', () => {
     const feed = await service.sitemap();
     expect(feed.offers).toEqual([{ _id: live._id, slug: '2x-regular-pizzas-apna-pizza', updatedAt: published }]);
     expect(feed.businesses).toEqual([{ slug: 'apna-pizza', updatedAt: published }]);
+  });
+
+  it('drops an offer once it can no longer be used, before the job marks it expired', async () => {
+    const shop = await listing();
+    const kept = await offer(shop._id, { title: 'Still on', endsAt: new Date(Date.now() + 60_000) });
+    await offer(shop._id, { title: 'All claimed', maxRedemptions: 5, redemptionCount: 5 });
+    // Its end date is an hour away, but the only day it runs on was days ago
+    const threeDaysAgo = DateTime.now().setZone('Europe/London').minus({ days: 3 }).setLocale('en-GB').toFormat('ccc').toLowerCase();
+    await offer(shop._id, { title: 'Last day gone', endsAt: new Date(Date.now() + 3600_000), eligibleWeekdays: [threeDaysAgo] });
+    expect((await service.sitemap()).offers.map((o) => String(o._id))).toEqual([kept.id]);
   });
 
   it("gives a takeaway's offers the address their own page uses", async () => {

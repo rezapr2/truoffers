@@ -33,6 +33,7 @@ import { AuthUser } from '../common/decorators';
 import { BusinessAccessService, memberRole } from '../common/business-access';
 import { City, cityOf, citySlug } from '../common/cities';
 import { Capability, can } from '../common/permissions';
+import { stillOn } from '../common/offer-end';
 import { BUSINESS_INTERNAL_FIELDS, offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '../common/postcode.util';
 import { shownNear } from '../common/search-radius';
@@ -338,7 +339,7 @@ export class BusinessesService {
    * Every public takeaway and live offer, for the website's sitemap.xml (the directory and the offer list are paged or
    * capped, so they can't cover everything). `updatedAt` is when the page last gained something to read: the listing
    * itself or an offer. The documents' own updatedAt moves with every view counted, and search engines stop trusting
-   * dates like that.
+   * dates like that. An offer leaves as soon as it is over, whether or not the job that marks it expired has run.
    */
   async sitemap() {
     const businesses = await this.businessModel
@@ -354,11 +355,11 @@ export class BusinessesService {
         status: { $in: PUBLIC_OFFER_STATUSES },
         $or: [{ endsAt: null }, { endsAt: { $gte: new Date() } }],
       })
-      .select('title businessId publishedAt createdAt')
+      .select('title businessId publishedAt createdAt endsAt eligibleWeekdays dailyStartTime dailyEndTime maxRedemptions redemptionCount')
       .sort({ _id: -1 })
       .limit(SITEMAP_OFFERS)
-      .lean<{ _id: Types.ObjectId; title: string; businessId: Types.ObjectId; publishedAt?: Date; createdAt?: Date }[]>();
-    const offers = live.map((o) => {
+      .lean<(Offer & { _id: Types.ObjectId; createdAt?: Date })[]>();
+    const offers = live.filter((o) => stillOn(o)).map((o) => {
       const business = byId.get(String(o.businessId))!;
       const updatedAt = o.publishedAt ?? o.createdAt;
       if (updatedAt && (!business.updatedAt || updatedAt > business.updatedAt)) business.updatedAt = updatedAt;

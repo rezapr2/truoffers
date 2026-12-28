@@ -185,6 +185,18 @@ export interface CheckingOffer {
   business?: { _id: string; name: string; slug: string; town?: string };
 }
 
+// An offer that is over, with what its takeaway has on now.
+export interface EndedOffer {
+  _id: string;
+  availability: 'ended';
+  title: string;
+  slug: string;
+  // Missing when it stopped before its end date, or had none
+  endedAt?: string;
+  business: { _id: string; name: string; slug: string; town?: string };
+  offers: Offer[];
+}
+
 export interface PlanLimits {
   maxLiveOffers: number;
   maxPhotos: number;
