@@ -30,13 +30,17 @@ export async function serverApiResult<T = unknown>(path: string): Promise<Server
   }
 }
 
+// How long a page waits for data it can do without
+const SHARED_TIMEOUT_MS = 5000;
+
 /**
  * For public data that is the same for everyone and shown on every page (the footer). The answer is kept for `seconds`,
- * and the request's headers aren't read, so pages built ahead of time still are. A failure isn't kept.
+ * and the request's headers aren't read, so pages built ahead of time still are. A failure isn't kept. Building the
+ * site asks too, for every page: without a time limit, an API that never answers fails the build.
  */
 export async function sharedApi<T = unknown>(path: string, seconds: number): Promise<T | null> {
   try {
-    const res = await fetch(`${API_URL}${path}`, { next: { revalidate: seconds } });
+    const res = await fetch(`${API_URL}${path}`, { next: { revalidate: seconds }, signal: AbortSignal.timeout(SHARED_TIMEOUT_MS) });
     return res.ok ? ((await res.json()) as T) : null;
   } catch {
     return null;
