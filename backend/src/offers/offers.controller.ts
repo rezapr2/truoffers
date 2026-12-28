@@ -35,6 +35,13 @@ export class OffersController {
     return this.service.getPublic(id, { ended: ended === '1' });
   }
 
+  /** For addresses with an old title in them, which the website moves to the current one (frontend/proxy.ts). */
+  @Public()
+  @Get('offers/:id/slug')
+  slug(@Param('id') id: string) {
+    return this.service.slugOf(id);
+  }
+
   /** "More offers nearby": other takeaways' offers around this one, or of the same cuisine. */
   @Public()
   @Get('offers/:id/nearby')

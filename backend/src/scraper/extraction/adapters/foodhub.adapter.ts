@@ -345,7 +345,7 @@ export class FoodhubAdapter extends GenericHtmlAdapter {
       const sourceText = jsonSnippet(discount, DISCOUNT_KEYS);
       // The parser reads a gift as a free item; its name is the platform's word for it.
       const benefitText = gift ? `Free item on${orders}` : undefined;
-      const extraction = embeddedOffer({ page, roles, ctx, adapterId: this.id, adapterVersion: this.version, headline, benefitText, sourceText });
+      const extraction = embeddedOffer({ page, roles, ctx, adapterId: this.id, adapterVersion: this.version, headline, benefitText, sourceText, worded: false });
       if (!extraction) continue;
 
       if (gift) setEmbeddedField(extraction, 'freeItem', 'Gift', sourceText, prefix);
@@ -361,7 +361,10 @@ export class FoodhubAdapter extends GenericHtmlAdapter {
         setEmbeddedField(extraction, 'dailyEndTime', until, sourceText, prefix);
       }
       const cap = Number(discount.maximum_discount_value);
-      if (cap > 0 && !gift) setEmbeddedField(extraction, 'terms', `Up to £${money(cap)} off`, sourceText, prefix);
+      if (cap > 0 && !gift) {
+        setEmbeddedField(extraction, 'terms', `Up to £${money(cap)} off`, sourceText, prefix);
+        if (percent) setEmbeddedField(extraction, 'maxDiscount', cap, sourceText, prefix);
+      }
 
       // Which number is which weekday isn't certain; only "every day" is.
       if (discount.days && String(discount.days).replace(/\s/g, '') !== ALL_DAYS) extraction.flags.push('weekdays_unconfirmed');

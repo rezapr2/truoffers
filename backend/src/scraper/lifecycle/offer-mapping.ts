@@ -1,4 +1,5 @@
 import { DiscountType, RedemptionType } from '../../common/enums';
+import { isUnnamedFreebie, offerItemOf, saysUpTo } from '../../common/offer-item';
 import { registrableDomain } from '../../common/order-link';
 import type { OfferType } from '../../common/scraper.enums';
 import { DISPLAY_LABEL_MAX } from '../../offers/offers.dto';
@@ -168,12 +169,39 @@ export function composeTerms(c: Partial<ExtractedOffer>): string | undefined {
 // An extracted offer as a candidate or revision holds it: everything needed to publish it.
 export type PublishableOffer = Omit<ExtractedOffer, 'evidence'> & { evidence: Record<string, FieldEvidence>; flags?: string[] };
 
+const VALUE_IN_PERCENT_OR_POUNDS: OfferType[] = ['percentage_discount', 'fixed_discount', 'collection_discount', 'delivery_discount'];
+
+/**
+ * The fields the offer's title and description are built from (frontend/lib/offer-wording.ts) that the older ones
+ * can't answer: what it is on, which unit the discount is in, its cap, and the order types the website states.
+ * `collection` and `delivery` are both on when it states neither.
+ */
+export function titleFieldsOf(c: Pick<ExtractedOffer, 'title' | 'offerType'> & Partial<ExtractedOffer>) {
+  const discountType = DISCOUNT_TYPE_BY_OFFER_TYPE[c.offerType];
+  const orderTypes = [...(c.collectionEligible ? (['collection'] as const) : []), ...(c.deliveryEligible ? (['delivery'] as const) : [])];
+  const discount = VALUE_IN_PERCENT_OR_POUNDS.includes(c.offerType);
+  return {
+    item: c.item || offerItemOf({ discountType, title: c.title, freeItem: c.freeItem, applicableProducts: c.applicableProducts, promotionalPrice: c.promotionalPrice }),
+    valueUnit: !discount ? undefined : c.discountPercentage ? ('percent' as const) : c.discountAmount ? ('pounds' as const) : undefined,
+    upTo: discount && saysUpTo(c.title) ? true : undefined,
+    maxDiscount: c.maxDiscount ?? undefined,
+    orderTypes: orderTypes.length ? orderTypes : undefined,
+  };
+}
+
+/** An offer of something free that doesn't say what: a moderator names it. */
+export function hasUnnamedFreebie(c: Pick<ExtractedOffer, 'title' | 'offerType'> & Partial<ExtractedOffer>): boolean {
+  return isUnnamedFreebie({ discountType: DISCOUNT_TYPE_BY_OFFER_TYPE[c.offerType], item: titleFieldsOf(c).item });
+}
+
 // The Offer fields an extracted offer publishes as. Shared by approval, merging and applying revisions.
 // `link` is where the offer is used, from offerLinkFor.
 export function publishedFieldsOf(c: PublishableOffer, link: string | undefined, siteDomain: string) {
   return {
     title: c.title,
     description: c.shortDescription,
+    originalText: c.originalText || undefined,
+    ...titleFieldsOf(c),
     discountType: DISCOUNT_TYPE_BY_OFFER_TYPE[c.offerType],
     offerTypeRaw: c.offerType === 'custom' ? (c.flags?.includes('price_point') ? 'price_point' : 'custom') : undefined,
     value: valueFor(c),

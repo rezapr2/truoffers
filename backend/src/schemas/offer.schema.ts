@@ -42,12 +42,33 @@ export class Offer {
   @Prop()
   description?: string;
 
+  // The offer in its own words, never edited here: as its website shows it, or as its owner typed it. Shown under
+  // "Offer details". Unset when the website only holds the offer as data.
+  @Prop()
+  originalText?: string;
+
   @Prop({ type: String, enum: Object.values(DiscountType), required: true })
   discountType: DiscountType;
 
   // percent => 20 means 20% ; fixed => 5 means £5
   @Prop({ default: 0 })
   value: number;
+
+  // What `value` is in, for the types that can be either (15% or £2 off collection orders)
+  @Prop({ type: String, enum: ['percent', 'pounds'] })
+  valueUnit?: 'percent' | 'pounds';
+
+  // "Up to 30% off" rather than 30% off
+  @Prop()
+  upTo?: boolean;
+
+  // The most the discount takes off, in pounds
+  @Prop()
+  maxDiscount?: number;
+
+  // What is free, or what the deal is on, in a few words ("Naan", "All pizzas"). Unset for a discount on the order.
+  @Prop()
+  item?: string;
 
   // Short display label e.g. "20% off", "Buy 1 Get 1 Free", "Free del."
   @Prop({ required: true })
@@ -76,6 +97,10 @@ export class Offer {
 
   @Prop({ default: true })
   delivery: boolean;
+
+  // The order types the offer says it is for. Unset when it doesn't say, while the two flags above are then on.
+  @Prop({ type: [String], enum: ['collection', 'delivery'], default: undefined })
+  orderTypes?: ('collection' | 'delivery')[];
 
   @Prop({ type: Date })
   startsAt?: Date;
@@ -182,6 +207,10 @@ export class Offer {
 
   @Prop({ default: false })
   sourceChanged: boolean;
+
+  // The website's version its owner has already changed or answered, so it isn't suggested to them again
+  @Prop()
+  settledFingerprint?: string;
 
   @Prop({ type: SchemaTypes.ObjectId, ref: 'ExtractedOfferCandidate' })
   candidateRef?: Types.ObjectId;

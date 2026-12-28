@@ -8,11 +8,13 @@ import { track } from '@/lib/analytics';
 import { useBusiness } from '@/lib/business-context';
 import { endTime, ukDateInputValue, ukDateTime, ukDayMonth } from '@/lib/dates';
 import { DISPLAY_LABEL_MAX, isLongLabel, offerPrice, priceInput, priceText, shownPrice, timeLeft } from '@/lib/offer-display';
+import { saysUpTo, type WordedOffer } from '@/lib/offer-wording';
 import type { Offer } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, Toggle } from '@/components/ui';
 import { CheckIcon, GiftIcon, MealBoxIcon, SparklesIcon, UploadIcon } from '@/components/icons';
+import SearchPreview from '@/components/SearchPreview';
 import VerifiedBadge from '@/components/VerifiedBadge';
-import { CHANNEL_FOR_TYPE, REDEEM_LABELS, WEEKDAY_LABELS, channelsMentioned } from './offer-meta';
+import { CHANNEL_FOR_TYPE, ITEM_FIELD, ITEM_MAX, REDEEM_LABELS, WEEKDAY_LABELS, channelsMentioned } from './offer-meta';
 import { UpgradeHint } from './shared';
 
 const TYPES = [
@@ -43,6 +45,9 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 interface FormState {
   discountType: string;
   value: string;
+  // What the deal is on, or what is free
+  item: string;
+  maxDiscount: string;
   // "This offer has a price", and the price as typed
   hasPrice: boolean;
   price: string;
@@ -74,6 +79,8 @@ function fromOffer(offer?: Offer): FormState {
   return {
     discountType: offer?.discountType ?? 'percent',
     value: offer?.value ? String(offer.value) : '',
+    item: offer?.item ?? '',
+    maxDiscount: priceInput(offer?.maxDiscount || undefined),
     hasPrice: price !== undefined,
     price: priceInput(price),
     title: offer?.title ?? '',
@@ -131,6 +138,28 @@ function autoLabel(f: FormState): string {
 /** When the offer ends: the time given, or the last minute of that day. Null while it's ongoing or no date is picked. */
 function endOf(f: FormState): Date | null {
   return f.ongoing || !f.endsAt ? null : ukDateTime(f.endsAt, f.endsTime || '23:59');
+}
+
+/** The offer's fields as its title and description are written from (and as the API will store them). */
+function wordedOffer(f: FormState, offer?: Offer): WordedOffer {
+  return {
+    discountType: f.discountType,
+    value: valueOf(f),
+    valueUnit: f.discountType === offer?.discountType ? offer.valueUnit : undefined,
+    upTo: ['percent', 'fixed'].includes(f.discountType) && saysUpTo(f.title),
+    maxDiscount: f.discountType === 'percent' ? Number(f.maxDiscount) || null : null,
+    item: f.item,
+    promotionalPrice: priceOf(f) ?? null,
+    minOrder: Number(f.minOrder) || 0,
+    collection: f.collection,
+    delivery: f.delivery,
+    orderTypes: [...(f.collection ? (['collection'] as const) : []), ...(f.delivery ? (['delivery'] as const) : [])],
+    eligibleWeekdays: f.eligibleWeekdays,
+    dailyStartTime: f.dailyStartTime || undefined,
+    dailyEndTime: f.dailyEndTime || undefined,
+    endsAt: endOf(f)?.toISOString(),
+    newCustomersOnly: f.newCustomersOnly,
+  };
 }
 
 /** The card as customers will see it (spec: "Live preview card on the right"). */
@@ -220,6 +249,7 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
   const stepErrors = useMemo(() => {
     const errors: Record<number, string | null> = { 0: null, 1: null, 2: null, 3: null };
     if (['percent', 'fixed'].includes(form.discountType) && !(Number(form.value) > 0)) errors[0] = form.discountType === 'percent' ? 'Enter the percentage off' : 'Enter the amount off';
+    else if (form.discountType === 'free_item' && !form.item.trim()) errors[0] = 'Say what is free, e.g. garlic bread';
     else if (form.hasPrice && !(Number(form.price) > 0)) errors[0] = 'Enter the price, or untick “This offer has a price”';
     if (form.title.trim().length < 4) errors[1] = 'Give the offer a title (at least 4 characters)';
     else if (!form.collection && !form.delivery) errors[1] = 'Choose whether it’s for collection, delivery or both';
@@ -292,6 +322,8 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
       discountType: form.discountType,
       value: valueOf(form),
       promotionalPrice: priceOf(form) ?? null,
+      item: form.item.trim(),
+      maxDiscount: form.discountType === 'percent' ? Number(form.maxDiscount) || null : null,
       displayLabel: form.displayLabel.trim() || undefined,
       minOrder: Number(form.minOrder) || 0,
       redemptionType: form.redemptionType,
@@ -390,6 +422,16 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                   required
                 >
                   <input type="number" inputMode="decimal" min={0} step={form.discountType === 'percent' ? 1 : 0.5} value={form.value} onChange={(e) => set('value', e.target.value)} className={`${inputClass} max-w-[200px]`} />
+                </Field>
+              )}
+              {ITEM_FIELD[form.discountType] && (
+                <Field label={ITEM_FIELD[form.discountType].label} hint={ITEM_FIELD[form.discountType].hint} required={form.discountType === 'free_item'}>
+                  <input value={form.item} maxLength={ITEM_MAX} onChange={(e) => set('item', e.target.value)} className={inputClass} placeholder={ITEM_FIELD[form.discountType].placeholder} />
+                </Field>
+              )}
+              {form.discountType === 'percent' && (
+                <Field label="Maximum discount (£)" hint="The most it takes off an order. Leave empty for no limit.">
+                  <input type="number" inputMode="decimal" min={0} max={500} step={0.5} value={form.maxDiscount} onChange={(e) => set('maxDiscount', e.target.value)} className={`${inputClass} max-w-[200px]`} />
                 </Field>
               )}
               <label className="flex items-center gap-2.5 text-sm font-extrabold cursor-pointer">
@@ -579,6 +621,8 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
               </div>
             </>
           )}
+
+          <SearchPreview offer={wordedOffer(form, offer)} business={business} note="Written for you from what you enter here." />
 
           {stepErrors[step] && <div className="text-[13px] font-bold text-muted">{stepErrors[step]}</div>}
 

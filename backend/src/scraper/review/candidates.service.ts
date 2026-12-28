@@ -11,6 +11,7 @@ import {
   OptOutSource,
   RESOLVED_BRANCH_STATUSES,
 } from '../../common/scraper.enums';
+import { FREE_ITEM_UNNAMED } from '../../common/offer-item';
 import { checkSoonForLogo } from '../../common/website-logo';
 import { Business, BusinessDocument } from '../../schemas/business.schema';
 import { DomainCrawlConfig, DomainCrawlConfigDocument } from '../../schemas/domain-crawl-config.schema';
@@ -26,6 +27,7 @@ import type { ExtractedOffer } from '../extraction/adapter.types';
 import { contentFingerprint } from '../extraction/content-fingerprint';
 import { evidenceFor } from '../extraction/evidence';
 import { londonEndOfDay, londonStartOfDay } from '../extraction/london-time';
+import { hasUnnamedFreebie, PublishableOffer, publishedFieldsOf } from '../lifecycle/offer-mapping';
 import { OfferLifecycleService } from '../lifecycle/offer-lifecycle.service';
 import { RunsService } from '../queue/runs.service';
 import { RETENTION } from '../scraper.constants';
@@ -38,12 +40,14 @@ export const EDITABLE_FIELDS = [
   'offerType',
   'discountPercentage',
   'discountAmount',
+  'maxDiscount',
   'originalPrice',
   'promotionalPrice',
   'promoCode',
   'minimumOrder',
   'requiredSpend',
   'freeItem',
+  'item',
   'collectionEligible',
   'deliveryEligible',
   'newCustomersOnly',
@@ -134,8 +138,11 @@ export class CandidatesService {
       ? await this.offers.find({ _id: { $in: candidate.approvedOfferRefs } }).select('title status verification managedBy businessId').lean()
       : [];
     const history = await this.audit.list({ targetType: 'ExtractedOfferCandidate', targetId: String(candidate._id), limit: 20 });
+    const { sources: _sources, evidence: _evidence, ...published } = publishedFieldsOf(candidate.toObject() as unknown as PublishableOffer, undefined, candidate.domain);
     return {
       candidate: candidate.toObject(),
+      // As it would be published, for the search title it would get
+      published,
       website: site ? { _id: site._id, domain: site.domain, seedUrl: site.seedUrl, authorisationStatus: site.authorisationStatus, adapterId: site.adapterId } : null,
       branches,
       canApprove:
@@ -177,7 +184,10 @@ export class CandidatesService {
     }
     if (edits.length === 0) return candidate;
     candidate.edits.push(...edits);
-    candidate.set('contentFingerprint', contentFingerprint(candidate.toObject() as unknown as ExtractedOffer));
+    const edited = candidate.toObject() as unknown as ExtractedOffer;
+    candidate.set('contentFingerprint', contentFingerprint(edited));
+    const otherFlags = candidate.flags.filter((flag) => flag !== FREE_ITEM_UNNAMED);
+    candidate.set('flags', hasUnnamedFreebie(edited) ? [...otherFlags, FREE_ITEM_UNNAMED] : otherFlags);
     await candidate.save();
     await this.audit.record({
       action: AuditAction.CANDIDATE_EDITED,

@@ -166,7 +166,7 @@ export class OrderYoyoAdapter extends GenericHtmlAdapter {
     return { businesses, offers: offers.map((offer) => ({ ...offer, branchPath })) };
   }
 
-  private offer(page: LoadedPage, ctx: Ctx, wording: { headline: string; description?: string; benefitText?: string; sourceText: string }): OfferExtraction | null {
+  private offer(page: LoadedPage, ctx: Ctx, wording: { headline: string; description?: string; benefitText?: string; sourceText: string; worded?: false }): OfferExtraction | null {
     // The branch comes from the page's data, not from its address: see extractFromPage.
     return embeddedOffer({ page, roles: [], ctx, adapterId: this.id, adapterVersion: this.version, ...wording });
   }
@@ -204,7 +204,7 @@ export class OrderYoyoAdapter extends GenericHtmlAdapter {
     const minimum = positive(record(promo.freeDelivery).minValue);
     if (!minimum) return [];
     const sourceText = jsonSnippet(promo, ['freeDelivery']);
-    const extraction = this.offer(page, ctx, { headline: `Free delivery on orders over ${pounds(minimum)}`, sourceText });
+    const extraction = this.offer(page, ctx, { headline: `Free delivery on orders over ${pounds(minimum)}`, sourceText, worded: false });
     if (!extraction) return [];
     this.set(extraction, 'minimumOrder', minimum, sourceText);
     this.setOrderType(extraction, 'delivery', sourceText);
@@ -225,6 +225,7 @@ export class OrderYoyoAdapter extends GenericHtmlAdapter {
         description: items.length > 1 ? `Choose from: ${items.join(', ')}` : undefined,
         benefitText: `Free item on orders over ${pounds(minimum)}`,
         sourceText,
+        worded: false,
       });
       if (!extraction) return [];
       this.set(extraction, 'freeItem', items.length === 1 ? product : 'Product of your choice', sourceText);
@@ -258,6 +259,7 @@ export class OrderYoyoAdapter extends GenericHtmlAdapter {
         headline: `${percent}% off ${named ? names.join(', ') : `${names.length} menu categories`}`,
         description: named ? undefined : names.join(', '),
         sourceText,
+        worded: false,
       });
       if (!extraction) return [];
       this.set(extraction, 'applicableProducts', names.slice(0, MAX_PRODUCTS), sourceText);

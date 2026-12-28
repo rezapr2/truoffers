@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { use, useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import SearchPreview from '@/components/SearchPreview';
 import { OFFER_FIELDS, type Candidate, type CandidateDetail, type OfferField } from '@/lib/scraper-types';
 import BranchDecision from '../../_components/BranchDecision';
 import { useOverview } from '../../_components/overview';
@@ -15,12 +16,14 @@ const LABELS: Record<OfferField, string> = {
   offerType: 'Offer type',
   discountPercentage: 'Discount %',
   discountAmount: 'Discount £',
+  maxDiscount: 'Maximum discount',
   originalPrice: 'Original price',
   promotionalPrice: 'Promotional price',
   promoCode: 'Promo code',
   minimumOrder: 'Minimum order',
   requiredSpend: 'Required spend',
   freeItem: 'Free item',
+  item: 'Item in the search title',
   collectionEligible: 'Collection',
   deliveryEligible: 'Delivery',
   newCustomersOnly: 'New customers only',
@@ -39,11 +42,12 @@ const FLAG_ACTIONS: Record<string, string> = {
   weekdays_unconfirmed: 'The offer applies on some days only, but the page data doesn’t say which. Check the website and set the days above.',
   single_item_unconfirmed:
     'The platform ties this discount to one menu item without naming it. Check the website and name the item in the title and terms before approving.',
+  free_item_unnamed: 'The offer doesn’t say what is free, so its search title is only “Offer at…”. Check the website or ask the takeaway, and set the free item above before approving.',
   conditions_unconfirmed:
     'The website shows this discount as a badge or banner without its conditions (minimum spend, collection or delivery, which items). Check the takeaway’s menu, adding items to the basket if needed, and set the terms above before approving.',
 };
 
-const MONEY: OfferField[] = ['discountAmount', 'originalPrice', 'promotionalPrice', 'minimumOrder', 'requiredSpend'];
+const MONEY: OfferField[] = ['discountAmount', 'maxDiscount', 'originalPrice', 'promotionalPrice', 'minimumOrder', 'requiredSpend'];
 const NUMBER: OfferField[] = ['discountPercentage', ...MONEY];
 const TRI_STATE: OfferField[] = ['collectionEligible', 'deliveryEligible', 'newCustomersOnly'];
 const OFFER_TYPES = [
@@ -202,6 +206,7 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
   if (notFound) return <Card>Candidate not found.</Card>;
   if (!detail) return <div className="py-16 text-center text-muted font-bold">Loading…</div>;
   const { candidate, branches, previous } = detail;
+  const listing = branches.map((b) => b.businessRef).find((b) => typeof b === 'object') ?? null;
   const reasons = blockers(detail);
   const isOpen = OPEN.includes(candidate.status);
   const branchesToApprove = selectedBranches ?? candidate.branchPaths;
@@ -253,6 +258,12 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
           <div className="flex flex-col gap-6">
             <Card>
               <SectionTitle>Extracted offer and evidence</SectionTitle>
+              <SearchPreview
+                offer={detail.published}
+                business={listing}
+                note="Written from the fields below. “Item in the search title” replaces what it is on, or what is free."
+                className="mb-4"
+              />
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <tbody>

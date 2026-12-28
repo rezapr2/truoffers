@@ -1,3 +1,4 @@
+import { findMaxDiscount, ORIGINAL_TEXT_MAX } from '../../common/offer-item';
 import type { OfferType } from '../../common/scraper.enums';
 import { EVIDENCE_LIMITS } from '../scraper.constants';
 import type { ExtractedOffer, ExtractionSignals, FieldEvidence, OfferExtraction } from './adapter.types';
@@ -226,6 +227,11 @@ function buildOffer(
       cite('requiredSpend', container, spend, 'required_spend');
     }
   }
+  const cap = offer.discountPercentage ? findMaxDiscount(container) : undefined;
+  if (cap) {
+    offer.maxDiscount = cap.value;
+    cite('maxDiscount', container, cap, 'max_discount');
+  }
   const code = findPromoCode(container);
   if (code) {
     offer.promoCode = code.value;
@@ -288,6 +294,8 @@ function buildOffer(
   const today = londonDate(ctx.checkedAt);
   const extracted: ExtractedOffer = {
     ...(offer as ExtractedOffer),
+    // A card or section longer than an offer is a page's worth of text: then only the words the offer was read from
+    originalText: container.length <= ORIGINAL_TEXT_MAX ? container : leaf.slice(0, ORIGINAL_TEXT_MAX),
     currency: 'GBP',
     sources: [
       {

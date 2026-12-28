@@ -1,6 +1,7 @@
 import type { Business, Category, Offer } from './types';
 import { endsLabel, endTime, ukDate, ukDateInputValue, ukDateTime, ukDayMonth } from './dates';
 import { money } from './format';
+import { offerPrice } from './offer-wording';
 
 // Opening hours and offer days are UK times wherever the visitor is
 const UK = 'Europe/London';
@@ -157,14 +158,7 @@ export const DISPLAY_LABEL_MAX = 40;
 /** Badge text longer than this is set smaller, so a long one still fits the card. */
 export const isLongLabel = (label: string | undefined) => (label?.length ?? 0) > 20;
 
-/**
- * What the deal costs, when it has a price: a £12.99 meal deal. The import robot, the offer editor and the admin
- * panel keep it in promotionalPrice; a meal deal saved before then has it as its value.
- */
-export function offerPrice(offer: Pick<Offer, 'promotionalPrice' | 'discountType' | 'value'>): number | undefined {
-  if (offer.promotionalPrice && offer.promotionalPrice > 0) return offer.promotionalPrice;
-  return offer.discountType === 'meal_deal' && offer.value > 0 ? offer.value : undefined;
-}
+export { offerPrice };
 
 /** "£12.99", "£15". */
 export const priceText = (price: number) => money(price, { pence: false });

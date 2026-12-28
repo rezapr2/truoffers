@@ -3,7 +3,6 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
   BusinessStatus,
-  OfferStatus,
   PaymentStatus,
   PromotionStatus,
   PUBLIC_OFFER_STATUSES,
@@ -15,6 +14,7 @@ import {
 import { ClaimsAdminService } from '../claims/claims-admin.service';
 import { AddonOrder, AddonOrderDocument, AddonOrderStatus } from '../schemas/addon.schema';
 import { AnalyticsEvent, AnalyticsEventDocument } from '../schemas/analytics-event.schema';
+import { OFFERS_TO_REVIEW } from '../offers/offer-publishing.service';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Payment, PaymentDocument } from '../schemas/payment.schema';
@@ -76,8 +76,8 @@ export class AdminOverviewService {
       this.businesses.countDocuments({ status: BusinessStatus.ACTIVE, verificationLevel: { $gte: VerificationLevel.CLAIM_PENDING } }),
       this.businesses.countDocuments({ status: BusinessStatus.ACTIVE, verificationLevel: { $gte: VerificationLevel.VERIFIED } }),
       this.offers.countDocuments({ status: { $in: PUBLIC_OFFER_STATUSES } }),
-      this.offers.countDocuments({ status: OfferStatus.PENDING }),
-      this.offers.findOne({ status: OfferStatus.PENDING }).sort({ updatedAt: 1 }).select('updatedAt').lean(),
+      this.offers.countDocuments(OFFERS_TO_REVIEW),
+      this.offers.findOne(OFFERS_TO_REVIEW).sort({ updatedAt: 1 }).select('updatedAt').lean(),
       this.users.countDocuments({ status: { $ne: 'deleted' }, role: { $nin: STAFF_ROLES } }),
       this.users.countDocuments({ createdAt: { $gte: since7 }, role: { $nin: STAFF_ROLES } }),
       this.subscriptions.find({ status: { $in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE] }, comp: { $ne: true }, price: { $gt: 0 } }).select('price interval status').lean(),

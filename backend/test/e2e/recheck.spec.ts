@@ -42,6 +42,7 @@ const CONTACT = `<footer><p>Deals Diner, 4 Vicar Lane, Leeds, LS2 7EX</p><p><a h
 const OFFER_A_20 = '<article class="offer"><h3>20% off collection orders</h3><p>20% off collection orders over £20. Use code SAVE20.</p></article>';
 const OFFER_A_25 = '<article class="offer"><h3>25% off collection orders</h3><p>25% off collection orders over £20. Use code SAVE20.</p></article>';
 const OFFER_B = '<article class="offer"><h3>Free garlic bread</h3><p>Free garlic bread on orders over £25.</p></article>';
+const FREEBIE = '<article class="offer"><h3>Free offer</h3><p>Free offer on orders over £40.</p></article>';
 const OFFER_C = '<article class="offer"><h3>£5 off orders over £30</h3><p>Get £5 off when you spend £30 or more.</p></article>';
 
 describe('rechecks, revisions and expiry, end to end (spec §9/§10)', () => {
@@ -53,6 +54,7 @@ describe('rechecks, revisions and expiry, end to end (spec §9/§10)', () => {
   let offers: Model<Offer>;
   let revisions: Model<OfferRevision>;
   let audit: Model<AdminAuditLog>;
+  let businesses: Model<Business>;
   let scheduler: RecheckSchedulerService;
   let websiteId: string;
   let listing: { _id: Types.ObjectId; slug: string };
@@ -62,6 +64,8 @@ describe('rechecks, revisions and expiry, end to end (spec §9/§10)', () => {
   const merchantId = new Types.ObjectId();
   const tokens: Record<string, string> = {};
   const as = (who: 'admin' | 'merchant') => ({ Authorization: `Bearer ${tokens[who]}` });
+  const claimListing = () => businesses.updateOne({ _id: listing._id }, { $set: { ownerId: merchantId, verificationLevel: VerificationLevel.VERIFIED } });
+  const releaseListing = () => businesses.updateOne({ _id: listing._id }, { $unset: { ownerId: 1 }, $set: { verificationLevel: VerificationLevel.UNCLAIMED } });
   const offerNamed = (title: string) => offers.findOne({ title: new RegExp(title, 'i') }).lean();
 
   beforeAll(async () => {
@@ -112,14 +116,13 @@ describe('rechecks, revisions and expiry, end to end (spec §9/§10)', () => {
       tokens[key] = jwt.sign({ sub: String(person._id), email: person.email, role: person.role, name: person.name });
     }
 
-    listing = await app.get<Model<Business>>(getModelToken(Business.name)).create({
+    businesses = app.get(getModelToken(Business.name));
+    listing = await businesses.create({
       name: 'Deals Diner',
       slug: 'deals-diner-leeds',
       postcode: 'LS2 7EX',
       phone: '0113 496 0456',
       town: 'Leeds',
-      ownerId: merchantId,
-      verificationLevel: VerificationLevel.VERIFIED,
       ...deriveBusinessIdentity({ name: 'Deals Diner', postcode: 'LS2 7EX', phone: '0113 496 0456' }),
     });
     await app.get(ScraperSettingsService).update({ defaultRateLimitMs: 250 });
@@ -159,9 +162,12 @@ describe('rechecks, revisions and expiry, end to end (spec §9/§10)', () => {
     }
     expect(await offers.countDocuments({ status: OfferStatus.ACTIVE })).toBe(3);
 
-    // The business takes over the £5 offer, so rechecks may never change it again.
+    // The business takes over the £5 offer, so rechecks may never change it again, not even once nobody runs the
+    // listing any more. Its other offers are then the robot's to look after.
     const fiver = await offerNamed('£5 off');
+    await claimListing();
     await request(http).post(`/api/offers/${fiver!._id}/confirm`).set(as('merchant')).expect(201);
+    await releaseListing();
 
     // Published offers with no end date: checked daily (spec §10).
     const site = await sites.findById(websiteId).lean();
@@ -290,5 +296,100 @@ describe('rechecks, revisions and expiry, end to end (spec §9/§10)', () => {
     }
     expect(await offerNamed('25% off collection')).toMatchObject({ status: OfferStatus.EXPIRED });
     expect(await scheduler.queueStaleOfferReview()).toEqual({ queued: false });
+  });
+
+  describe('once the takeaway is claimed', () => {
+    // What customers see of an offer, and who looks after it: nothing a run may touch
+    const shown = async (id: Types.ObjectId) => {
+      const { title, originalText, description, discountType, value, valueUnit, upTo, maxDiscount, item, orderTypes, minOrder, code, endsAt, displayLabel, status, managedBy, redemptionUrl } = (await offers.findById(id).lean())!;
+      return { title, originalText, description, discountType, value, valueUnit, upTo, maxDiscount, item, orderTypes, minOrder, code, endsAt, displayLabel, status, managedBy, redemptionUrl };
+    };
+    const suggestions = async () => (await request(http).get(`/api/businesses/${listing._id}/offer-suggestions`).set(as('merchant')).expect(200)).body;
+    let imported: Types.ObjectId;
+    let bread: Types.ObjectId;
+
+    beforeAll(async () => {
+      // A clean slate: two live imported offers, neither of which the owner has touched
+      await Promise.all([offers.collection.deleteMany({}), revisions.deleteMany({}), app.get<Model<unknown>>(getModelToken('ExtractedOfferCandidate')).deleteMany({})]);
+      offersHtml = [OFFER_A_20, OFFER_B].join('');
+      await releaseListing();
+      await check();
+      const pending = await request(http).get('/api/admin/scraper/candidates').set(as('admin')).expect(200);
+      for (const candidate of pending.body.items) {
+        await request(http).post(`/api/admin/scraper/candidates/${candidate._id}/approve`).set(as('admin')).send({ verification: 'unverified' }).expect(201);
+      }
+      imported = (await offerNamed('20% off collection'))!._id;
+      bread = (await offerNamed('Free garlic bread'))!._id;
+      await claimListing();
+    });
+
+    it('a run changes none of its offers, and suggests what the website says to the owner', async () => {
+      const before = [await shown(imported), await shown(bread)];
+      expect(before[0]).toMatchObject({ value: 20, valueUnit: 'percent', minOrder: 20, orderTypes: ['collection'], managedBy: OfferManagedBy.SCRAPER });
+      expect(before[0].originalText).toContain('Use code SAVE20');
+      expect(before[1]).toMatchObject({ item: 'garlic bread', minOrder: 25 });
+
+      // New terms for one, the other gone from the website
+      offersHtml = OFFER_A_25;
+      const first = await check();
+      expect(first.find((s) => s.type === ImportJobType.RECHECK_OFFER)!.resultCounts).toMatchObject({ possiblyRemoved: 0, revisionPending: 0, merchantFlagged: 1 });
+      await check();
+      expect([await shown(imported), await shown(bread)]).toEqual(before);
+      expect(await offers.findById(bread).lean()).toMatchObject({ status: OfferStatus.ACTIVE, sourceChanged: true });
+      expect(await offers.countDocuments()).toBe(2);
+
+      const [suggestion, ...others] = await suggestions();
+      expect(others).toEqual([]);
+      expect(suggestion).toMatchObject({ offerId: String(imported), domain: HOST, current: { value: 20 }, suggested: { value: 25, title: '25% off collection orders' } });
+      expect(suggestion.changedFields).toEqual(expect.arrayContaining(['value', 'title']));
+      expect(suggestion.url).toContain('/offers');
+      expect(await revisions.countDocuments({ offerRef: imported })).toBe(1);
+    });
+
+    it('leaves the decision to the owner: our team can not apply it, nor can another business', async () => {
+      const [suggestion] = await suggestions();
+      const refused = await request(http).post(`/api/admin/scraper/revisions/${suggestion._id}/apply`).set(as('admin')).send({ verification: 'admin_verified' }).expect(403);
+      expect(refused.body.message).toMatch(/its owner decides/);
+      await request(http).post(`/api/businesses/${new Types.ObjectId()}/offer-suggestions/${suggestion._id}/apply`).set(as('merchant')).expect(403);
+      await releaseListing();
+      await request(http).post(`/api/businesses/${listing._id}/offer-suggestions/${suggestion._id}/apply`).set(as('merchant')).expect(403);
+      await claimListing();
+      expect((await offers.findById(imported).lean())!.value).toBe(20);
+    });
+
+    it('does not suggest a change again once the owner has turned it down', async () => {
+      const [suggestion] = await suggestions();
+      await request(http).post(`/api/businesses/${listing._id}/offer-suggestions/${suggestion._id}/dismiss`).set(as('merchant')).expect(200);
+      await check();
+      expect(await suggestions()).toEqual([]);
+      expect(await offers.findById(imported).lean()).toMatchObject({ value: 20, status: OfferStatus.ACTIVE, sourceChanged: false });
+    });
+
+    it('takes over what the website says when the owner asks for it', async () => {
+      offersHtml = OFFER_A_25.replace(/25%/g, '30%');
+      await check();
+      const [suggestion] = await suggestions();
+      const applied = await request(http).post(`/api/businesses/${listing._id}/offer-suggestions/${suggestion._id}/apply`).set(as('merchant')).expect(200);
+      expect(applied.body).toEqual({ applied: true, status: OfferStatus.ACTIVE });
+      expect(await offers.findById(imported).lean()).toMatchObject({
+        title: '30% off collection orders',
+        value: 30,
+        orderTypes: ['collection'],
+        managedBy: OfferManagedBy.MERCHANT,
+        verification: OfferVerification.MERCHANT_VERIFIED,
+        sourceChanged: false,
+      });
+      expect(await suggestions()).toEqual([]);
+      expect(await audit.countDocuments({ action: AuditAction.REVISION_APPLIED, targetId: String(imported) })).toBeGreaterThan(0);
+    });
+
+    it('sends a free offer that names no item to our team instead of guessing', async () => {
+      offersHtml = [OFFER_A_25.replace(/25%/g, '30%'), FREEBIE].join('');
+      await check();
+      const pending = await request(http).get('/api/admin/scraper/candidates').set(as('admin')).expect(200);
+      const unnamed = pending.body.items.find((c: { title: string }) => /^free offer/i.test(c.title));
+      expect(unnamed.flags).toContain('free_item_unnamed');
+      expect(unnamed.item).toBeUndefined();
+    });
   });
 });

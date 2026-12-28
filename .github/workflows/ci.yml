@@ -51,6 +51,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm test
       - run: npm run build
 
   # Builds the api, worker and web images and drives the scraper flows against fixture websites on an

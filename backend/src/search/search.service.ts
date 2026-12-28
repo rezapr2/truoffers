@@ -8,7 +8,7 @@ import { BoostPlace, BusinessStatus, isVerifiedLevel, PromotionPlacement, PUBLIC
 import { autocompletePostcodes, geocodePostcode, lookupPostcode, outwardCode, PlaceLookup, POSTCODE_START, reversePostcode } from '../common/postcode.util';
 import { Area, AreaDocument } from '../schemas/taxonomy.schema';
 import { flashDealsFrom, inFlashDays, stillOn } from '../common/offer-end';
-import { offerSlug, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
+import { PUBLIC_OFFER_PROJECTION, withPublicTitle } from '../common/public-offer';
 import { shownNear } from '../common/search-radius';
 import { PlansService } from '../plans/plans.service';
 import { BoostsService, inPlace, leadingOffers } from '../promotions/boosts.service';
@@ -212,8 +212,7 @@ export class SearchService {
       const boost = plans.get(String(o.businessId))?.flags?.rankingBoost ?? 0;
       const promoted = promotedRank.has(String(o._id));
       return {
-        ...o,
-        slug: offerSlug(o.title, b?.name),
+        ...withPublicTitle(o, b?.name),
         promoted,
         business: b
           ? {

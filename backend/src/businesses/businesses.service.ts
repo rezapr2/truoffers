@@ -34,7 +34,7 @@ import { BusinessAccessService, memberRole } from '../common/business-access';
 import { City, cityOf, citySlug } from '../common/cities';
 import { Capability, can } from '../common/permissions';
 import { stillOn } from '../common/offer-end';
-import { BUSINESS_INTERNAL_FIELDS, offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
+import { BUSINESS_INTERNAL_FIELDS, offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION, withPublicTitle } from '../common/public-offer';
 import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '../common/postcode.util';
 import { shownNear } from '../common/search-radius';
 import { deriveBusinessIdentity } from '../common/business-identity';
@@ -397,7 +397,7 @@ export class BusinessesService {
     return {
       business: { ...business, claimState: claimState(business.verificationLevel) },
       // With the slug, so links to an offer use the address its own page and the sitemap give
-      offers: offers.map((o) => ({ ...o, slug: offerSlug(o.title, business.name) })),
+      offers: offers.map((o) => withPublicTitle(o, business.name)),
       menu,
       checkingAvailability,
     };

@@ -1,7 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { isClaimed } from '../../common/business-access';
 import { canonicalUkPostcode, normaliseUkPhone } from '../../common/business-identity';
+import { FREE_ITEM_UNNAMED } from '../../common/offer-item';
 import {
   BranchMatchStatus,
   CandidateStatus,
@@ -28,6 +30,7 @@ import type {
   CuisineHint,
   DiscoveredPage,
   ExtractedBusiness,
+  ExtractedOffer,
   LoadedPage,
   OfferExtraction,
   PageRole,
@@ -42,7 +45,7 @@ import { evidenceFor } from '../extraction/evidence';
 import { LogoCandidate, logoCandidates } from '../extraction/logo';
 import { classifyPage, isCrawlablePath, pagePriority } from '../extraction/page-classifier';
 import { validateExtractedOffer } from '../extraction/validate-offer';
-import { comparableOfPublished } from '../lifecycle/offer-mapping';
+import { comparableOfPublished, hasUnnamedFreebie } from '../lifecycle/offer-mapping';
 import { RecheckService } from '../lifecycle/recheck.service';
 import { WebsiteLogosService } from '../lifecycle/website-logos';
 import { RECHECKED_STATUSES } from '../lifecycle/recheck-rules';
@@ -755,8 +758,9 @@ export class PipelineService {
         .find({ businessId: { $in: resolvedIds } })
         .select('businessId contentFingerprint status origin managedBy title discountType value code minOrder freeItem promotionalPrice applicableProducts endsAt')
         .lean(),
-      this.businesses.find({ _id: { $in: resolvedIds } }).select('postcodeCanonical').lean(),
+      this.businesses.find({ _id: { $in: resolvedIds } }).select('postcodeCanonical ownerId verificationLevel').lean(),
     ]);
+    const claimed = new Set(matchedBusinesses.filter(isClaimed).map((b) => String(b._id)));
     const offersByBusiness = new Map<string, ExistingOfferView[]>();
     for (const offer of existingOffers) {
       const list = offersByBusiness.get(String(offer.businessId)) ?? [];
@@ -794,11 +798,12 @@ export class PipelineService {
         const decision = dedupeDecision(extraction.offer, offersByBusiness.get(String(branch!.businessRef)) ?? [], []);
         switch (decision.kind) {
           case 'refresh_offer':
-            await this.refreshOffer(decision.offerId, extraction, checkedAt);
+            await this.refreshOffer(decision.offerId, extraction, checkedAt, claimed.has(String(branch!.businessRef)));
             seenOfferIds.add(String(decision.offerId));
             counts.offersRefreshed++;
             break;
           case 'merchant_owned':
+            await this.recheck.withdrawSuggestion(decision.offerId);
             seenOfferIds.add(String(decision.offerId));
             counts.merchantOwned++;
             break;
@@ -808,11 +813,15 @@ export class PipelineService {
             break;
           case 'changed_terms': {
             const view = viewOf(decision.offerId);
-            // Spec §9: the business manages its offer, so the recheck may only tell it the website changed.
-            if (view && (view.origin === OfferOrigin.MERCHANT || view.managedBy === OfferManagedBy.MERCHANT)) {
-              await this.recheck.flagSourceChanged(decision.offerId);
+            // The offer is its owner's: it manages the offer, or has claimed the takeaway. The robot changes nothing
+            // and shows the owner what the website says now, to take over or turn down.
+            if (view && (view.origin === OfferOrigin.MERCHANT || view.managedBy === OfferManagedBy.MERCHANT || claimed.has(String(branch!.businessRef)))) {
+              const suggestion = await this.recheck.suggestToOwner(decision.offerId, extraction, ctx.job.runId, site.domain);
               seenOfferIds.add(String(decision.offerId));
-              counts.merchantSourceChanged++;
+              if (suggestion === 'opened' || suggestion === 'updated') {
+                revisedOfferIds.add(String(decision.offerId));
+                counts.merchantSourceChanged++;
+              }
               break;
             }
             // Spec §9: changed terms on a published imported offer become an OfferRevision; the public offer stays.
@@ -864,6 +873,7 @@ export class PipelineService {
         checkedAt,
       });
       if (duplicate?.kind === DuplicateKind.CHANGED_TERMS) flags.push('changed_terms');
+      if (hasUnnamedFreebie(extraction.offer)) flags.push(FREE_ITEM_UNNAMED);
       if (extraction.conflicts.length) duplicate ??= { kind: DuplicateKind.CONFLICT };
 
       const outcome = await this.upsertCandidate(ctx, site, extraction, candidatePaths, {
@@ -919,14 +929,16 @@ export class PipelineService {
     return { resultCounts: counts };
   }
 
-  private async refreshOffer(offerId: Types.ObjectId, extraction: MergedExtraction, checkedAt: Date) {
+  // Found again as published: when, and where. Of the offer itself only its words as the website has them, for one
+  // stored before they were kept, and never on a claimed takeaway.
+  private async refreshOffer(offerId: Types.ObjectId, extraction: MergedExtraction, checkedAt: Date, claimed: boolean) {
     const current = await this.offers.findById(offerId).select('sources').lean();
     const known = new Set((current?.sources ?? []).map((s) => s.url));
     const additions = extraction.offer.sources.filter((s) => !known.has(s.url));
     await this.offers.updateOne(
       { _id: offerId, managedBy: { $ne: OfferManagedBy.MERCHANT } },
       {
-        $set: { lastCheckedAt: checkedAt },
+        $set: { lastCheckedAt: checkedAt, ...(extraction.offer.originalText && !claimed ? { originalText: extraction.offer.originalText } : {}) },
         ...(additions.length ? { $push: { sources: { $each: additions, $slice: -MAX_SOURCES_PER_OFFER } } } : {}),
       },
     );
@@ -972,13 +984,17 @@ export class PipelineService {
       const known = new Set(existing.sources.map((s) => s.url));
       existing.sources.push(...offer.sources.filter((s) => !known.has(s.url)));
       existing.sources.splice(0, Math.max(0, existing.sources.length - MAX_SOURCES_PER_OFFER));
+      const unnamed = hasUnnamedFreebie(existing.toObject() as unknown as ExtractedOffer);
       existing.set({
+        originalText: offer.originalText ?? existing.originalText,
+        ...(existing.maxDiscount || existing.edits.some((e) => e.field === 'maxDiscount') ? {} : { maxDiscount: offer.maxDiscount }),
         runRef: ctx.job.runId,
         lastCheckedAt: offer.lastCheckedAt,
         confidenceScore: extra.confidence.score,
         confidenceBand: extra.confidence.band,
         confidenceSignals: extra.confidence.signals,
-        flags: [...new Set([...existing.flags, ...flags])],
+        // Named by an admin since: the website's own words still don't name it
+        flags: [...new Set([...existing.flags, ...flags])].filter((flag) => flag !== FREE_ITEM_UNNAMED || unnamed),
         conflicts: extraction.conflicts,
         status:
           existing.status === CandidateStatus.AWAITING_MERCHANT_CONFIRMATION

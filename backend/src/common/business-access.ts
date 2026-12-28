@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { AuthUser } from './decorators';
-import { BusinessMemberRole, Role } from './enums';
+import { BusinessMemberRole, Role, VerificationLevel } from './enums';
 import { Capability, can, isStaff } from './permissions';
 
 type HasTeam = { members?: { userId: Types.ObjectId | string; role: BusinessMemberRole }[]; ownerId?: Types.ObjectId | string | null };
@@ -15,6 +15,13 @@ export function memberRole(business: HasTeam | null | undefined, userId: string 
   if (member) return member.role;
   return business.ownerId && String(business.ownerId) === userId ? BusinessMemberRole.OWNER : null;
 }
+
+/**
+ * Someone runs this listing on TruOffers: from the moment a claim's phone check passes, while a moderator still looks
+ * at it, until it is given up or turned down. From then on the import robot changes none of its offers.
+ */
+export const isClaimed = (business: { ownerId?: unknown; verificationLevel?: VerificationLevel } | null | undefined) =>
+  !!business && (!!business.ownerId || (business.verificationLevel ?? VerificationLevel.UNCLAIMED) >= VerificationLevel.CLAIM_PENDING);
 
 export const isMember = (business: HasTeam | null | undefined, userId: string | undefined) => memberRole(business, userId) !== null;
 

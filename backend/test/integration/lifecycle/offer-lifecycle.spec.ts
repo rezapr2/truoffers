@@ -72,6 +72,11 @@ describe('offer lifecycle service (spec §9)', () => {
     });
   });
 
+  // Nobody runs the takeaway: its imported offers are the robot's and our team's to change
+  const unclaim = () => models.businesses.updateOne({ _id: business._id }, { $unset: { ownerId: 1 }, $set: { verificationLevel: VerificationLevel.UNCLAIMED } });
+  const claim = (verificationLevel: VerificationLevel) =>
+    models.businesses.updateOne({ _id: business._id }, { $set: { ownerId: new Types.ObjectId(ownerId), verificationLevel } });
+
   function candidate(overrides: Record<string, unknown> = {}) {
     const offer: Partial<ExtractedOffer> = {
       title: '20% off orders over £20',
@@ -213,6 +218,7 @@ describe('offer lifecycle service (spec §9)', () => {
   });
 
   it('merges changed terms into the live imported offer but not into one the business manages', async () => {
+    await unclaim();
     const original = await candidate();
     const { offerIds } = await ActorContext.run(admin, () =>
       lifecycle.approveCandidate(String(original._id), { verification: OfferVerification.UNVERIFIED }, { userId: adminId }),
@@ -228,6 +234,17 @@ describe('offer lifecycle service (spec §9)', () => {
     expect(merged).toMatchObject({ title: '25% off orders over £20', value: 25, verification: OfferVerification.ADMIN_VERIFIED, status: OfferStatus.ACTIVE });
     expect((await models.candidates.findById(update._id).lean())!.status).toBe(CandidateStatus.MERGED);
     expect(await models.audit.countDocuments({ action: AuditAction.CANDIDATE_MERGED })).toBe(1);
+
+    // Claimed: what its offers say is the owner's decision, even for one the robot still looks after
+    await claim(VerificationLevel.CLAIM_PENDING);
+    const onceClaimed = await candidate({
+      title: '27% off orders over £20',
+      discountPercentage: 27,
+      duplicate: { kind: DuplicateKind.CHANGED_TERMS, offerRef: offerIds[0] },
+    });
+    await expect(
+      ActorContext.run(admin, () => lifecycle.mergeIntoOffer(String(onceClaimed._id), { verification: OfferVerification.UNVERIFIED }, { userId: adminId })),
+    ).rejects.toThrow(/its owner decides/);
 
     await ActorContext.run(owner, () => lifecycle.confirmOfferAsMerchant(String(offerIds[0])));
     const later = await candidate({
@@ -266,6 +283,37 @@ describe('offer lifecycle service (spec §9)', () => {
       origin: OfferOrigin.SCRAPER,
     });
     expect((await models.candidates.findById(awaiting._id).lean())!.status).toBe(CandidateStatus.APPROVED);
+  });
+
+  it('sends a free offer that names no item to a moderator, whoever confirms it', async () => {
+    await claim(VerificationLevel.VERIFIED);
+    const awaiting = await candidate({
+      title: 'Free Offer',
+      originalText: 'Free Offer. When you spend £20',
+      offerType: 'free_item',
+      freeItem: 'offer',
+      discountPercentage: undefined,
+      status: CandidateStatus.AWAITING_MERCHANT_CONFIRMATION,
+    });
+    const offer = await ActorContext.run(owner, () => lifecycle.confirmCandidateAsMerchant(String(awaiting._id), String(business._id)));
+    expect(offer).toMatchObject({ status: OfferStatus.PENDING, moderationFlags: ['free_item_unnamed'], originalText: 'Free Offer. When you spend £20' });
+    expect(offer.item).toBeUndefined();
+  });
+
+  it('publishes the fields its title is written from, and the text as the website has it', async () => {
+    const found = await candidate({ title: 'Offer 1: 15% off collection orders over £20.00', originalText: 'Offer 1: 15% off collection orders over £20.00. Max £10', offerType: 'collection_discount', discountPercentage: 15, collectionEligible: true, deliveryEligible: false, maxDiscount: 10 });
+    const { offerIds } = await ActorContext.run(admin, () =>
+      lifecycle.approveCandidate(String(found._id), { verification: OfferVerification.UNVERIFIED }, { userId: adminId }),
+    );
+    expect(await models.offers.findById(offerIds[0]).lean()).toMatchObject({
+      title: 'Offer 1: 15% off collection orders over £20.00',
+      originalText: 'Offer 1: 15% off collection orders over £20.00. Max £10',
+      value: 15,
+      valueUnit: 'percent',
+      minOrder: 20,
+      maxDiscount: 10,
+      orderTypes: ['collection'],
+    });
   });
 
   it('marks a published imported offer merchant-verified when its business confirms it', async () => {

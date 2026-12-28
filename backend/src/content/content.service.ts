@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import slugify from 'slugify';
 import { BusinessStatus, DiscountType, PromotionPlacement, PUBLIC_OFFER_STATUSES } from '../common/enums';
-import { offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
+import { PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION, withPublicTitle } from '../common/public-offer';
 import { BusinessesService, claimState } from '../businesses/businesses.service';
 import { geocodePostcode } from '../common/postcode.util';
 import { shownNear } from '../common/search-radius';
@@ -322,7 +322,7 @@ export class ContentService {
       .limit(limit)
       .populate(OFFER_BUSINESS)
       .lean();
-    return offers.map((o) => ({ ...o, slug: offerSlug(o.title, (o.businessId as unknown as { name?: string })?.name) }));
+    return offers.map((o) => withPublicTitle(o, (o.businessId as unknown as { name?: string })?.name));
   }
 
   private inOrder<T extends { _id: Types.ObjectId }>(items: T[], ids: string[]) {

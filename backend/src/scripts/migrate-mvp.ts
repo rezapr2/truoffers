@@ -22,6 +22,8 @@
  * 9a. Offer labels reading "2 for 1" become "Buy 1 Get 1 Free" (once).
  * 9b. Websites feeding a listing that was merged into another feed the kept listing, and imported offers link to
  *     the website they were found on, not another website of the same listing (once).
+ * 9c. Offers get the fields their titles are built from (item, maximum discount, order types stated) and their
+ *     original text; the live ones that don't say what is free go to the moderators' queue (once).
  * 10. Indexes for every new collection.
  */
 import 'reflect-metadata';
@@ -52,6 +54,7 @@ import { Area, AreaSchema, HelpPage, HelpPageSchema, OfferTypeConfig, OfferTypeC
 import { User, UserSchema } from '../schemas/user.schema';
 import { registrableDomain } from '../common/order-link';
 import { offerLinkFor } from '../scraper/lifecycle/offer-mapping';
+import { titleBackfillOf, unnamedCandidateFlags } from './offer-title-backfill';
 import { comparableCuisine, cuisineSeoText, loadDotEnv, MVP_PLANS, STARTER_AREAS, STARTER_CUISINES, STARTER_BLOG_POSTS, STARTER_FAQS, STARTER_HELP_PAGES, SUPPLIER_PLANS } from '../seed/mvp-defaults';
 
 loadDotEnv();
@@ -350,6 +353,27 @@ async function main() {
       links++;
     }
     return `${branches} website(s) moved to the listing they were merged into; ${links} imported offer link(s) now point at the website the offer is on`;
+  });
+
+  // 9c. Titles and descriptions are built from fields older offers don't have. What an offer says isn't changed.
+  await once(db, 'offer-title-fields-v1', async () => {
+    const offers = db.collection('offers');
+    const candidates = db.collection('extractedoffercandidates');
+    let filled = 0;
+    let toReview = 0;
+    for await (const offer of offers.find({ status: { $ne: 'removed' } })) {
+      const candidate = offer.candidateRef ? await candidates.findOne({ _id: offer.candidateRef }) : null;
+      const set = titleBackfillOf(offer, candidate);
+      if (!Object.keys(set).length) continue;
+      await offers.updateOne({ _id: offer._id }, { $set: set });
+      filled++;
+      if (set.moderationFlags) toReview++;
+    }
+    for await (const candidate of candidates.find({ offerType: 'free_item', status: { $in: ['pending_review', 'awaiting_merchant_confirmation', 'needs_reextraction'] } })) {
+      const flags = unnamedCandidateFlags(candidate);
+      if (flags) await candidates.updateOne({ _id: candidate._id }, { $set: { flags } });
+    }
+    return `${filled} offer(s) given the fields their titles are built from; ${toReview} live one(s) don't say what is free and wait in /admin/offers`;
   });
 
   // 10. Indexes (create only; nothing is dropped)

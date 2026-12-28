@@ -7,11 +7,12 @@ import { api, API_URL, errorMessage } from '@/lib/api';
 import { useBusiness } from '@/lib/business-context';
 import { useApi } from '@/lib/hooks';
 import { calendarDate } from '@/lib/dates';
+import type { RevisionValue } from '@/lib/scraper-types';
 import { isMirrored, type Offer, type OfferSource } from '@/lib/types';
 import { Alert, btn, EmptyState, Feedback, Spinner, StatusPill, Tabs } from '@/components/ui';
 import { MoreIcon, PlusIcon } from '@/components/icons';
 import { DashboardPage, PlanUsage } from '../_components/shared';
-import { flagText, OFFER_TYPE_LABELS, offerSummary, REJECT_REASON_LABELS } from '../_components/offer-meta';
+import { flagText, OFFER_TYPE_LABELS, offerSummary, REJECT_REASON_LABELS, REVISION_FIELD_LABELS, revisionText } from '../_components/offer-meta';
 
 const TABS = [
   { value: 'live', label: 'Live' },
@@ -86,6 +87,79 @@ function FoundOnYourWebsite({ businessId, onChange }: { businessId: string; onCh
             <button disabled={busy === item._id} onClick={() => answer(item, 'reject')} className={btn.smallDanger}>
               Not ours
             </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// What the business's website now says about an offer it already has here.
+interface OfferSuggestion {
+  _id: string;
+  offerId: string;
+  title: string;
+  domain: string;
+  url?: string;
+  changedFields: string[];
+  current: Record<string, RevisionValue>;
+  suggested: Record<string, RevisionValue>;
+}
+
+function ChangedOnYourWebsite({ businessId, verified, onAnswered }: { businessId: string; verified: boolean; onAnswered: (notice: string) => void }) {
+  const { data: suggestions, reload } = useApi<OfferSuggestion[]>(`/businesses/${businessId}/offer-suggestions`);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function answer(item: OfferSuggestion, action: 'apply' | 'dismiss') {
+    setBusy(item._id);
+    setError(null);
+    try {
+      const done = await api<{ status?: string }>(`/businesses/${businessId}/offer-suggestions/${item._id}/${action}`, { method: 'POST', body: JSON.stringify({}) });
+      await reload();
+      onAnswered(action === 'dismiss' ? 'Kept as it was.' : done.status === 'pending' ? 'Updated from your website. Our team checks it before it’s live again.' : 'Updated from your website.');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!suggestions?.length) return null;
+  return (
+    <div className="bg-peach-2/60 border border-primary/15 rounded-3xl p-4 sm:p-6 flex flex-col gap-4 mb-6">
+      <div>
+        <h3 className="font-display text-lg font-extrabold">Changed on your website</h3>
+        <p className="text-[13px] text-ink-soft">Your website says something different from these offers. They stay as they are unless you update them.</p>
+      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {suggestions.map((item) => (
+        <div key={item._id} className="bg-card border border-line rounded-2xl px-4 @lg:px-5 py-4 flex flex-col gap-3">
+          <div className="font-extrabold wrap-anywhere">{item.title}</div>
+          <dl className="flex flex-col gap-2 text-sm">
+            {item.changedFields.map((field) => (
+              <div key={field} className="grid @lg:grid-cols-[130px_minmax(0,1fr)] gap-x-4">
+                <dt className="text-[13px] font-bold text-muted">{REVISION_FIELD_LABELS[field] ?? field}</dt>
+                <dd className="wrap-anywhere">
+                  <span className="text-muted line-through">{revisionText(field, item.current)}</span> <span aria-hidden="true">→</span>{' '}
+                  <span className="font-extrabold">{revisionText(field, item.suggested)}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {item.url && (
+            <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-[12px] font-bold text-primary break-all">
+              Found on {item.url}
+            </a>
+          )}
+          <div className="flex gap-2 items-center flex-wrap">
+            <button disabled={!verified || busy === item._id} onClick={() => answer(item, 'apply')} className={btn.smallPrimary}>
+              Update my offer
+            </button>
+            <button disabled={busy === item._id} onClick={() => answer(item, 'dismiss')} className={btn.small}>
+              Keep mine
+            </button>
+            {!verified && <span className="text-[12.5px] text-muted">You can update it once your business is verified.</span>}
           </div>
         </div>
       ))}
@@ -214,6 +288,15 @@ function OffersInner() {
       }
     >
       <FoundOnYourWebsite businessId={business._id} onChange={refresh} />
+      <ChangedOnYourWebsite
+        businessId={business._id}
+        verified={business.verificationLevel >= 2}
+        onAnswered={(done) => {
+          setError(null);
+          setNotice(done);
+          void refresh();
+        }}
+      />
       <div className="mb-5">
         <Tabs scroll tabs={TABS} active={tab} counts={data?.counts as Partial<Record<Tab, number>>} onChange={(value) => router.replace(`/dashboard/offers?tab=${value}`)} />
       </div>
@@ -264,7 +347,7 @@ function OffersInner() {
                 {offer.status === 'draft' && offer.submitWhenVerified && <div className="text-[13px] font-semibold text-muted mt-1">Goes for publishing as soon as your business is verified.</div>}
                 {offer.imported && (
                   <div className="text-[12.5px] text-muted mt-1">
-                    From your website ({offer.imported.domain}){offer.imported.managedBy === 'merchant_managed' ? ' · managed by you' : ' · kept in sync until you edit or confirm it'}
+                    From your website ({offer.imported.domain}){offer.imported.managedBy === 'merchant_managed' ? ' · managed by you' : ' · stays as it is until you change it'}
                   </div>
                 )}
                 {isMirrored(offer) && (
@@ -272,7 +355,7 @@ function OffersInner() {
                     From your Foodbell site · <Link href="/dashboard/foodbell" className="font-bold text-primary">change or switch it off in Foodbell</Link>
                   </div>
                 )}
-                {offer.sourceChanged && <div className="text-[13px] font-bold text-star mt-1">Your website now shows something different from this offer.</div>}
+                {offer.sourceChanged && <div className="text-[13px] font-bold text-star mt-1">Your website shows something different now, or no longer shows this offer.</div>}
               </div>
               <div className="text-sm font-bold">
                 {offer.impressions}

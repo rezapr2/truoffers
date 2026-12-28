@@ -7,6 +7,7 @@ import { responsiveImage } from '@/lib/images';
 import { track } from '@/lib/analytics';
 import { endTime, ukDate, ukDayMonth } from '@/lib/dates';
 import { offerHref } from '@/lib/offer-url';
+import { offerDescription, offerTitle } from '@/lib/offer-wording';
 import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Business, Offer } from '@/lib/types';
 import Countdown from '@/components/Countdown';
@@ -84,6 +85,7 @@ function ShareButtons({ offer, business }: { offer: Offer; business: Partial<Bus
 
 export default function OfferDetail({ offer }: { offer: Offer }) {
   const business = (typeof offer.businessId === 'object' ? offer.businessId : {}) as Partial<Business>;
+  const offeredBy = business.name ? { name: business.name, town: business.town } : null;
   const [copied, setCopied] = useState(false);
   const [toast, setToast] = useState(false);
   const [showScreen, setShowScreen] = useState(false);
@@ -165,8 +167,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
           <ViewTransition name={`offer-label-${offer._id}`} share="morph">
             <div className={`font-display font-extrabold text-primary mb-3 text-balance ${longLabel ? 'text-4xl md:text-5xl' : 'text-5xl md:text-6xl'}`}>{offer.displayLabel}</div>
           </ViewTransition>
-          <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight mb-2">{offer.title}</h1>
-          {offer.description && <p className="text-muted-2 leading-relaxed">{offer.description}</p>}
+          <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight text-balance">{offerTitle(offer, offeredBy)}</h1>
           <div className="mt-5 flex items-center gap-x-4 gap-y-3 flex-wrap">
             {price !== undefined && <span className="font-display text-3xl font-extrabold">{priceText(price)}</span>}
             <span
@@ -187,7 +188,7 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
         </div>
       </div>
 
-      <div className="grid md:grid-cols-[1fr_320px] gap-5">
+      <div className="grid md:grid-cols-[1fr_320px] gap-5 items-start">
         <div className="bg-card border border-line rounded-3xl p-7">
           <h2 className="font-display text-xl font-extrabold mb-4">How to redeem</h2>
           {offer.redemptionType === 'code' && offer.code && (
@@ -303,6 +304,12 @@ export default function OfferDetail({ offer }: { offer: Offer }) {
             View full profile
           </Link>
         </aside>
+
+        {/* The offer in the takeaway's own words. The heading above is written from its fields. */}
+        <section className="bg-card border border-line rounded-3xl p-7 md:col-start-1">
+          <h2 className="font-display text-xl font-extrabold mb-3">Offer details</h2>
+          <p className="text-ink-soft leading-relaxed whitespace-pre-line wrap-anywhere">{offer.originalText?.trim() || offerDescription(offer, offeredBy, { full: true })}</p>
+        </section>
       </div>
 
       <Modal open={showScreen} onClose={() => setShowScreen(false)} title="Show this at the counter">

@@ -16,6 +16,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { DiscountType, OfferRejectReason, RedemptionType } from '../common/enums';
+import { ITEM_MAX } from '../common/offer-item';
 import { WEEKDAYS } from '../common/scraper.enums';
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -60,6 +61,20 @@ export class CreateOfferDto {
   @IsNumber()
   @Min(0)
   minOrder?: number;
+
+  // What is free, or what the deal is on ("Garlic bread", "All pizzas"). Empty = the whole order; left out, it is read
+  // from the title.
+  @IsOptional()
+  @IsString()
+  @MaxLength(ITEM_MAX)
+  item?: string | null;
+
+  // The most a percentage discount takes off, in pounds. null takes it off.
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Enter the maximum discount in pounds and pence, e.g. 25' })
+  @Min(0.01, { message: 'The maximum discount has to be more than £0' })
+  @Max(1000, { message: 'The maximum discount can be £1,000 at most' })
+  maxDiscount?: number | null;
 
   @IsEnum(RedemptionType)
   redemptionType: RedemptionType;

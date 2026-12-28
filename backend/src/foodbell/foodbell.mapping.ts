@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DiscountType, RedemptionType } from '../common/enums';
+import { offerItemOf, SELECTED_ITEMS } from '../common/offer-item';
 import { CreateOfferDto, DISPLAY_LABEL_MAX } from '../offers/offers.dto';
 import { parseDay } from '../opening-hours/opening-hours';
 
@@ -111,6 +112,16 @@ function cardLabel(deal: FoodbellDeal): string {
   }
 }
 
+/**
+ * What the deal is on, for its search title, where its own title may not say: a discount Foodbell limits to some items,
+ * and the second-item deals, which are what they are on. Otherwise it is read from the title, as for any offer.
+ */
+function itemOf(deal: FoodbellDeal, title: string): { item?: string } {
+  const read = offerItemOf({ discountType: KIND_TO_TYPE[deal.kind] ?? DiscountType.CUSTOM, title });
+  if (deal.kind === 'multi_buy') return { item: read ?? cardLabel(deal) };
+  return deal.appliesTo === 'selected_items' && ['percent', 'fixed', 'bogof'].includes(deal.kind) ? { item: read ?? SELECTED_ITEMS } : {};
+}
+
 /** A Foodbell deal as the offer the owner would have typed into the offer editor. */
 export function dealToOffer(deal: FoodbellDeal, orderUrl: string | null): CreateOfferDto {
   const title = (deal.title?.trim().length ?? 0) >= 4 ? deal.title.trim() : `${deal.label} at checkout`;
@@ -121,6 +132,7 @@ export function dealToOffer(deal: FoodbellDeal, orderUrl: string | null): Create
     value: deal.value || 0,
     displayLabel: cardLabel(deal).slice(0, DISPLAY_LABEL_MAX),
     minOrder: deal.minOrder || 0,
+    ...itemOf(deal, title),
     redemptionType: deal.code ? RedemptionType.CODE : RedemptionType.DIRECT_LINK,
     code: deal.code?.slice(0, 30) || undefined,
     redemptionUrl: orderUrl ?? undefined,

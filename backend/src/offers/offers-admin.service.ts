@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { BusinessStatus, OfferRejectReason, OfferStatus, PLAN_GRANTING_STATUSES } from '../common/enums';
 import { escapeRegex } from '../businesses/businesses.service';
+import { FREE_ITEM_UNNAMED, isUnnamedFreebie } from '../common/offer-item';
 import { offerSlug, withImportNotice } from '../common/public-offer';
 import { OfferOrigin } from '../common/scraper.enums';
 import { fingerprintOfPublishedOffer } from '../scraper/lifecycle/offer-mapping';
@@ -13,8 +14,8 @@ import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Subscription, SubscriptionDocument } from '../schemas/subscription.schema';
 import { AdminOfferEditDto, AdminOfferQuery } from './offers.dto';
-import { MODERATION_FLAG_LABELS, OfferPublishingService } from './offer-publishing.service';
-import { DUPLICATE_OFFER_MESSAGE, defaultLabel, isDuplicateOffer, offerEnd, offerStart } from './offers.service';
+import { MODERATION_FLAG_LABELS, OfferPublishingService, OFFERS_TO_REVIEW } from './offer-publishing.service';
+import { DUPLICATE_OFFER_MESSAGE, defaultLabel, isDuplicateOffer, offerEnd, offerStart, titleFieldsFrom } from './offers.service';
 
 export const OFFER_REJECT_LABELS: Record<OfferRejectReason, string> = {
   misleading: 'The offer is misleading or unclear',
@@ -26,6 +27,11 @@ export const OFFER_REJECT_LABELS: Record<OfferRejectReason, string> = {
 };
 
 const PAGE_SIZE = 50;
+
+function withoutFlag(flags: string[] | undefined, flag: string): string[] | undefined {
+  const rest = flags?.filter((f) => f !== flag);
+  return rest?.length ? rest : undefined;
+}
 
 /** Spec "Offer moderation": every offer, filters, edit before approve, reject with reason, pause, feature, expiry. */
 @Injectable()
@@ -41,7 +47,7 @@ export class OffersAdminService {
 
   private async filter(query: AdminOfferQuery) {
     const filter: Record<string, unknown> = {};
-    if (query.status === 'queue' || !query.status) filter.status = OfferStatus.PENDING;
+    if (query.status === 'queue' || !query.status) Object.assign(filter, OFFERS_TO_REVIEW);
     else if (query.status !== 'all') filter.status = { $in: query.status.split(',') };
     if (query.source) filter.origin = query.source === 'scraper' ? OfferOrigin.SCRAPER : { $ne: OfferOrigin.SCRAPER };
     if (query.q) filter.title = new RegExp(escapeRegex(query.q), 'i');
@@ -65,12 +71,12 @@ export class OffersAdminService {
   async list(query: AdminOfferQuery, limit = PAGE_SIZE) {
     const filter = await this.filter(query);
     const page = Math.max(1, parseInt(query.page ?? '1', 10) || 1);
-    const [items, total, statusCounts] = await Promise.all([
+    const [items, total, statusCounts, toReview] = await Promise.all([
       this.offers
         .find(filter)
         .select('-evidence -dedupeKey -contentFingerprint')
         // The queue is oldest first (SLA); everything else newest first.
-        .sort(filter.status === OfferStatus.PENDING ? { updatedAt: 1 } : { updatedAt: -1 })
+        .sort(filter.$or === OFFERS_TO_REVIEW.$or ? { updatedAt: 1 } : { updatedAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .populate('businessId', 'name slug town postcode verificationLevel website orderUrl status')
@@ -78,6 +84,7 @@ export class OffersAdminService {
         .lean(),
       this.offers.countDocuments(filter),
       this.offers.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+      this.offers.countDocuments(OFFERS_TO_REVIEW),
     ]);
     return {
       items: items.map((o) => ({
@@ -87,7 +94,7 @@ export class OffersAdminService {
       total,
       page,
       pages: Math.ceil(total / limit),
-      statusCounts: Object.fromEntries(statusCounts.map((c) => [c._id, c.count])),
+      statusCounts: { ...Object.fromEntries(statusCounts.map((c) => [c._id, c.count])), queue: toReview },
     };
   }
 
@@ -128,6 +135,8 @@ export class OffersAdminService {
       moderationNote: undefined,
       rejectReasonCode: undefined,
       submitWhenVerified: false,
+      // A moderator has seen it as it is
+      moderationFlags: withoutFlag(offer.moderationFlags, FREE_ITEM_UNNAMED),
     });
     await offer.save().catch((err) => {
       throw isDuplicateOffer(err) ? new ConflictException(DUPLICATE_OFFER_MESSAGE) : err;
@@ -217,8 +226,8 @@ export class OffersAdminService {
       action: 'offer.edited_by_admin',
       targetType: 'Offer',
       targetId: offer._id,
-      before: { title: before.title, terms: before.terms, displayLabel: before.displayLabel, promotionalPrice: before.promotionalPrice, redemptionUrl: before.redemptionUrl },
-      after: { title: offer.title, terms: offer.terms, displayLabel: offer.displayLabel, promotionalPrice: offer.promotionalPrice, redemptionUrl: offer.redemptionUrl },
+      before: { title: before.title, item: before.item, terms: before.terms, displayLabel: before.displayLabel, promotionalPrice: before.promotionalPrice, redemptionUrl: before.redemptionUrl },
+      after: { title: offer.title, item: offer.item, terms: offer.terms, displayLabel: offer.displayLabel, promotionalPrice: offer.promotionalPrice, redemptionUrl: offer.redemptionUrl },
     });
     return offer;
   }
@@ -226,9 +235,15 @@ export class OffersAdminService {
   private applyEdits(offer: OfferDocument, dto: AdminOfferEditDto) {
     const { approve: _approve, submit: _submit, startsAt, endsAt, ...fields } = dto;
     const content: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-    // null takes the price off
+    // null takes the price off, and the maximum discount
     if (content.promotionalPrice === null) content.promotionalPrice = undefined;
-    offer.set(content);
+    if (content.maxDiscount === null) content.maxDiscount = undefined;
+    const current = offer.toObject() as unknown as Offer;
+    const { originalText: _kept, orderTypes, ...titleFields } = titleFieldsFrom(dto, current);
+    offer.set({ ...content, ...titleFields });
+    // Order types the offer never stated stay unstated unless the admin changes them
+    if (orderTypes && (offer.collection !== current.collection || offer.delivery !== current.delivery)) offer.orderTypes = orderTypes;
+    if (!isUnnamedFreebie(offer)) offer.moderationFlags = withoutFlag(offer.moderationFlags, FREE_ITEM_UNNAMED);
     if (startsAt !== undefined) offer.startsAt = offerStart(startsAt);
     if (endsAt !== undefined) offer.endsAt = offerEnd(endsAt);
     if (!offer.displayLabel) offer.displayLabel = defaultLabel(offer);

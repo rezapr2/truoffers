@@ -3,8 +3,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { offerPrice } from '@/lib/offer-display';
+import { offerDescription, offerTitle } from '@/lib/offer-wording';
 import { serverApiResult } from '@/lib/server-api';
-import { offerDescription, offerTitle } from '@/lib/takeaway-seo';
 import type { Business, CheckingOffer, EndedOffer, Offer } from '@/lib/types';
 import OfferDetail from './OfferDetail';
 import OfferEnded from './OfferEnded';
@@ -74,8 +74,8 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Offer',
-    name: offer.title,
-    description: offer.description ?? offer.terms,
+    name: offerTitle(offer, business),
+    description: offerDescription(offer, business, { full: true }),
     url: `${SITE_URL}/offer/${offer._id}${offer.slug ? `-${offer.slug}` : ''}`,
     ...(price !== undefined ? { price: price.toFixed(2), priceCurrency: 'GBP' } : {}),
     ...(offer.endsAt ? { validThrough: offer.endsAt } : {}),

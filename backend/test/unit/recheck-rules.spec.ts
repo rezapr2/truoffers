@@ -61,6 +61,18 @@ describe('recheck transitions (spec §9)', () => {
     expect(recheckTransition(merchant, 'seen')).toEqual({ kind: 'none' });
   });
 
+  it('changes no offer of a claimed takeaway, whoever set the offer up', () => {
+    const claimed = (status: OfferStatus, absentChecks = 0, hasOpenRevision = false) => ({ ...scraper(status, absentChecks, hasOpenRevision), claimed: true });
+    expect(recheckTransition(claimed(OfferStatus.ACTIVE), 'absent')).toEqual({ kind: 'flag_merchant' });
+    expect(recheckTransition(claimed(OfferStatus.REVISION_PENDING), 'absent')).toEqual({ kind: 'flag_merchant' });
+    // A suggested change is the owner's to answer: the offer isn't marked as having one
+    expect(recheckTransition(claimed(OfferStatus.ACTIVE, 0, true), 'seen')).toEqual({ kind: 'seen' });
+    expect(recheckTransition(claimed(OfferStatus.EXPIRY_REVIEW, 2), 'absent')).toEqual({ kind: 'none' });
+    // Hidden before the claim, and on the website after all
+    expect(recheckTransition(claimed(OfferStatus.POSSIBLY_REMOVED, 1), 'seen')).toEqual({ kind: 'seen', status: OfferStatus.ACTIVE });
+    expect(recheckTransition(claimed(OfferStatus.POSSIBLY_REMOVED, 1), 'absent')).toEqual({ kind: 'none' });
+  });
+
   it('leaves closed offers alone', () => {
     for (const status of [OfferStatus.EXPIRED, OfferStatus.REMOVED, OfferStatus.REJECTED, OfferStatus.PENDING]) {
       expect(recheckTransition(scraper(status), 'absent')).toEqual({ kind: 'none' });

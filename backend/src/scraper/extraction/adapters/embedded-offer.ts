@@ -1,3 +1,4 @@
+import { ORIGINAL_TEXT_MAX } from '../../../common/offer-item';
 import type { FieldEvidence, LoadedPage, OfferExtraction, PageRole, WebsiteContext } from '../adapter.types';
 import { contentFingerprint } from '../content-fingerprint';
 import { evidenceFor } from '../evidence';
@@ -19,6 +20,15 @@ export interface EmbeddedOfferInput {
   benefitText?: string;
   // Verbatim page data that supports the offer; every field's evidence quotes it.
   sourceText: string;
+  // The platform holds the offer as data only, so the headline is ours: there is no wording to keep.
+  worded?: false;
+}
+
+/** The offer's own words, once each: a menu deal's headline already holds its description. */
+function wordingOf({ headline, description, worded }: Pick<EmbeddedOfferInput, 'headline' | 'description' | 'worded'>): string | undefined {
+  if (worded === false) return undefined;
+  const repeats = !description || headline.toLowerCase().includes(description.toLowerCase());
+  return (repeats ? headline : `${headline}\n${description}`).slice(0, ORIGINAL_TEXT_MAX);
 }
 
 /**
@@ -50,6 +60,7 @@ export function embeddedOffer(input: EmbeddedOfferInput): OfferExtraction | null
   const offer = {
     ...parsed.offer,
     title: truncate(input.headline, 120),
+    originalText: wordingOf(input),
     evidence,
     sources: [{ url: page.finalUrl, pageTitle: page.title, excerpt: truncate(input.sourceText, 500), checkedAt: input.ctx.checkedAt }],
   };

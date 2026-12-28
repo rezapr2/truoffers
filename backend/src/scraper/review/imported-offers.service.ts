@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { isClaimed } from '../../common/business-access';
 import { OfferStatus, PUBLIC_OFFER_STATUSES } from '../../common/enums';
 import { OfferManagedBy, OfferOrigin, OfferRevisionStatus } from '../../common/scraper.enums';
 import { Business, BusinessDocument } from '../../schemas/business.schema';
@@ -94,7 +95,7 @@ export class ImportedOffersService {
         : null,
       this.revisions.find({ offerRef: offer._id }).sort({ createdAt: -1 }).populate('reviewedBy', 'name email').lean(),
     ]);
-    return { offer, business, website, revisions };
+    return { offer, business, claimed: isClaimed(business), website, revisions };
   }
 
   async listRevisions(filter: { status?: OfferRevisionStatus; offerId?: string; page?: number; limit?: number }) {

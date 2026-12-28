@@ -15,7 +15,7 @@ import {
 } from '../common/enums';
 import { flashDealsFrom, inFlashDays, stillOn } from '../common/offer-end';
 import { geocodePostcode } from '../common/postcode.util';
-import { offerSlug, PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
+import { PUBLIC_OFFER_PROJECTION, withPublicTitle } from '../common/public-offer';
 import { shownNear } from '../common/search-radius';
 import { BillingService } from '../billing/billing.service';
 import { siteUrl } from '../platform/email.service';
@@ -517,7 +517,7 @@ export class PromotionsService implements OnModuleInit {
       .limit(limit)
       .populate({ path: 'businessId', select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl orderUrl phone openingHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
       .lean();
-    return offers.map((o) => ({ ...o, slug: offerSlug(o.title, (o.businessId as unknown as { name?: string })?.name) }));
+    return offers.map((o) => withPublicTitle(o, (o.businessId as unknown as { name?: string })?.name));
   }
 
   categoryList() {

@@ -479,7 +479,55 @@ describe('MVP: verification, moderation and permissions', () => {
     expect(none.body.message).toMatch(/collection, delivery or both/);
     await post({ title: 'Free delivery tonight', discountType: 'free_delivery', delivery: false, collection: true }).expect(400);
     await post({ title: '10% off collection', discountType: 'collection_discount', value: 10, delivery: true, collection: false }).expect(400);
-    await post({ title: '10% off collection', discountType: 'collection_discount', value: 10, delivery: false, collection: true }).expect(201);
+    const made = await post({ title: '10% off collection', discountType: 'collection_discount', value: 10, delivery: false, collection: true }).expect(201);
+    expect(made.body.offer).toMatchObject({ valueUnit: 'percent', orderTypes: ['collection'] });
+  });
+
+  it('keeps what an offer’s title is written from, for owners and admins alike', async () => {
+    const post = (body: object) => request(http).post(`/api/businesses/${pro._id}/offers`).set(as('owner')).send({ redemptionType: 'show_in_store', submit: true, ...body });
+    const deal = { title: '15% off your order', description: 'Every day.\nNot on drinks.', discountType: 'percent', value: 15, minOrder: 20, item: 'All pizzas', maxDiscount: 25, collection: true, delivery: true };
+    await post({ ...deal, maxDiscount: 0 }).expect(400);
+    await post({ ...deal, item: 'x'.repeat(61) }).expect(400);
+    const created = await post(deal).expect(201);
+    const id = created.body.offer._id;
+    const shown = async () => (await request(http).get(`/api/offers/${id}`).expect(200)).body;
+    expect(await shown()).toMatchObject({
+      originalText: '15% off your order\nEvery day.\nNot on drinks.',
+      valueUnit: 'percent',
+      value: 15,
+      minOrder: 20,
+      maxDiscount: 25,
+      item: 'All pizzas',
+      orderTypes: ['collection', 'delivery'],
+    });
+    await request(http).patch(`/api/offers/${id}`).set(as('owner')).send({ ...deal, redemptionType: 'show_in_store', item: '', maxDiscount: null, delivery: false }).expect(200);
+    const changed = await shown();
+    expect(changed).toMatchObject({ orderTypes: ['collection'], originalText: '15% off your order\nEvery day.\nNot on drinks.' });
+    expect(changed).not.toHaveProperty('item');
+    expect(changed).not.toHaveProperty('maxDiscount');
+  });
+
+  it('sends a free offer that doesn’t say what is free to a moderator, who names it', async () => {
+    const deal = { title: 'Free offer over £40', discountType: 'free_item', redemptionType: 'show_in_store' };
+    const held = await request(http).post(`/api/businesses/${pro._id}/offers`).set(as('owner')).send({ ...deal, minOrder: 40, submit: true }).expect(201);
+    expect(held.body.decision).toMatchObject({ status: OfferStatus.PENDING, flags: ['free_item_unnamed'] });
+    const id = held.body.offer._id;
+
+    // One already live is in the same queue, until a moderator has dealt with it
+    const live = await offers.create({ businessId: pro._id, ...deal, title: 'Free offer over £25', displayLabel: 'Freebie', value: 0, status: OfferStatus.ACTIVE, moderationFlags: ['free_item_unnamed'] });
+    const queue = async () => (await request(http).get('/api/admin/offers?status=queue').set(as('moderator')).expect(200)).body;
+    const waiting = await queue();
+    const queued = waiting.items.map((o: { _id: string }) => o._id);
+    expect(queued).toEqual(expect.arrayContaining([String(id), String(live._id)]));
+    expect(waiting.statusCounts.queue).toBe(waiting.total);
+
+    await request(http).patch(`/api/admin/offers/${id}`).set(as('moderator')).send({ ...deal, item: 'Garlic bread', approve: true }).expect(200);
+    expect(await offers.findById(id).lean()).toMatchObject({ status: OfferStatus.ACTIVE, item: 'Garlic bread' });
+    await request(http).patch(`/api/admin/offers/${live._id}`).set(as('moderator')).send({ ...deal, title: 'Free offer over £25', item: 'Naan' }).expect(200);
+    expect(await offers.findById(live._id).lean()).toMatchObject({ status: OfferStatus.ACTIVE, item: 'Naan' });
+    const left = (await queue()).items.map((o: { _id: string }) => o._id);
+    expect(left).not.toContain(String(id));
+    expect(left).not.toContain(String(live._id));
   });
 
   it('takes a card label of up to 40 characters and an optional price, which the owner or an admin can change or take off', async () => {

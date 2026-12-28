@@ -25,6 +25,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { CreateBusinessDto } from '../../businesses/businesses.dto';
+import { ITEM_MAX } from '../../common/offer-item';
 import {
   CandidateStatus,
   ConfidenceBand,
@@ -147,12 +148,14 @@ export class EditCandidateDto {
   @IsOptional() @IsIn(OFFER_TYPES) offerType?: OfferType;
   @IsOptional() @IsNumber() @Min(0.1) @Max(100) discountPercentage?: number | null;
   @IsOptional() @IsNumber() @Min(0.01) @Max(500) discountAmount?: number | null;
+  @IsOptional() @IsNumber() @Min(0.01) @Max(1000) maxDiscount?: number | null;
   @IsOptional() @IsNumber() @Min(0.01) @Max(500) originalPrice?: number | null;
   @IsOptional() @IsNumber() @Min(0.01) @Max(500) promotionalPrice?: number | null;
   @IsOptional() @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{2,19}$/, { message: 'Promo codes are 3–20 capital letters, digits, - or _' }) promoCode?: string | null;
   @IsOptional() @IsNumber() @Min(0.01) @Max(1000) minimumOrder?: number | null;
   @IsOptional() @IsNumber() @Min(0.01) @Max(1000) requiredSpend?: number | null;
   @IsOptional() @IsString() @MaxLength(80) freeItem?: string | null;
+  @IsOptional() @IsString() @MaxLength(ITEM_MAX) item?: string | null;
   @IsOptional() @IsBoolean() collectionEligible?: boolean | null;
   @IsOptional() @IsBoolean() deliveryEligible?: boolean | null;
   @IsOptional() @IsBoolean() newCustomersOnly?: boolean | null;

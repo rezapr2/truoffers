@@ -129,8 +129,19 @@ export interface Offer {
   slug?: string;
   title: string;
   description?: string;
+  // The offer as its website or its owner put it, unchanged
+  originalText?: string;
   discountType: string;
   value: number;
+  // What its title and description are written from, beside the type and value (lib/offer-wording): what the value of a
+  // collection or delivery discount counts in, whether it is "up to" that, the most it takes off, what it is on (or what
+  // is free), and the order types it says it is for
+  valueUnit?: 'percent' | 'pounds';
+  upTo?: boolean;
+  maxDiscount?: number | null;
+  item?: string | null;
+  orderTypes?: ('collection' | 'delivery')[];
+  requiredSpend?: number;
   displayLabel: string;
   // What the deal costs, when it has a price (see offerPrice in lib/offer-display)
   promotionalPrice?: number | null;
@@ -186,7 +197,7 @@ export interface CheckingOffer {
 }
 
 // An offer that is over, with what its takeaway has on now.
-export interface EndedOffer {
+export interface EndedOffer extends Pick<Offer, 'discountType' | 'value' | 'valueUnit' | 'upTo' | 'item' | 'minOrder' | 'requiredSpend' | 'promotionalPrice'> {
   _id: string;
   availability: 'ended';
   title: string;

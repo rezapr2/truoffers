@@ -32,6 +32,26 @@ export class MerchantImportsController {
     return { rejected: true };
   }
 
+  // What the business's website now says about offers it already has here, for it to take over or turn down.
+  @Get('businesses/:id/offer-suggestions')
+  suggestions(@Param('id') businessId: string, @CurrentUser() user: { userId: string; role: Role }) {
+    return this.imports.suggestionsFor(businessId, user);
+  }
+
+  @Post('businesses/:id/offer-suggestions/:revisionId/apply')
+  @HttpCode(200)
+  async applySuggestion(@Param('id') businessId: string, @Param('revisionId') revisionId: string) {
+    const { offer } = await this.lifecycle.applySuggestionAsMerchant(revisionId, businessId);
+    return { applied: true, status: offer.status };
+  }
+
+  @Post('businesses/:id/offer-suggestions/:revisionId/dismiss')
+  @HttpCode(200)
+  async dismissSuggestion(@Param('id') businessId: string, @Param('revisionId') revisionId: string) {
+    await this.lifecycle.dismissSuggestionAsMerchant(revisionId, businessId);
+    return { dismissed: true };
+  }
+
   @Post('offers/:id/confirm')
   confirmOffer(@Param('id') offerId: string) {
     return this.lifecycle.confirmOfferAsMerchant(offerId);

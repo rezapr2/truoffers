@@ -2,9 +2,10 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { ActorContext } from '../../common/actor-context';
-import { isVerifiedLevel, LIVE_OFFER_STATUSES, OfferStatus } from '../../common/enums';
-import { isMember } from '../../common/business-access';
+import { isVerifiedLevel, LIVE_OFFER_STATUSES, OfferStatus, RedemptionType } from '../../common/enums';
+import { isClaimed, isMember } from '../../common/business-access';
 import { recountActiveOffers } from '../../common/offer-counts';
+import { FREE_ITEM_UNNAMED, isUnnamedFreebie } from '../../common/offer-item';
 import { NearbyAlertsService } from '../../platform/nearby-alerts.service';
 import {
   ActorKind,
@@ -37,6 +38,8 @@ function redactedSources(sources: { url: string; pageTitle?: string; checkedAt: 
 }
 
 type Reviewer = { userId: string };
+
+const OWNERS_DECISION = 'This takeaway is claimed, so its owner decides what its offers say. They can take over the change from “My offers”.';
 
 type SiteBranches = Pick<ScrapedWebsite, 'domain' | 'businesses'>;
 type ListingLinks = Pick<Business, 'orderUrl' | 'website'> & { _id?: Types.ObjectId };
@@ -178,6 +181,7 @@ export class OfferLifecycleService {
     }
     const site = await this.sites.findById(candidate.scrapedWebsiteRef).lean();
     const business = await this.businesses.findById(offer.businessId).lean();
+    if (isClaimed(business)) throw new ForbiddenException(OWNERS_DECISION);
     const before = offer.toObject();
     offer.set({ ...this.offerFields(candidate, business ?? { _id: offer.businessId }, site), verification: options.verification });
     await offer.save();
@@ -243,9 +247,13 @@ export class OfferLifecycleService {
     this.assertPublishable(candidate);
 
     // A business confirming an offer from its own website: live once it is verified, otherwise a moderator checks it.
-    const live = isVerifiedLevel(business.verificationLevel);
+    // So does one that doesn't say what is free.
+    const fields = this.offerFields(candidate, business, site);
+    const unnamed = isUnnamedFreebie(fields);
+    const live = isVerifiedLevel(business.verificationLevel) && !unnamed;
     const offer = await this.offers.create({
-      ...this.offerFields(candidate, business, site),
+      ...fields,
+      moderationFlags: unnamed ? [FREE_ITEM_UNNAMED] : undefined,
       businessId: business._id,
       status: live ? OfferStatus.ACTIVE : OfferStatus.PENDING,
       origin: OfferOrigin.SCRAPER,
@@ -388,7 +396,58 @@ export class OfferLifecycleService {
     if (!business || !isMember(business, actor.userId)) throw new ForbiddenException('You do not manage this business');
     offer.set({ sourceChanged: false });
     await offer.save();
+    // Keeping its own offer turns down what the robot suggested, too
+    const pending = await this.revisions.findOne({ offerRef: offer._id, status: OfferRevisionStatus.PENDING }).select('_id').lean();
+    if (pending) await this.discardRevision(String(pending._id), 'Kept by the business', { userId: actor.userId });
     return offer;
+  }
+
+  /** What the owner is shown of a change found on its website, and may answer. */
+  private async loadSuggestion(revisionId: string, businessId: string) {
+    const actor = ActorContext.current();
+    if (actor.kind !== ActorKind.MERCHANT) throw new ForbiddenException('Only the business can answer this');
+    const { revision, offer } = await this.loadRevision(revisionId);
+    const business = await this.businesses.findById(offer.businessId).lean();
+    if (!business || String(business._id) !== businessId || !isMember(business, actor.userId)) throw new ForbiddenException('You do not manage this business');
+    return { revision, offer, business, actor };
+  }
+
+  /**
+   * The owner takes over what its website now says. Only a verified owner: before that, the listing's offers stay as
+   * the import robot and our team left them. How customers use the offer (the owner's own link) is kept.
+   */
+  async applySuggestionAsMerchant(revisionId: string, businessId: string) {
+    const { revision, offer, business, actor } = await this.loadSuggestion(revisionId, businessId);
+    if (!isVerifiedLevel(business.verificationLevel)) {
+      throw new ForbiddenException({ message: 'You can update this offer once your business is verified', code: 'not_verified' });
+    }
+    if ([OfferStatus.EXPIRED, OfferStatus.REMOVED, OfferStatus.REJECTED].includes(offer.status)) throw new BadRequestException(`This offer is ${offer.status}`);
+    const { redemptionUrl, redemptionType, ...fields } = await this.proposedFields(revision, offer, business);
+    const unnamed = isUnnamedFreebie(fields);
+    const hidden = [OfferStatus.REVISION_PENDING, OfferStatus.POSSIBLY_REMOVED, OfferStatus.EXPIRY_REVIEW].includes(offer.status);
+    const usesCode = redemptionType === RedemptionType.CODE || offer.redemptionType === RedemptionType.CODE;
+    const before = { status: offer.status, managedBy: offer.managedBy, ...revision.previous };
+    offer.set({
+      ...fields,
+      redemptionUrl: offer.redemptionUrl ?? redemptionUrl,
+      ...(usesCode ? { redemptionType } : {}),
+      ...(offer.origin === OfferOrigin.SCRAPER ? { managedBy: OfferManagedBy.MERCHANT, verification: OfferVerification.MERCHANT_VERIFIED } : {}),
+      sourceChanged: false,
+      settledFingerprint: revision.proposedFingerprint,
+      ...(hidden ? { status: OfferStatus.ACTIVE, absentChecks: 0, recheckStateAt: new Date() } : {}),
+      ...(unnamed ? { status: OfferStatus.PENDING, moderationFlags: [FREE_ITEM_UNNAMED] } : {}),
+    });
+    await this.saveRevised(offer);
+    await this.closeApplied(revision, { userId: actor.userId }, { before, after: { managedBy: offer.managedBy }, offer });
+    return { offer, revision };
+  }
+
+  /** The owner keeps its offer as it is. The same change isn't suggested again. */
+  async dismissSuggestionAsMerchant(revisionId: string, businessId: string) {
+    const { revision, offer, actor } = await this.loadSuggestion(revisionId, businessId);
+    offer.set({ sourceChanged: false });
+    await offer.save();
+    return this.discardRevision(String(revision._id), 'Kept by the business', { userId: actor.userId });
   }
 
   // A newly published imported offer is checked within a day, whatever the website's schedule was.
@@ -415,23 +474,35 @@ export class OfferLifecycleService {
     if (![OfferStatus.ACTIVE, OfferStatus.REVISION_PENDING, OfferStatus.POSSIBLY_REMOVED, OfferStatus.EXPIRY_REVIEW].includes(offer.status)) {
       throw new BadRequestException(`The offer is ${offer.status}; revisions apply only to published offers`);
     }
-    const proposed = { ...(revision.proposed as object), sources: revision.sources, evidence: revision.evidence } as PublishableOffer;
-    const validation = validateExtractedOffer(proposed as unknown as ExtractedOffer, new Date());
-    if (!validation.valid) throw new BadRequestException(`The new terms can't be published as they are: ${validation.errors.join('; ')}`);
-
     const business = await this.businesses.findById(offer.businessId).lean();
-    const siteRef = revision.scrapedWebsiteRef ?? offer.scrapedWebsiteRef;
-    const site = siteRef ? await this.sites.findById(siteRef).select('domain businesses').lean() : null;
-    const domain = site?.domain ?? revision.domain ?? offer.sourceDomain ?? '';
-    const link = offerLinkFor({ domain, businesses: site?.businesses }, business ?? { _id: offer.businessId }, proposed.sources[0]?.url);
+    if (isClaimed(business)) throw new ForbiddenException(OWNERS_DECISION);
     const before = { status: offer.status, verification: offer.verification, ...revision.previous };
     offer.set({
-      ...publishedFieldsOf(proposed, link, domain),
+      ...(await this.proposedFields(revision, offer, business)),
       verification: options.verification,
       status: OfferStatus.ACTIVE,
       absentChecks: 0,
       recheckStateAt: new Date(),
     });
+    await this.saveRevised(offer);
+    revision.set({ appliedVerification: options.verification });
+    await this.closeApplied(revision, reviewer, { before, offer, note: options.note });
+    return { offer, revision };
+  }
+
+  /** The offer fields a revision publishes: what the website says now. */
+  private async proposedFields(revision: OfferRevisionDocument, offer: OfferDocument, business: ListingLinks | null) {
+    const proposed = { ...(revision.proposed as object), sources: revision.sources, evidence: revision.evidence } as PublishableOffer;
+    const validation = validateExtractedOffer(proposed as unknown as ExtractedOffer, new Date());
+    if (!validation.valid) throw new BadRequestException(`The new terms can't be published as they are: ${validation.errors.join('; ')}`);
+    const siteRef = revision.scrapedWebsiteRef ?? offer.scrapedWebsiteRef;
+    const site = siteRef ? await this.sites.findById(siteRef).select('domain businesses').lean() : null;
+    const domain = site?.domain ?? revision.domain ?? offer.sourceDomain ?? '';
+    const link = offerLinkFor({ domain, businesses: site?.businesses }, business ?? { _id: offer.businessId }, proposed.sources[0]?.url);
+    return publishedFieldsOf(proposed, link, domain);
+  }
+
+  private async saveRevised(offer: OfferDocument) {
     try {
       await offer.save();
     } catch (err) {
@@ -439,13 +510,18 @@ export class OfferLifecycleService {
       throw err;
     }
     await recountActiveOffers(this.offers, this.businesses, offer.businessId);
+  }
 
+  private async closeApplied(
+    revision: OfferRevisionDocument,
+    reviewer: Reviewer,
+    { before, after, offer, note }: { before: Record<string, unknown>; after?: Record<string, unknown>; offer: OfferDocument; note?: string },
+  ) {
     revision.set({
       status: OfferRevisionStatus.APPLIED,
-      appliedVerification: options.verification,
       reviewedBy: new Types.ObjectId(reviewer.userId),
       reviewedAt: new Date(),
-      reviewNote: options.note,
+      reviewNote: note,
       excerptsRedactAfter: new Date(Date.now() + RETENTION.excerptDays * 24 * 60 * 60 * 1000),
     });
     await revision.save();
@@ -454,10 +530,9 @@ export class OfferLifecycleService {
       targetType: 'Offer',
       targetId: offer._id,
       before,
-      after: { status: offer.status, verification: offer.verification, ...revision.proposedValues, revision: String(revision._id), changedFields: revision.changedFields },
-      note: options.note,
+      after: { status: offer.status, verification: offer.verification, ...after, ...revision.proposedValues, revision: String(revision._id), changedFields: revision.changedFields },
+      note,
     });
-    return { offer, revision };
   }
 
   /** Spec §9: revision_pending -> approved, keeping the published terms. The same change isn't proposed again. */

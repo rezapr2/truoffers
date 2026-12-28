@@ -22,9 +22,13 @@ export interface ExtractedOffer {
   title: string;
   shortDescription?: string;
   terms?: string;
+  // The offer as the website words it, unchanged. Absent when the website only holds it as data.
+  originalText?: string;
   offerType: OfferType;
   discountPercentage?: number;
   discountAmount?: number;
+  // The most a percentage takes off, in pounds
+  maxDiscount?: number;
   originalPrice?: number;
   promotionalPrice?: number;
   currency: 'GBP';
@@ -32,6 +36,8 @@ export interface ExtractedOffer {
   minimumOrder?: number;
   requiredSpend?: number;
   freeItem?: string;
+  // What the offer is on, for its title: only when an admin set it. Otherwise read from the words (offerItemOf).
+  item?: string;
   collectionEligible?: boolean;
   deliveryEligible?: boolean;
   newCustomersOnly?: boolean;
@@ -58,12 +64,14 @@ export const EVIDENCED_OFFER_FIELDS = [
   'offerType',
   'discountPercentage',
   'discountAmount',
+  'maxDiscount',
   'originalPrice',
   'promotionalPrice',
   'promoCode',
   'minimumOrder',
   'requiredSpend',
   'freeItem',
+  'item',
   'collectionEligible',
   'deliveryEligible',
   'newCustomersOnly',

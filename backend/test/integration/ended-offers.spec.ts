@@ -59,6 +59,9 @@ describe('offers that have ended', () => {
       _id: over.id,
       availability: 'ended',
       title: 'Launch week',
+      // What its title in search results is written from
+      discountType: 'percent',
+      value: 20,
       slug: 'launch-week-apna-pizza',
       endedAt: endsAt.toISOString(),
       business: { name: 'Apna Pizza', slug: 'apna-pizza', town: 'Birmingham' },
@@ -82,6 +85,19 @@ describe('offers that have ended', () => {
     const { body } = await get(claimed._id).expect(200);
     expect(body.availability).toBe('ended');
     expect(body).not.toHaveProperty('endedAt');
+  });
+
+  it('gives the current address of a published offer, for links with an old one', async () => {
+    const live = await offer({ title: 'Offer 2: 10% Off over £20.00 if delivery' });
+    const { body } = await request(app.getHttpServer()).get(`/offers/${live._id}/slug`).expect(200);
+    expect(body).toEqual({ slug: 'offer-2-10-off-over-20-if-delivery-apna-pizza' });
+    // The page itself agrees, and leaves the menu's number for the offer out of its title
+    expect((await get(live._id).expect(200)).body).toMatchObject({ slug: body.slug, title: '10% Off over £20.00 if delivery' });
+    // Nothing about an offer that isn't public
+    for (const status of ['pending', 'rejected', 'expired', 'removed']) await request(app.getHttpServer()).get(`/offers/${(await offer({ status }))._id}/slug`).expect(404);
+    await request(app.getHttpServer()).get('/offers/not-an-id/slug').expect(404);
+    await businesses.updateOne({ _id: shop._id }, { $set: { status: 'unpublished' } });
+    await request(app.getHttpServer()).get(`/offers/${live._id}/slug`).expect(404);
   });
 
   it('leaves live and unpublished offers as they are', async () => {

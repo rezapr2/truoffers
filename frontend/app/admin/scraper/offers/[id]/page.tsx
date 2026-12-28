@@ -4,30 +4,9 @@ import Link from 'next/link';
 import { use, useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import type { ImportedOfferDetail, OfferRevision, RevisionValue } from '@/lib/scraper-types';
+import { REVISION_FIELD_LABELS } from '@/app/dashboard/_components/offer-meta';
 import { useOverview } from '../../_components/overview';
 import { btn, Card, ErrorNote, formatDate, humanise, inputClass, SectionTitle, StatusPill, useAction } from '../../_components/ui';
-
-const FIELD_LABELS: Record<string, string> = {
-  title: 'Title',
-  discountType: 'Offer type',
-  value: 'Discount',
-  code: 'Promo code',
-  minOrder: 'Minimum order',
-  requiredSpend: 'Required spend',
-  terms: 'Terms',
-  applicableProducts: 'Products',
-  freeItem: 'Free item',
-  originalPrice: 'Original price',
-  promotionalPrice: 'Promotional price',
-  startsAt: 'Starts',
-  endsAt: 'Ends',
-  eligibleWeekdays: 'Days',
-  dailyStartTime: 'From',
-  dailyEndTime: 'Until',
-  collection: 'Collection',
-  delivery: 'Delivery',
-  newCustomersOnly: 'New customers only',
-};
 
 function show(value: RevisionValue) {
   if (value === null || value === undefined) return '—';
@@ -50,7 +29,7 @@ function RevisionDiff({ revision }: { revision: OfferRevision }) {
         <tbody>
           {revision.changedFields.map((field) => (
             <tr key={field} className="border-t border-line align-top">
-              <td className="py-2 pr-4 font-bold">{FIELD_LABELS[field] ?? humanise(field)}</td>
+              <td className="py-2 pr-4 font-bold">{REVISION_FIELD_LABELS[field] ?? humanise(field)}</td>
               <td className="py-2 pr-4 text-muted line-through">{show(revision.previous[field])}</td>
               <td className="py-2 font-extrabold">{show(revision.proposedValues[field])}</td>
             </tr>
@@ -83,7 +62,7 @@ export default function ImportedOfferPage({ params }: { params: Promise<{ id: st
   }
 
   if (!data) return <Card>Loading…</Card>;
-  const { offer, business, website, revisions } = data;
+  const { offer, business, claimed, website, revisions } = data;
   const pending = revisions.find((r) => r.status === 'pending');
   const history = revisions.filter((r) => r.status !== 'pending');
 
@@ -179,31 +158,39 @@ export default function ImportedOfferPage({ params }: { params: Promise<{ id: st
               </div>
             ))}
           </div>
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className={`${inputClass} w-full mt-4 mb-3`} />
-          <div className="flex gap-3 flex-wrap">
-            <button
-              className={btn.good}
-              disabled={busy}
-              onClick={() => act(() => api(`/admin/scraper/revisions/${pending._id}/apply`, { method: 'POST', body: JSON.stringify({ verification: 'admin_verified', note: note || undefined }) }))}
-            >
-              Apply and mark verified
-            </button>
-            <button
-              className={btn.dark}
-              disabled={busy}
-              onClick={() => act(() => api(`/admin/scraper/revisions/${pending._id}/apply`, { method: 'POST', body: JSON.stringify({ verification: 'unverified', note: note || undefined }) }))}
-            >
-              Apply as unverified
-            </button>
-            <button
-              className={btn.outline}
-              disabled={busy}
-              onClick={() => act(() => api(`/admin/scraper/revisions/${pending._id}/discard`, { method: 'POST', body: JSON.stringify({ reason: note || undefined }) }))}
-            >
-              Keep the published version
-            </button>
-          </div>
-          <p className="text-[12px] font-semibold text-muted mt-3">Discarding keeps what is published; the same change won’t be proposed again.</p>
+          {claimed ? (
+            <p className="text-[13px] font-bold text-ink-soft mt-4">
+              {business?.name ?? 'This takeaway'} is claimed, so its owner decides. They see this change under “My offers”, and the offer stays as it is until they take it over.
+            </p>
+          ) : (
+            <>
+              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className={`${inputClass} w-full mt-4 mb-3`} />
+              <div className="flex gap-3 flex-wrap">
+                <button
+                  className={btn.good}
+                  disabled={busy}
+                  onClick={() => act(() => api(`/admin/scraper/revisions/${pending._id}/apply`, { method: 'POST', body: JSON.stringify({ verification: 'admin_verified', note: note || undefined }) }))}
+                >
+                  Apply and mark verified
+                </button>
+                <button
+                  className={btn.dark}
+                  disabled={busy}
+                  onClick={() => act(() => api(`/admin/scraper/revisions/${pending._id}/apply`, { method: 'POST', body: JSON.stringify({ verification: 'unverified', note: note || undefined }) }))}
+                >
+                  Apply as unverified
+                </button>
+                <button
+                  className={btn.outline}
+                  disabled={busy}
+                  onClick={() => act(() => api(`/admin/scraper/revisions/${pending._id}/discard`, { method: 'POST', body: JSON.stringify({ reason: note || undefined }) }))}
+                >
+                  Keep the published version
+                </button>
+              </div>
+              <p className="text-[12px] font-semibold text-muted mt-3">Discarding keeps what is published; the same change won’t be proposed again.</p>
+            </>
+          )}
         </Card>
       )}
 

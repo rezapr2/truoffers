@@ -20,6 +20,7 @@ export function validateExtractedOffer(input: ExtractedOffer, checkedAt: Date = 
   price('Discount amount', offer.discountAmount);
   price('Original price', offer.originalPrice);
   price('Promotional price', offer.promotionalPrice);
+  price('Maximum discount', offer.maxDiscount);
   if (offer.discountPercentage !== undefined && !(offer.discountPercentage > 0 && offer.discountPercentage <= 100)) {
     errors.push('Discount percentage must be between 0 and 100');
   }

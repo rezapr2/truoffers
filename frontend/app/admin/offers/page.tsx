@@ -55,7 +55,7 @@ function OffersModeration() {
 
   const counts = data?.statusCounts ?? {};
   const tabCounts: Partial<Record<Tab, number>> = {
-    queue: counts.pending,
+    queue: counts.queue,
     'active,scheduled': (counts.active ?? 0) + (counts.scheduled ?? 0),
     hidden_by_reports: counts.hidden_by_reports,
   };

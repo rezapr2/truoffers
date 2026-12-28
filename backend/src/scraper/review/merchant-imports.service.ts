@@ -3,14 +3,16 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { hasBusinessAccess } from '../../common/business-access';
 import { Role } from '../../common/enums';
-import { CandidateStatus, RESOLVED_BRANCH_STATUSES } from '../../common/scraper.enums';
+import { CandidateStatus, OfferRevisionStatus, RESOLVED_BRANCH_STATUSES } from '../../common/scraper.enums';
 import { Business, BusinessDocument } from '../../schemas/business.schema';
 import {
   ExtractedOfferCandidate,
   ExtractedOfferCandidateDocument,
 } from '../../schemas/extracted-offer-candidate.schema';
+import { OfferRevision, OfferRevisionDocument } from '../../schemas/offer-revision.schema';
 import { Offer, OfferDocument } from '../../schemas/offer.schema';
 import { ScrapedWebsite, ScrapedWebsiteDocument } from '../../schemas/scraped-website.schema';
+import { changedRevisionFields, revisionValuesOf, revisionValuesOfExtraction } from '../lifecycle/offer-mapping';
 
 // What a business sees of an offer found on its own website: the offer and where it was found, never scoring internals.
 const MERCHANT_PROJECTION =
@@ -23,7 +25,30 @@ export class MerchantImportsService {
     @InjectModel(ScrapedWebsite.name) private readonly sites: Model<ScrapedWebsiteDocument>,
     @InjectModel(Business.name) private readonly businesses: Model<BusinessDocument>,
     @InjectModel(Offer.name) private readonly offers: Model<OfferDocument>,
+    @InjectModel(OfferRevision.name) private readonly revisions: Model<OfferRevisionDocument>,
   ) {}
+
+  /** Changes the robot found on the business's website, against what each offer says here now. */
+  async suggestionsFor(businessId: string, user: { userId: string; role: Role }) {
+    const business = await this.assertCanManage(businessId, user);
+    const revisions = await this.revisions
+      .find({ businessRef: business._id, status: OfferRevisionStatus.PENDING })
+      .select('offerRef domain proposed sources.url lastDetectedAt')
+      .sort({ lastDetectedAt: -1 })
+      .limit(100)
+      .lean();
+    const offers = await this.offers.find({ _id: { $in: revisions.map((r) => r.offerRef) }, businessId: business._id }).lean();
+    return revisions.flatMap((revision) => {
+      const offer = offers.find((o) => String(o._id) === String(revision.offerRef));
+      if (!offer) return [];
+      // Against the offer as it is now: its owner may have changed it since the change was found
+      const current = revisionValuesOf(offer);
+      const suggested = revisionValuesOfExtraction({ ...revision.proposed, sources: [], evidence: {} });
+      const changedFields = changedRevisionFields(current, suggested);
+      if (!changedFields.length) return [];
+      return [{ _id: revision._id, offerId: offer._id, title: offer.title, domain: revision.domain, url: revision.sources[0]?.url, foundAt: revision.lastDetectedAt, changedFields, current, suggested }];
+    });
+  }
 
   // Candidates an admin sent to this business for confirmation and the business hasn't answered yet.
   async pendingFor(businessId: string, user: { userId: string; role: Role }) {

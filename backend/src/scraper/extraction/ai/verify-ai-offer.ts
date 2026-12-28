@@ -1,3 +1,4 @@
+import { ORIGINAL_TEXT_MAX } from '../../../common/offer-item';
 import type { ExtractedOffer, FieldEvidence, OfferExtraction } from '../adapter.types';
 import { contentFingerprint } from '../content-fingerprint';
 import { enforceEvidenceCoverage, evidenceFor } from '../evidence';
@@ -89,6 +90,7 @@ export function verifyAiOffer(ai: AiOffer, ctx: AiVerificationContext): AiVerifi
   const titleBlock = ai.evidence.title;
   const extracted: ExtractedOffer = {
     ...(offer as ExtractedOffer),
+    originalText: collapse(titleBlock).slice(0, ORIGINAL_TEXT_MAX),
     currency: 'GBP',
     sources: [{ url: ctx.pageUrl, pageTitle: ctx.pageTitle, excerpt: collapse(titleBlock).slice(0, 500), checkedAt: ctx.checkedAt }],
     evidence,

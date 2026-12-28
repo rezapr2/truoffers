@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"lib/*.test.mjs\"",
     "cuisine-art:android": "node scripts/cuisine-art-android.mjs"
   },
   "dependencies": {

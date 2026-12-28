@@ -1,4 +1,5 @@
 // Shapes returned by the website import robot's admin API (/api/admin/scraper/*).
+import type { WordedOffer } from './offer-wording';
 
 export type AuthorisationStatus = 'authorised' | 'pending_authorisation' | 'awaiting_provider_review' | 'opted_out';
 export type CandidateStatus =
@@ -179,12 +180,14 @@ export const OFFER_FIELDS = [
   'offerType',
   'discountPercentage',
   'discountAmount',
+  'maxDiscount',
   'originalPrice',
   'promotionalPrice',
   'promoCode',
   'minimumOrder',
   'requiredSpend',
   'freeItem',
+  'item',
   'collectionEligible',
   'deliveryEligible',
   'newCustomersOnly',
@@ -245,6 +248,8 @@ export interface AuditEntry {
 
 export interface CandidateDetail {
   candidate: Candidate;
+  // Its fields as they would be published
+  published: WordedOffer;
   website: { _id: string; domain: string; seedUrl: string; authorisationStatus: AuthorisationStatus; adapterId?: string } | null;
   branches: WebsiteBranch[];
   canApprove: boolean;
@@ -598,6 +603,8 @@ export interface ImportedOfferDetail {
     scrapedWebsiteRef?: string;
   };
   business: { _id: string; name: string; slug: string; town?: string; ownerId?: string; verificationStatus?: string } | null;
+  // Its owner decides what its offers say; changes found on its website are theirs to answer
+  claimed: boolean;
   website: {
     _id: string;
     domain: string;

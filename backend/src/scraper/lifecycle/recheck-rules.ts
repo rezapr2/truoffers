@@ -26,6 +26,8 @@ export function checkOutcome(offer: { id: string; sourcePages: string[] }, evide
 export interface RecheckState {
   status: OfferStatus;
   managedBy?: OfferManagedBy;
+  // Its takeaway is claimed: the offer is its owner's to change, whoever set it up
+  claimed?: boolean;
   absentChecks: number;
   hasOpenRevision: boolean;
 }
@@ -35,7 +37,8 @@ export type RecheckChange =
   // Found again; `status` is set when a hidden offer is republished.
   | { kind: 'seen'; status?: OfferStatus }
   | { kind: 'absent'; status?: OfferStatus; absentChecks: number }
-  // Merchant-managed offers are never changed by a recheck; the business is told the source changed.
+  // Merchant-managed offers, and all of a claimed takeaway's, are never changed by a recheck; the business is told
+  // the source changed.
   | { kind: 'flag_merchant' };
 
 // States a recheck acts on. expiry_review waits for an admin; everything else is closed.
@@ -44,6 +47,12 @@ export const RECHECKED_STATUSES = [OfferStatus.ACTIVE, OfferStatus.REVISION_PEND
 export function recheckTransition(state: RecheckState, outcome: CheckOutcome): RecheckChange {
   if (outcome === 'inconclusive' || !RECHECKED_STATUSES.includes(state.status)) return { kind: 'none' };
   if (state.managedBy === OfferManagedBy.MERCHANT) return outcome === 'absent' ? { kind: 'flag_merchant' } : { kind: 'none' };
+  if (state.claimed) {
+    const hidden = state.status === OfferStatus.POSSIBLY_REMOVED || state.status === OfferStatus.EXPIRY_REVIEW;
+    if (outcome === 'absent') return hidden ? { kind: 'none' } : { kind: 'flag_merchant' };
+    // Hidden by an earlier check, before the claim, and on the website after all: that is undone
+    return state.status === OfferStatus.POSSIBLY_REMOVED ? { kind: 'seen', status: OfferStatus.ACTIVE } : { kind: 'seen' };
+  }
 
   if (outcome === 'seen') {
     const published = state.hasOpenRevision ? OfferStatus.REVISION_PENDING : OfferStatus.ACTIVE;

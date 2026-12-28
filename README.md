@@ -120,7 +120,8 @@ Where the two disagree, the MVP spec wins.
 - **Offer lifecycle**: draft, pending, live or scheduled, paused, expired, rejected, hidden by
   reports, removed. Offers publish without review only for verified businesses on a plan with
   auto-approve, and only when no moderation rule is hit (banned words, discount over 70%, a link
-  that isn't the business's own domain or a known ordering provider). Deals mirrored from Foodbell don't
+  that isn't the business's own domain or a known ordering provider, something free without saying
+  what). Deals mirrored from Foodbell don't
   need the auto-approve plan.
 - **Business dashboard**: overview, offers with a four-step editor and live preview, promote,
   profile, verification, billing and invoices, insights (per offer, per day, CSV), team, branches,
@@ -422,8 +423,12 @@ found to the offers already published from that website:
   offers → Changed terms**. There you see a before/after diff and choose to apply it (unverified or
   verified) or keep the published version. A discarded change isn't proposed again, and every
   decision stays in the offer's revision history.
-- **The business manages the offer:** the robot never changes it. The business only sees that its
-  website now says something different, and can update the offer or keep it.
+- **The takeaway is claimed** (from the moment the claim's phone check passes), or its business manages
+  the offer: the robot never changes it, whoever published it, and nor can an admin apply what the robot
+  found. The owner sees the difference under **My offers → Changed on your website**, and updates the
+  offer (once verified) or keeps theirs. A change they turn down isn't suggested again. An offer the
+  website no longer shows stays live, with a note to the owner. New offers found on its website still
+  come to an admin first.
 - A check that couldn't read a page counts for nothing, so a slow website never hides offers.
 
 Websites are checked on a schedule (`recheck_offer` runs through the worker):
@@ -505,6 +510,7 @@ using the approved wording. For an *Unpublished* listing the messages say that t
 `*.test` fixture sites.
 
 ```bash
+cd frontend && npm test                 # offer titles and descriptions (nothing needed)
 cd backend && npm test                  # unit + integration + in-process end-to-end (needs Mongo + Redis)
 scripts/e2e-phase1.sh                   # full Docker stack on an isolated network, driven over HTTP
 scripts/e2e-phase2.sh                   # the same stack: network discovery, adapter builder, rollback
@@ -531,11 +537,23 @@ Unless provider review is on, it also releases websites held for a provider that
   `… | TruOffers for Business`), e.g. "Bella Napoli, Leeds: Offers & Deals | TruOffers"; private pages are noindex.
 - **Takeaway pages in search results.** Someone searching for a takeaway by name should find its offers here, so
   `/takeaway/{slug}` is rendered whole on the server: name, offers, menu, address and hours, every tab included
-  (the closed ones are only hidden). Its title and description, and its offers', are made in `lib/takeaway-seo.ts`. It
+  (the closed ones are only hidden). Its title and description are made in `lib/takeaway-seo.ts`. It
   carries Restaurant + Offer and breadcrumb JSON-LD. Only the API saying a takeaway or offer is gone makes it noindex: when
   the API doesn't answer, `serverApiResult` says `unavailable`, so a restart can't get listings dropped from Google.
   Server renders pass on the visitor's address (`X-Forwarded-For`), so the API's per-IP limit applies to visitors
   rather than to the web server.
+- **Offer titles.** Nobody writes them: `lib/offer-wording.ts` makes an offer's title ("15% Off Over £20 at Me 2 You
+  Pizza, Rednal | TruOffers") and description from its fields, for search engines, the offer page's heading and the
+  live preview in the offer form. A part without data is left out, and an offer whose fields don't say what the deal is
+  is "Offer at Spice Fusion". The import robot and the offer form fill the same fields: `discountType`, `value` and
+  `valueUnit`, `upTo`, `minOrder`, `maxDiscount`, `item` (what it is on, or what is free; `common/offer-item.ts` reads
+  it from the wording), `orderTypes` (only when stated), days, times and `endsAt`. `title` stays the wording the offer
+  was found or posted with, which is how the robot recognises it, and is what cards show, without a menu's "Offer 1:".
+  `originalText` keeps the whole text unchanged for "Offer details" on the page. Free offers that don't say what is
+  free wait in **Offer moderation**, live ones too: name the item there. Tests: `cd frontend && npm test`.
+- **Offer addresses** are `/offer/{id}-{slug}`, the slug from the offer's wording. Any slug opens the offer, and
+  `proxy.ts` answers an old one with a 301 to the current one (`GET /api/offers/:id/slug`), so a changed title or a
+  change to `offerSlug` breaks no link.
 - **Expired offers.** From the moment an offer can no longer be used (its end, its last day or hours, or all claimed) it
   is out of `sitemap.xml`, and its page is noindex, says "This offer has ended" and shows the takeaway's current offers
   with a link to its profile. The page asks for that with `GET /api/offers/:id?ended=1`. Without `ended=1` an expired

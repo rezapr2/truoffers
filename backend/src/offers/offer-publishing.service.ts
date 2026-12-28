@@ -10,6 +10,7 @@ import {
   PUBLIC_OFFER_STATUSES,
 } from '../common/enums';
 import { recountActiveOffers } from '../common/offer-counts';
+import { FREE_ITEM_UNNAMED, isUnnamedFreebie } from '../common/offer-item';
 import { checkLink } from '../common/order-link';
 import { offerSlug } from '../common/public-offer';
 import { OfferOrigin } from '../common/scraper.enums';
@@ -27,18 +28,24 @@ import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { ModerationRules } from '../schemas/site-settings.schema';
 import { User, UserDocument, UserStatus } from '../schemas/user.schema';
 
-type ModeratedFields = Pick<Offer, 'title' | 'description' | 'terms' | 'displayLabel' | 'discountType' | 'value' | 'redemptionUrl'>;
+type ModeratedFields = Pick<Offer, 'title' | 'description' | 'terms' | 'displayLabel' | 'discountType' | 'value' | 'redemptionUrl' | 'item'>;
+
+/** The moderator's queue: offers waiting to be published, and live ones found not to say what is free. */
+export const OFFERS_TO_REVIEW = {
+  $or: [{ status: OfferStatus.PENDING }, { status: { $in: [...PUBLIC_OFFER_STATUSES, OfferStatus.SCHEDULED] }, moderationFlags: FREE_ITEM_UNNAMED }],
+};
 
 export const MODERATION_FLAG_LABELS: Record<string, string> = {
   banned_word: 'Contains a banned word',
   discount_too_high: 'Discount above the limit',
   link_domain_mismatch: "Link is not the business's website or a known ordering provider",
   previously_rejected: 'Rejected before, and changed in Foodbell since',
+  [FREE_ITEM_UNNAMED]: 'Doesn’t say what is free',
 };
 
 /**
- * Spec "Moderation rules": banned words, a maximum discount, and the offer link's domain. An offer that trips
- * one goes to the moderator queue instead of publishing itself.
+ * Spec "Moderation rules": banned words, a maximum discount, and the offer link's domain; and something free that
+ * the offer doesn't name. An offer that trips one goes to the moderator queue instead of publishing itself.
  */
 export function moderationFlags(
   offer: ModeratedFields,
@@ -58,6 +65,7 @@ export function moderationFlags(
     const result = checkLink(offer.redemptionUrl, business, knownProviders, { againstOrderUrl: true });
     if (result === 'mismatch' || result === 'invalid') flags.push('link_domain_mismatch');
   }
+  if (isUnnamedFreebie(offer)) flags.push(FREE_ITEM_UNNAMED);
   return flags;
 }
 

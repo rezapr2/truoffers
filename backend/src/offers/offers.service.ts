@@ -18,7 +18,8 @@ import { ActorContext } from '../common/actor-context';
 import { BusinessAccessService } from '../common/business-access';
 import { recountActiveOffers } from '../common/offer-counts';
 import { isCountingDown, lastUsable, stillOn } from '../common/offer-end';
-import { offerSlug, PUBLIC_OFFER_PROJECTION, withImportNotice } from '../common/public-offer';
+import { offerItemOf, ORIGINAL_TEXT_MAX, saysUpTo, unitSaid } from '../common/offer-item';
+import { offerSlug, PUBLIC_OFFER_PROJECTION, withImportNotice, withPublicTitle } from '../common/public-offer';
 import { normaliseUrl } from '../common/order-link';
 import { milesBetween } from '../common/postcode.util';
 import { OfferOrigin } from '../common/scraper.enums';
@@ -84,8 +85,50 @@ export const OFFER_CARD_BUSINESS_FIELDS =
 const CONTENT_FIELDS = [
   'title', 'description', 'discountType', 'value', 'displayLabel', 'minOrder', 'redemptionType', 'code', 'redemptionUrl',
   'terms', 'imageUrl', 'collection', 'delivery', 'newCustomersOnly', 'eligibleWeekdays', 'dailyStartTime', 'dailyEndTime',
-  'maxRedemptions', 'promotionalPrice',
+  'maxRedemptions', 'promotionalPrice', 'item', 'maxDiscount',
 ] as const;
+// Worked out from the ones above
+const DERIVED_FIELDS = ['originalText', 'valueUnit', 'upTo', 'orderTypes'] as const;
+
+/**
+ * What the offer's title and description are built from, beside the fields its owner fills in. `current` is the
+ * offer being edited: what it stated before stands unless the edit says otherwise.
+ */
+export function titleFieldsFrom(dto: Partial<CreateOfferDto>, current?: Offer): Partial<Offer> {
+  const offer = { ...current, ...Object.fromEntries(Object.entries(dto).filter(([, v]) => v !== undefined)) } as CreateOfferDto & Offer;
+  const { discountType, title } = offer;
+  const eitherUnit = [DiscountType.COLLECTION_DISCOUNT, DiscountType.DELIVERY_DISCOUNT].includes(discountType);
+  const fields: Partial<Offer> = {
+    valueUnit:
+      discountType === DiscountType.PERCENT
+        ? 'percent'
+        : discountType === DiscountType.FIXED
+          ? 'pounds'
+          : eitherUnit
+            ? (unitSaid(title, offer.value) ?? (discountType === current?.discountType ? current?.valueUnit : undefined))
+            : undefined,
+    upTo: saysUpTo(title) && [DiscountType.PERCENT, DiscountType.FIXED].includes(discountType) ? true : undefined,
+  };
+  // Only a percentage can have a cap
+  if (discountType !== DiscountType.PERCENT && (dto.maxDiscount !== undefined || current?.discountType === DiscountType.PERCENT)) fields.maxDiscount = undefined;
+  // The form asks for the item. Anything else that posts offers (a Foodbell deal) has it in the title.
+  if (dto.item !== undefined) fields.item = dto.item?.trim() || undefined;
+  else if (!current?.item || title !== current.title || discountType !== current.discountType) {
+    fields.item = offerItemOf({ discountType, title, freeItem: current?.freeItem, applicableProducts: current?.applicableProducts, promotionalPrice: offer.promotionalPrice });
+  }
+  if (dto.collection !== undefined || dto.delivery !== undefined) {
+    fields.orderTypes = [...(offer.collection !== false ? (['collection'] as const) : []), ...(offer.delivery !== false ? (['delivery'] as const) : [])];
+  }
+  // The owner's own words, as typed. Editing an offer from the owner's website replaces the website's words.
+  if (dto.title !== undefined || dto.description !== undefined) {
+    const changed = !current || (dto.title !== undefined && dto.title !== current.title) || (dto.description !== undefined && (dto.description || '') !== (current.description ?? ''));
+    if (changed || !current?.originalText) fields.originalText = [title, offer.description].filter((part) => part?.trim()).join('\n').slice(0, ORIGINAL_TEXT_MAX);
+  }
+  return fields;
+}
+
+// What the title of an offer that is over is written from (frontend/lib/offer-wording.ts)
+const ENDED_TITLE_FIELDS = ['discountType', 'value', 'valueUnit', 'upTo', 'item', 'minOrder', 'requiredSpend', 'promotionalPrice'] as const;
 
 const TAB_STATUSES: Record<string, OfferStatus[]> = {
   live: [OfferStatus.ACTIVE, OfferStatus.REVISION_PENDING],
@@ -154,7 +197,7 @@ export class OffersService {
 
   publicShape<T extends { _id: Types.ObjectId; title: string; businessId?: unknown }>(offer: T) {
     const business = offer.businessId as { name?: string } | undefined;
-    return { ...offer, slug: offerSlug(offer.title, business?.name) };
+    return withPublicTitle(offer, business?.name);
   }
 
   /**
@@ -234,6 +277,16 @@ export class OffersService {
     return (options.ended && (await this.endedOffer(id))) || this.checkingAvailability(id);
   }
 
+  /** Where a published offer's page is now: its address has its title in it, which can change. */
+  async slugOf(id: string): Promise<{ slug: string }> {
+    const offer = Types.ObjectId.isValid(id)
+      ? await this.offerModel.findOne({ _id: id, status: { $in: PUBLIC_OFFER_STATUSES } }).select('title businessId').populate('businessId', 'name status').lean()
+      : null;
+    const business = offer?.businessId as unknown as { name: string; status?: BusinessStatus } | null | undefined;
+    if (!offer || business?.status !== BusinessStatus.ACTIVE) throw new NotFoundException('Offer not found');
+    return { slug: offerSlug(offer.title, business.name) };
+  }
+
   /** An offer that is over: which one it was, and what its takeaway has on now. Null when there is none to show. */
   private async endedOffer(id: string) {
     if (!Types.ObjectId.isValid(id)) return null;
@@ -249,7 +302,7 @@ export class OffersService {
           { status: OfferStatus.EXPIRED, publishedAt: { $ne: null }, moderationFlags: null, rejectReasonCode: null, hiddenByReportsAt: null },
         ],
       })
-      .select('title businessId endsAt eligibleWeekdays dailyStartTime dailyEndTime')
+      .select(`${ENDED_TITLE_FIELDS.join(' ')} title businessId endsAt eligibleWeekdays dailyStartTime dailyEndTime`)
       .populate('businessId', 'name slug town status')
       .lean();
     const business = offer?.businessId as unknown as { _id: Types.ObjectId; name: string; status?: BusinessStatus } | null | undefined;
@@ -259,8 +312,7 @@ export class OffersService {
     const current = await this.listPublic({ businessId: String(business._id) });
     return {
       _id: offer._id,
-      title: offer.title,
-      slug: offerSlug(offer.title, business.name),
+      ...withPublicTitle({ title: offer.title, ...Object.fromEntries(ENDED_TITLE_FIELDS.map((field) => [field, offer[field]])) }, business.name),
       availability: 'ended' as const,
       // Left out when it stopped before its end date, or had none: all claimed, or taken off
       endedAt: last && last <= now ? last : undefined,
@@ -395,8 +447,9 @@ export class OffersService {
       } else fields.redemptionUrl = undefined;
     }
     if (fields.imageUrl === '') fields.imageUrl = undefined;
-    // null takes the price off
+    // null takes the price off, and the maximum discount
     if (fields.promotionalPrice === null) fields.promotionalPrice = undefined;
+    if (fields.maxDiscount === null) fields.maxDiscount = undefined;
     // null takes the time window off
     if (fields.dailyStartTime === null) fields.dailyStartTime = undefined;
     if (fields.dailyEndTime === null) fields.dailyEndTime = undefined;
@@ -450,7 +503,7 @@ export class OffersService {
     const endsAt = offerEnd(dto.endsAt);
     this.validateSchedule(startsAt, endsAt, dto);
     this.assertPlanFeatures(plan, dto, startsAt);
-    const content = this.contentFrom(dto);
+    const content = { ...this.contentFrom(dto), ...titleFieldsFrom(dto) } as Record<string, unknown>;
     content.displayLabel = (dto.displayLabel?.trim() || defaultLabel(dto)).slice(0, DISPLAY_LABEL_MAX);
 
     let status = OfferStatus.DRAFT;
@@ -526,12 +579,14 @@ export class OffersService {
     );
 
     const before = { status: offer.status, ...Object.fromEntries(CONTENT_FIELDS.map((f) => [f, (offer as unknown as Record<string, unknown>)[f]])), startsAt: offer.startsAt, endsAt: offer.endsAt };
-    const content = this.contentFrom(dto);
+    const content = { ...this.contentFrom(dto), ...titleFieldsFrom(dto, offer.toObject() as unknown as Offer) } as Record<string, unknown>;
     if (dto.displayLabel !== undefined || dto.discountType || dto.value !== undefined) {
       content.displayLabel = (dto.displayLabel?.trim() || defaultLabel({ discountType: (dto.discountType ?? offer.discountType) as DiscountType, value: dto.value ?? offer.value })).slice(0, DISPLAY_LABEL_MAX);
     }
     offer.set({ ...content, startsAt, endsAt });
-    // Editing an imported offer makes it the merchant's: future scrapes only flag source changes.
+    // Editing an imported offer makes it the merchant's: future scrapes only suggest changes. Not back to what the
+    // website said before this edit, though.
+    if (offer.origin === OfferOrigin.SCRAPER && !offer.settledFingerprint) offer.settledFingerprint = offer.contentFingerprint;
     takeOverAsMerchant(offer, ActorContext.current());
     offer.contentFingerprint = fingerprintOfPublishedOffer(offer);
 
@@ -615,7 +670,7 @@ export class OffersService {
     const offer = Types.ObjectId.isValid(offerId) ? await this.offerModel.findById(offerId).lean() : null;
     if (!offer) throw new NotFoundException('Offer not found');
     const business = await this.access.load(String(offer.businessId), user, 'staff', { write: true });
-    const content = Object.fromEntries(CONTENT_FIELDS.map((f) => [f, (offer as unknown as Record<string, unknown>)[f]]).filter(([, v]) => v !== undefined));
+    const content = Object.fromEntries([...CONTENT_FIELDS, ...DERIVED_FIELDS].map((f) => [f, (offer as unknown as Record<string, unknown>)[f]]).filter(([, v]) => v !== undefined));
     // A live original keeps its dedupe slot, so the copy needs different content until it is edited.
     const stillLive = ![OfferStatus.EXPIRED, OfferStatus.REMOVED, OfferStatus.REJECTED].includes(offer.status);
     const title = stillLive ? `${offer.title} (copy)`.slice(0, 120) : offer.title;

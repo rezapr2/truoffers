@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Actor, ActorContext } from '../../common/actor-context';
+import { isClaimed } from '../../common/business-access';
 import { LIVE_OFFER_STATUSES, OfferStatus, PUBLIC_OFFER_STATUSES } from '../../common/enums';
 import { recountActiveOffers } from '../../common/offer-counts';
 import { ActorKind, DomainAuthorisationStatus, OfferManagedBy, OfferOrigin, OfferRevisionStatus, ScraperAdapterStatus } from '../../common/scraper.enums';
@@ -15,7 +16,6 @@ import { ScraperAdapter, ScraperAdapterDocument } from '../../schemas/scraper-ad
 import type { OfferExtraction } from '../extraction/adapter.types';
 import { pageKey, registrableDomainOf } from '../safety/url';
 import { RECHECK, RETENTION } from '../scraper.constants';
-import { MERCHANT_MANAGED_FILTER } from './merchant-management';
 import { changedRevisionFields, revisionValuesOf, revisionValuesOfExtraction } from './offer-mapping';
 import {
   CheckEvidence,
@@ -63,17 +63,38 @@ export class RecheckService {
 
   /** A run found a published, scraper-managed offer with different terms: open or update its revision. */
   proposeRevision(offerId: Types.ObjectId, extraction: OfferExtraction, runRef: Types.ObjectId, domain: string): Promise<RevisionProposal> {
+    return this.openRevision(offerId, extraction, runRef, domain, (offer) => offer.origin === OfferOrigin.SCRAPER && offer.managedBy === OfferManagedBy.SCRAPER && RECHECKED_STATUSES.includes(offer.status));
+  }
+
+  /**
+   * A run found different terms for an offer that is its owner's: it manages the offer, or has claimed the takeaway. The
+   * offer stays as it is, and the owner is shown what their website says, to take over or turn down.
+   */
+  async suggestToOwner(offerId: Types.ObjectId, extraction: OfferExtraction, runRef: Types.ObjectId, domain: string): Promise<RevisionProposal> {
+    // A deal from the takeaway's Foodbell site changes there, not here
+    const proposal = await this.openRevision(offerId, extraction, runRef, domain, (offer) => !offer.external && offer.settledFingerprint !== extraction.offer.contentFingerprint);
+    if (proposal === 'opened' || proposal === 'updated') await this.flagSourceChanged(offerId);
+    return proposal;
+  }
+
+  /** The website shows the owner's terms again, so what was suggested from it is moot. */
+  withdrawSuggestion(offerId: Types.ObjectId): Promise<void> {
+    return ActorContext.run(RECHECK_ACTOR, async () => {
+      if (!(await this.closeRevisions([offerId], 'The website shows the published terms again', new Date()))) return;
+      await this.offers.updateOne({ _id: offerId }, { $set: { sourceChanged: false } });
+    });
+  }
+
+  private openRevision(offerId: Types.ObjectId, extraction: OfferExtraction, runRef: Types.ObjectId, domain: string, applies: (offer: Offer) => boolean): Promise<RevisionProposal> {
     return ActorContext.run(RECHECK_ACTOR, async () => {
       const offer = await this.offers.findById(offerId).lean();
-      if (!offer || offer.origin !== OfferOrigin.SCRAPER || offer.managedBy !== OfferManagedBy.SCRAPER || !RECHECKED_STATUSES.includes(offer.status)) {
-        return 'not_applicable';
-      }
+      if (!offer || !applies(offer as unknown as Offer)) return 'not_applicable';
       const previous = revisionValuesOf(offer);
       const proposedValues = revisionValuesOfExtraction({ ...extraction.offer, flags: extraction.flags });
       const changedFields = changedRevisionFields(previous, proposedValues);
       if (changedFields.length === 0) return 'no_change';
       const fingerprint = extraction.offer.contentFingerprint;
-      // An admin already chose to keep the published version over exactly this change.
+      // An admin, or the owner, already chose to keep the published version over exactly this change.
       if (await this.revisions.exists({ offerRef: offer._id, status: OfferRevisionStatus.DISCARDED, proposedFingerprint: fingerprint })) {
         return 'previously_discarded';
       }
@@ -83,7 +104,8 @@ export class RecheckService {
       const update = {
         $set: {
           businessRef: offer.businessId,
-          scrapedWebsiteRef: offer.scrapedWebsiteRef,
+          // An offer the owner typed in has no website of its own: the one the change was found on is in `domain`
+          ...(offer.scrapedWebsiteRef ? { scrapedWebsiteRef: offer.scrapedWebsiteRef } : {}),
           domain,
           previous,
           proposedValues,
@@ -114,8 +136,8 @@ export class RecheckService {
     });
   }
 
-  /** Merchant-managed offers are never changed by rechecks; the business sees that its website changed. */
-  flagSourceChanged(offerId: Types.ObjectId): Promise<void> {
+  /** An owner's offers are never changed by rechecks; the business sees that its website changed. */
+  private flagSourceChanged(offerId: Types.ObjectId): Promise<void> {
     return ActorContext.run(RECHECK_ACTOR, async () => {
       await this.offers.updateOne({ _id: offerId }, { $set: { sourceChanged: true } });
     });
@@ -140,6 +162,9 @@ export class RecheckService {
       const pending = new Set(
         (await this.revisions.find({ offerRef: { $in: offers.map((o) => o._id) }, status: OfferRevisionStatus.PENDING }).distinct('offerRef')).map(String),
       );
+      const claimed = new Set(
+        (await this.businesses.find({ _id: { $in: offers.map((o) => o.businessId) } }).select('ownerId verificationLevel').lean()).filter(isClaimed).map((b) => String(b._id)),
+      );
       const changedBusinesses = new Set<string>();
       const now = new Date();
 
@@ -150,16 +175,20 @@ export class RecheckService {
         counts[outcome === 'seen' ? 'seen' : outcome === 'absent' ? 'absent' : 'inconclusive']++;
 
         // Seen with the published terms again: the website went back, so the change waiting for review is moot.
-        if (outcome === 'seen' && pending.has(id) && !revisedOfferIds.has(id) && offer.managedBy === OfferManagedBy.SCRAPER) {
+        if (outcome === 'seen' && pending.has(id) && !revisedOfferIds.has(id)) {
           await this.closeRevisions([offer._id], 'The website shows the published terms again', now);
+          await this.offers.updateOne({ _id: offer._id, sourceChanged: true }, { $set: { sourceChanged: false } });
           pending.delete(id);
           counts.revisionsSuperseded++;
         }
 
-        const change = recheckTransition({ status: offer.status, managedBy: offer.managedBy, absentChecks: offer.absentChecks ?? 0, hasOpenRevision: pending.has(id) }, outcome);
+        const change = recheckTransition(
+          { status: offer.status, managedBy: offer.managedBy, claimed: claimed.has(String(offer.businessId)), absentChecks: offer.absentChecks ?? 0, hasOpenRevision: pending.has(id) },
+          outcome,
+        );
         if (change.kind === 'none') continue;
         if (change.kind === 'flag_merchant') {
-          await this.offers.updateOne({ _id: offer._id, ...MERCHANT_MANAGED_FILTER }, { $set: { sourceChanged: true } });
+          await this.offers.updateOne({ _id: offer._id }, { $set: { sourceChanged: true } });
           counts.merchantFlagged++;
           continue;
         }

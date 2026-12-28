@@ -10,7 +10,8 @@ import { dateTime, humanise } from '@/lib/format';
 import type { Offer } from '@/lib/types';
 import { offerHref } from '@/lib/offer-url';
 import { DISPLAY_LABEL_MAX, offerPrice, priceInput, priceText } from '@/lib/offer-display';
-import { flagText, OFFER_TYPE_LABELS, offerSummary, REDEEM_LABELS, REJECT_REASON_LABELS } from '@/app/dashboard/_components/offer-meta';
+import SearchPreview from '@/components/SearchPreview';
+import { flagText, ITEM_FIELD, ITEM_MAX, OFFER_TYPE_LABELS, offerSummary, REDEEM_LABELS, REJECT_REASON_LABELS } from '@/app/dashboard/_components/offer-meta';
 import { AuditTrail, type AuditEntry } from '../_components/admin-ui';
 
 export type AdminOffer = Omit<Offer, 'businessId'> & {
@@ -37,6 +38,7 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
   const [reason, setReason] = useState('misleading');
   const [note, setNote] = useState('');
   const [endsAt, setEndsAt] = useState('');
+  const [maxDiscount, setMaxDiscount] = useState('');
 
   const offer = data?.offer;
   const priceError = hasPrice && !(Number(price) > 0) ? 'Enter the price, e.g. 12.99' : null;
@@ -62,6 +64,8 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
               title: edit.title,
               displayLabel: edit.displayLabel,
               promotionalPrice: hasPrice ? Number(price) : null,
+              item: (edit.item ?? '').trim(),
+              ...(offer!.discountType === 'percent' ? { maxDiscount: Number(maxDiscount) || null } : {}),
               // A meal deal's value is its price
               ...(offer!.discountType === 'meal_deal' ? { value: hasPrice ? Number(price) : 0 } : {}),
               description: edit.description || undefined,
@@ -79,7 +83,8 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
 
   const startEdit = () => {
     if (!offer) return;
-    setEdit({ title: offer.title, displayLabel: offer.displayLabel, description: offer.description, terms: offer.terms, redemptionUrl: offer.redemptionUrl, code: offer.code });
+    setMaxDiscount(priceInput(offer.maxDiscount || undefined));
+    setEdit({ title: offer.title, item: offer.item, displayLabel: offer.displayLabel, description: offer.description, terms: offer.terms, redemptionUrl: offer.redemptionUrl, code: offer.code });
     const current = offerPrice(offer);
     setHasPrice(current !== undefined);
     setPrice(priceInput(current));
@@ -161,6 +166,20 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
               <Field label="Title" required>
                 <input className={inputClass} value={edit.title ?? ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} />
               </Field>
+              {ITEM_FIELD[offer.discountType] && (
+                <Field label={ITEM_FIELD[offer.discountType].label} hint={ITEM_FIELD[offer.discountType].hint}>
+                  <input className={inputClass} maxLength={ITEM_MAX} value={edit.item ?? ''} onChange={(e) => setEdit({ ...edit, item: e.target.value })} placeholder={ITEM_FIELD[offer.discountType].placeholder} />
+                </Field>
+              )}
+              {offer.discountType === 'percent' && (
+                <Field label="Maximum discount (£)" hint="The most it takes off an order. Leave empty for no limit.">
+                  <input type="number" inputMode="decimal" min={0} max={1000} step={0.01} className={`${inputClass} max-w-[200px]`} value={maxDiscount} onChange={(e) => setMaxDiscount(e.target.value)} />
+                </Field>
+              )}
+              <SearchPreview
+                offer={{ ...offer, item: edit.item, promotionalPrice: hasPrice ? Number(price) : null, maxDiscount: Number(maxDiscount) || null, ...(offer.discountType === 'meal_deal' ? { value: hasPrice ? Number(price) : 0 } : {}) }}
+                business={offer.businessId ?? null}
+              />
               <Field label="Label on the card" hint={`e.g. 20% off, Buy 1 Get 1 Free · ${(edit.displayLabel ?? '').length}/${DISPLAY_LABEL_MAX} characters`}>
                 <input className={inputClass} maxLength={DISPLAY_LABEL_MAX} value={edit.displayLabel ?? ''} onChange={(e) => setEdit({ ...edit, displayLabel: e.target.value })} />
               </Field>
@@ -230,7 +249,13 @@ export function OfferDrawer({ id, onClose, onChanged }: { id: string; onClose: (
 
           {mode === 'view' && (
             <>
+              <SearchPreview offer={offer} business={offer.businessId ?? null} />
               <dl>
+                {offer.originalText && (
+                  <Detail label="Original text">
+                    <span className="whitespace-pre-line">{offer.originalText}</span>
+                  </Detail>
+                )}
                 <Detail label="Label">{offer.displayLabel}</Detail>
                 <Detail label="Price">{offerPrice(offer) !== undefined ? priceText(offerPrice(offer)!) : 'None'}</Detail>
                 <Detail label="Type">{OFFER_TYPE_LABELS[offer.discountType] ?? offer.discountType}</Detail>

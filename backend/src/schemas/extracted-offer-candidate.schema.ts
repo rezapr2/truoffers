@@ -87,11 +87,15 @@ export class ExtractedOfferCandidate {
   @Prop()
   terms?: string;
 
+  @Prop()
+  originalText?: string;
+
   @Prop({ type: String, enum: OFFER_TYPES, required: true })
   offerType: OfferType;
 
   @Prop() discountPercentage?: number;
   @Prop() discountAmount?: number;
+  @Prop() maxDiscount?: number;
   @Prop() originalPrice?: number;
   @Prop() promotionalPrice?: number;
 
@@ -102,6 +106,7 @@ export class ExtractedOfferCandidate {
   @Prop() minimumOrder?: number;
   @Prop() requiredSpend?: number;
   @Prop() freeItem?: string;
+  @Prop() item?: string;
   @Prop() collectionEligible?: boolean;
   @Prop() deliveryEligible?: boolean;
   @Prop() newCustomersOnly?: boolean;

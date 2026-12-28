@@ -1,3 +1,4 @@
+import { withoutOfferLabel } from './offer-item';
 import { OfferManagedBy, OfferOrigin, OfferVerification } from './scraper.enums';
 
 // Extraction internals, stored page excerpts and moderation workings: kept for admins (and, for some, the
@@ -22,6 +23,7 @@ export const OFFER_INTERNAL_FIELDS = [
   'sourceDomain',
   'lastCheckedAt',
   'sourceChanged',
+  'settledFingerprint',
   'absentChecks',
   'lastSeenAt',
   'recheckStateAt',
@@ -102,11 +104,25 @@ export function withImportNotice<T extends ImportableOffer>(offer: T): T & { imp
   return { ...offer, imported };
 }
 
-/** Offer link slug: /offer/{id}-{slug}. */
+/**
+ * An offer as the public sees it: with the slug its page is at, and its title without the menu's number for it ("Offer 6:
+ * Any pizza" is "Any pizza"). The words as they were are in `originalText`.
+ */
+export function withPublicTitle<T extends { title: string }>(offer: T, businessName?: string): T & { slug: string } {
+  return { ...offer, title: withoutOfferLabel(offer.title) || offer.title, slug: offerSlug(offer.title, businessName) };
+}
+
+/**
+ * Offer link slug: /offer/{id}-{slug}. Any slug opens the offer, and an address with an old one moves to this one
+ * (frontend/proxy.ts), so a change here or to a title breaks no link.
+ */
 export function offerSlug(title: string, businessName?: string): string {
   return `${title} ${businessName ?? ''}`
     .toLowerCase()
     .normalize('NFKD')
+    // "£20.00" is 20 and "£19.99" is 19-99: without its point it would read as £2,000
+    .replace(/(\d)\.00(?!\d)/g, '$1')
+    .replace(/(\d)\.(?=\d)/g, '$1-')
     .replace(/[^\w\s-]/g, '')
     .trim()
     .replace(/[\s_-]+/g, '-')
