@@ -8,9 +8,9 @@ import type { Plan, Testimonial } from '@/lib/types';
 import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 export const metadata = {
-  title: { absolute: 'TruOffers for Business – 0% commission, orders straight to your own site' },
+  title: 'List Your Takeaway Free & Post Offers',
   description:
-    'Claim your takeaway free, post offers to hungry locals nearby and send every order to your own website or phone line. 0% commission, verified listing and insights.',
+    "Reach local customers with your takeaway's offers. List free, pay 0% commission and send orders straight to your own website or phone.",
   alternates: { canonical: '/business' },
 };
 

@@ -1,11 +1,10 @@
 import { fullAddress } from './directions';
-import { priceText, shownPrice } from './offer-display';
 import type { Business, Offer } from './types';
 
-// What search engines, and their results, say about a takeaway. Made only from its listing.
+// What search engines, and their results, say about a takeaway and its offers. Made only from its listing.
 
-// Google shows roughly this much of a description
-const DESCRIPTION_MAX = 160;
+// The longest an offer is written out in a title or description
+const OFFER_MAX = 70;
 
 /** "a takeaway", "a Pizza & Kebab takeaway", "an Indian takeaway". */
 function kindOfTakeaway(business: Business): string {
@@ -16,42 +15,42 @@ function kindOfTakeaway(business: Business): string {
   return `${/^[aeiou]/i.test(cuisines) ? 'an' : 'a'} ${cuisines} takeaway`;
 }
 
-/** "Apna Pizza, Birmingham"; the name alone when it already says the town ("Pizza Hub Birmingham"). */
-export function takeawayPlace({ name, town }: Pick<Business, 'name' | 'town'>): string {
-  const place = town?.trim();
-  return place && !name.toLowerCase().includes(place.toLowerCase()) ? `${name}, ${place}` : name;
-}
-
-/** An offer in a few words, with its price unless the title says it: "2x Regular Pizzas (£7.99)". */
-function offerInBrief(offer: Offer): string {
-  const title = offer.title.trim().replace(/[.!]+$/, '');
-  const price = shownPrice({ ...offer, displayLabel: title });
-  return price === undefined ? title : `${title} (${priceText(price)})`;
-}
-
 /**
- * The text under the link in search results: the takeaway's own offers first, as many as fit whole, since they are what
- * someone searching for its name can't see elsewhere.
+ * "Apna Pizza, Birmingham", or "Apna Pizza in Birmingham" within a sentence; the name alone when there is no town, or
+ * when it already says it ("Pizza Hub Birmingham").
  */
-export function takeawayDescription(business: Business, offers: Offer[]): string {
-  const place = takeawayPlace(business);
-  if (offers.length === 0) {
-    return clip(`Offers, menu and opening hours for ${place}, ${kindOfTakeaway(business)}. Follow it to hear about new deals, and order direct.`);
-  }
-  const lead = `${offers.length} live offer${offers.length === 1 ? '' : 's'} from ${place}: `;
-  let text = `${lead}${offerInBrief(offers[0])}`;
-  for (const offer of offers.slice(1)) {
-    const longer = `${text}; ${offerInBrief(offer)}`;
-    if (longer.length >= DESCRIPTION_MAX) break;
-    text = longer;
-  }
-  const withEnd = `${text}. Order direct, no marketplace mark-ups.`;
-  return withEnd.length <= DESCRIPTION_MAX ? withEnd : clip(`${text}.`);
+function takeawayPlace({ name, town }: Pick<Business, 'name' | 'town'>, joiner: ', ' | ' in ' = ', '): string {
+  const place = town?.trim();
+  return place && !name.toLowerCase().includes(place.toLowerCase()) ? `${name.trim()}${joiner}${place}` : name.trim();
 }
 
-/** Cut at a word, with an ellipsis, when it is too long to be shown whole. */
-function clip(text: string): string {
-  return text.length <= DESCRIPTION_MAX ? text : `${text.slice(0, DESCRIPTION_MAX - 1).replace(/[\s,;:.]+\S*$/, '')}…`;
+export const takeawayTitle = (business: Business) => `${takeawayPlace(business)}: Offers & Deals`;
+
+export const takeawayDescription = (business: Business) =>
+  `See current offers from ${takeawayPlace(business, ' in ')}. Follow them for new deals and order direct from the takeaway.`;
+
+/** The offer's title as part of a longer line: no closing full stop, and cut when the takeaway's name would be lost after it. */
+function offerInBrief({ title }: Pick<Offer, 'title'>): string {
+  const whole = title.trim();
+  const text = (whole.length <= OFFER_MAX ? whole : whole.split(/[.!?]\s/)[0]).replace(/[\s.!]+$/, '');
+  return text.length <= OFFER_MAX ? text : `${text.slice(0, OFFER_MAX - 1).replace(/[\s,;:.]+\S*$/, '')}…`;
+}
+
+const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// The offer's takeaway, when the API sent it
+type OfferedBy = Pick<Business, 'name' | 'town'> | null;
+const UNNAMED = { name: 'a local takeaway' };
+
+export const offerTitle = (offer: Offer, business: OfferedBy) => `${capitalised(offerInBrief(offer))} at ${takeawayPlace(business ?? UNNAMED)}`;
+
+/** "Get 15% off at…", "Get any 2x pizzas at…"; "Spend over £20, get 10% off at…" already says what to do, so has no "Get". */
+export function offerDescription(offer: Offer, business: OfferedBy): string {
+  const brief = offerInBrief(offer);
+  const deal = /^(get|buy|spend|order|save|enjoy|try|claim|grab|pay)\b/i.test(brief)
+    ? capitalised(brief)
+    : `Get ${brief.replace(/^(Any|Free|Up to|Half|All|A|An|The)\b/, (word) => word.toLowerCase())}`;
+  return `${deal} at ${takeawayPlace(business ?? UNNAMED, ' in ')}. Check the terms and expiry date, then order direct.`;
 }
 
 /** "About" for a listing with no description of its own: what it is and where, and nothing we don't know. */
