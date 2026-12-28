@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { createHash, randomBytes } from 'node:crypto';
 import * as QRCode from 'qrcode';
-import { PUBLIC_OFFER_STATUSES } from '../../common/enums';
+import { BusinessStatus, PUBLIC_OFFER_STATUSES } from '../../common/enums';
 import { AuditAction, OfferOrigin } from '../../common/scraper.enums';
 import { Business, BusinessDocument } from '../../schemas/business.schema';
 import { MerchantClaimInvitation, MerchantClaimInvitationDocument } from '../../schemas/merchant-claim-invitation.schema';
@@ -62,7 +62,7 @@ export class OutreachService {
     const [businesses, total] = await Promise.all([
       this.businesses
         .find(query)
-        .select('name slug town postcode phone website verificationLevel importSource activeOfferCount')
+        .select('name slug town postcode phone website verificationLevel status importSource activeOfferCount')
         .sort({ activeOfferCount: -1, name: 1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -143,12 +143,12 @@ export class OutreachService {
       targetId: business._id,
       after: { invitation: String(invitation._id), expiresAt, tokenHint: invitation.tokenHint },
     });
-    return { invitation, ...(await this.invitationPack(token, business.name, offer?.title, expiresAt)) };
+    return { invitation, ...(await this.invitationPack(token, business, offer?.title, expiresAt)) };
   }
 
-  private async invitationPack(token: string, businessName: string, offerTitle: string | undefined, expiresAt: Date) {
+  private async invitationPack(token: string, business: Pick<Business, 'name' | 'status'>, offerTitle: string | undefined, expiresAt: Date) {
     const claimUrl = this.claimUrl(token);
-    const messages: InvitationMessages = invitationMessages({ businessName, claimUrl, offerTitle, expiresAt });
+    const messages: InvitationMessages = invitationMessages({ businessName: business.name, claimUrl, offerTitle, expiresAt, live: business.status === BusinessStatus.ACTIVE });
     // A PNG data URL, so an admin can save it into a letter or flyer. Nothing is sent.
     const qrCode = await QRCode.toDataURL(claimUrl, { width: 512, margin: 2, color: { dark: '#1a1a1a', light: '#ffffff' } });
     return { claimUrl, messages, qrCode };

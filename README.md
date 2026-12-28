@@ -110,6 +110,13 @@ Where the two disagree, the MVP spec wins.
 - **Verification levels 0 to 3** and the public badge ("✓ TruOffers verified" or "Not verified",
   plus "Claim this business"). "Foodbell partner" is a separate tag, and imported offers look the
   same as owner offers in public.
+- **Unpublished takeaways**: a takeaway is public only once it has confirmed. Listings created by the import
+  robot start *Unpublished*: they and their offers are nowhere on the site, in the API's public lists or in
+  `sitemap.xml`, and nothing is deleted. One goes live when its owner's claim is approved, when an admin sets
+  it to verified, or with **Publish** in `/admin/businesses`, which asks who confirmed and how (kept in the
+  audit log). **Unpublish** takes one off again; tick several in the list to do them together. Unlike a
+  suspended listing, its owner can still claim it. Listings added by hand in the admin panel are public
+  straight away.
 - **Offer lifecycle**: draft, pending, live or scheduled, paused, expired, rejected, hidden by
   reports, removed. Offers publish without review only for verified businesses on a plan with
   auto-approve, and only when no moderation rule is hit (banned words, discount over 70%, a link
@@ -304,7 +311,8 @@ admin UI ─▶ API (review, publish, opt-outs) ─▶ MongoDB ◀─ structured
    - Finds that aren't relevant: tick them, or select everything that matches the filters, and **Remove**
      them together. They move to *Rejected* (90 days to put them back) and the robot doesn't bring the same
      offer back.
-   - Branches that couldn't be matched automatically wait in the **Business matches** tab.
+   - Branches that couldn't be matched automatically wait in the **Business matches** tab. A new listing
+     made there is *Unpublished*: the offers you approve for it show once the takeaway confirms.
 4. **Businesses** see offers found on their website in their dashboard. Confirming or editing an
    imported offer makes it theirs: from then on the robot never changes it.
 5. **Removal requests** (`/removal-request`) opt the domain out and unpublish its imported offers
@@ -456,9 +464,10 @@ when the page already had some offers. Rendering happens in a separate **render 
 Without a render worker running, rendering is simply never queued.
 
 **Claim invitations.** **Claim invitations** (`/admin/scraper/outreach`) lists takeaways whose
-imported offers are live but whose listing nobody has claimed. *Generate invitation* gives you a
+imported offers are approved but whose listing nobody has claimed. *Generate invitation* gives you a
 claim link (valid for 30 days), a QR code, an email, a WhatsApp message and a phone script, all
-using the approved wording.
+using the approved wording. For an *Unpublished* listing the messages say that the page isn't public yet
+(`UNPUBLISHED_PITCH` in `src/scraper/outreach/invitation-messages.ts`).
 
 - **Nothing is sent by TruOffers**; you copy the message and send it yourself, after checking PECR.
 - The link opens the claim page with the business already selected. The owner still verifies as

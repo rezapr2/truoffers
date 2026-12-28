@@ -199,7 +199,7 @@ export class UsersService {
     }
   }
 
-  /** The customer's saved offers and followed takeaways. */
+  /** The customer's saved offers and followed takeaways, without those of a takeaway that is off the site. */
   async saved(userId: string) {
     const user = await this.userModel.findById(userId).lean();
     if (!user) throw new NotFoundException('User not found');
@@ -209,14 +209,15 @@ export class UsersService {
       this.offerModel
         .find({ _id: { $in: offerIds }, status: { $in: PUBLIC_OFFER_STATUSES } })
         .select(PUBLIC_OFFER_PROJECTION)
-        .populate({ path: 'businessId', select: 'name slug town verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
+        .populate({ path: 'businessId', match: { status: BusinessStatus.ACTIVE }, select: 'name slug town verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
         .lean(),
       this.businessModel
         .find({ _id: { $in: businessIds }, status: BusinessStatus.ACTIVE })
         .select('name slug town postcodeArea verificationLevel isFoodbellClient reviews activeOfferCount followerCount')
         .lean(),
     ]);
-    return { offers, businesses };
+    // The populate leaves businessId empty when the takeaway isn't public
+    return { offers: offers.filter((o) => o.businessId), businesses };
   }
 
   /**

@@ -274,7 +274,7 @@ function AddBusinessForm({
               <div className="font-extrabold">{d.name}</div>
               <div className="text-[13px] text-muted">{[d.address, d.town, d.postcode].filter(Boolean).join(', ')}</div>
             </div>
-            {d.status === 'active' ? (
+            {['active', 'unpublished'].includes(d.status) ? (
               <button className={btn.small} disabled={busy} onClick={() => onPickExisting(d._id).catch((err) => setError(errorMessage(err)))}>
                 This is mine
               </button>

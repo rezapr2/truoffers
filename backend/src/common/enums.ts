@@ -21,11 +21,20 @@ export enum BusinessStatus {
   ACTIVE = 'active',
   // Added through "Add your business" and not verified yet: not public.
   PENDING = 'pending',
+  // Kept but not public: imported from a website, or taken off by an admin, and the takeaway hasn't confirmed that
+  // it wants to be listed. Its owner can claim it; their verification, or an admin, puts it on the site.
+  UNPUBLISHED = 'unpublished',
   SUSPENDED = 'suspended',
   CLOSED = 'closed',
   // Merged into another listing, or a rejected new business.
   ARCHIVED = 'archived',
 }
+
+/** Listings an owner can claim: the public ones, and those waiting for exactly that. */
+export const CLAIMABLE_BUSINESS_STATUSES: BusinessStatus[] = [BusinessStatus.ACTIVE, BusinessStatus.UNPUBLISHED];
+
+/** Listings in use, public or not: what a new one may duplicate. */
+export const OPEN_BUSINESS_STATUSES: BusinessStatus[] = [...CLAIMABLE_BUSINESS_STATUSES, BusinessStatus.PENDING];
 
 /**
  * Spec "Takeaway verification": a takeaway shows exactly one status. 0 and 1 show "Not verified", 2 and 3 show
@@ -39,6 +48,13 @@ export enum VerificationLevel {
 }
 
 export const isVerifiedLevel = (level: number | undefined | null) => (level ?? 0) >= VerificationLevel.VERIFIED;
+
+/**
+ * Whether verifying a hidden listing puts it on the site. A first verification is the takeaway's own confirmation; one
+ * an admin unpublished after that stays off until an admin publishes it, whatever is verified again meanwhile.
+ */
+export const goesLiveWhenVerified = (status: BusinessStatus, levelBefore: number | undefined | null) =>
+  status === BusinessStatus.PENDING || (status === BusinessStatus.UNPUBLISHED && !isVerifiedLevel(levelBefore));
 
 // Suppliers keep their own badge scheme (out of scope for the MVP).
 export enum VerificationStatus {

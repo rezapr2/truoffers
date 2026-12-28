@@ -259,7 +259,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
   const plans = useApi<Plan[]>(can(user, 'billing.manage') ? '/billing/plans?audience=takeaway' : null);
   const action = useAction();
   const [tab, setTab] = useState<Tab>('overview');
-  const [modal, setModal] = useState<null | 'level' | 'suspend' | 'flag' | 'resolve' | 'owner' | 'merge' | 'plan' | 'archive' | 'hygiene' | 'radius'>(null);
+  const [modal, setModal] = useState<null | 'level' | 'suspend' | 'flag' | 'resolve' | 'owner' | 'merge' | 'plan' | 'archive' | 'hygiene' | 'radius' | 'publish' | 'unpublish'>(null);
   const [text, setText] = useState('');
   const [level, setLevel] = useState(2);
   const [keepOwners, setKeepOwners] = useState(false);
@@ -305,7 +305,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
       case 'level':
         return (
           <div className="flex flex-col gap-4">
-            <Field label="Verification level">
+            <Field label="Verification level" hint={b?.status === 'unpublished' && b.verificationLevel < 2 ? 'Verifying it (level 2 or 3) also puts it on the site.' : undefined}>
               <select className={inputClass} value={level} onChange={(e) => setLevel(Number(e.target.value))}>
                 {LEVELS.map((l) => (
                   <option key={l.value} value={l.value}>
@@ -433,6 +433,21 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
             </div>
           )
         );
+      case 'publish':
+        return (
+          <Field label="Who confirmed, and how" hint="The takeaway must have agreed to be listed. This is kept in the audit log." required>
+            <input className={inputClass} maxLength={500} placeholder="e.g. Sana, the owner, by phone" value={text} onChange={(e) => setText(e.target.value)} />
+          </Field>
+        );
+      case 'unpublish':
+        return (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm">The takeaway and its offers leave the site and the sitemap. Nothing is deleted, and its owner can still claim it.</p>
+            <Field label="Why (kept in the audit log)">
+              <input className={inputClass} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
+            </Field>
+          </div>
+        );
       case 'archive':
         return <p className="text-sm">The listing is hidden everywhere. Use this for closed takeaways; use merge for duplicates.</p>;
       default:
@@ -458,6 +473,10 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
         return registerEntry && post('/hygiene', { fhrsId: registerEntry.fhrsId }, `Food hygiene rating taken from ${registerEntry.name}`);
       case 'radius':
         return post('/search-radius', { miles: Number(text) }, `Shown within ${milesText(Number(text))}`);
+      case 'publish':
+        return post('/publish', { confirmation: text.trim() }, 'Published');
+      case 'unpublish':
+        return post('/unpublish', { note: text.trim() || undefined }, 'Unpublished');
       case 'archive':
         return post('/archive', {}, 'Archived');
       case 'plan':
@@ -477,7 +496,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
 
   const confirmDisabled =
     !!action.busy ||
-    (['suspend', 'flag'].includes(modal ?? '') && text.trim().length < 3) ||
+    (['suspend', 'flag', 'publish'].includes(modal ?? '') && text.trim().length < 3) ||
     (modal === 'resolve' && text.trim().length < 2) ||
     (modal === 'owner' && !text.includes('@')) ||
     (modal === 'merge' && !mergeInto) ||
@@ -509,9 +528,11 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
             <Tag tone={b.verificationLevel >= 2 ? 'good' : 'neutral'}>Level {b.verificationLevel}</Tag>
             {b.isFoodbellClient && <Tag tone="info">Foodbell partner</Tag>}
             {b.frozen && <Tag tone="bad">Frozen</Tag>}
-            <Link href={`/takeaway/${b.slug}`} target="_blank" className="text-primary font-bold">
-              Public page ↗
-            </Link>
+            {b.status === 'active' && (
+              <Link href={`/takeaway/${b.slug}`} target="_blank" className="text-primary font-bold">
+                Public page ↗
+              </Link>
+            )}
           </span>
         )
       }
@@ -526,6 +547,12 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
 
           {tab === 'overview' && (
             <>
+              {b.status === 'unpublished' && (
+                <Alert tone="warning" title="Not on the site">
+                  Customers can’t see this takeaway or its offers.{' '}
+                  {b.verificationLevel >= 2 ? 'It goes back on when you publish it.' : 'It goes live when its owner’s claim is approved, or when you publish it because they confirmed.'}
+                </Alert>
+              )}
               {b.status === 'suspended' && (
                 <Alert tone="danger" title={`Suspended ${date(b.suspendedAt)}`}>
                   {b.suspensionReason}
@@ -621,6 +648,11 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                     Boost
                   </Link>
                 )}
+                {can(user, 'business.manage') && b.status === 'unpublished' && (
+                  <button className={btn.smallPrimary} onClick={() => open('publish')}>
+                    Publish
+                  </button>
+                )}
                 {can(user, 'business.manage') && (
                   <>
                     <button className={btn.small} onClick={() => open('level')}>
@@ -645,6 +677,11 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                 {can(user, 'business.impersonate') && b.members.some((m) => m.role === 'owner') && (
                   <button className={btn.small} disabled={!!action.busy} onClick={viewAs}>
                     View as business
+                  </button>
+                )}
+                {can(user, 'business.manage') && b.status === 'active' && (
+                  <button className={btn.smallDanger} onClick={() => open('unpublish')}>
+                    Unpublish
                   </button>
                 )}
                 {can(user, 'business.suspend') && b.status !== 'suspended' && (
@@ -861,6 +898,8 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
             archive: `Archive ${b?.name}?`,
             hygiene: 'Food hygiene rating',
             radius: 'Where it is shown',
+            publish: `Publish ${b?.name}`,
+            unpublish: `Unpublish ${b?.name}?`,
           }[modal ?? 'level']
         }
         footer={
@@ -868,7 +907,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
             <button className={btn.secondary} onClick={() => setModal(null)}>
               Cancel
             </button>
-            <button className={['suspend', 'archive', 'merge'].includes(modal ?? '') ? btn.danger : btn.primary} disabled={confirmDisabled} onClick={() => void confirm()}>
+            <button className={['suspend', 'archive', 'merge', 'unpublish'].includes(modal ?? '') ? btn.danger : btn.primary} disabled={confirmDisabled} onClick={() => void confirm()}>
               Confirm
             </button>
           </>

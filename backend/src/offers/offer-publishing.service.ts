@@ -156,8 +156,9 @@ export class OfferPublishingService {
   async alertFollowers(offer: AnnouncedOffer) {
     const appPhonesSent = new Set<string>();
     try {
-      const business = await this.businesses.findById(offer.businessId).select('name slug').lean();
-      if (!business) return;
+      const business = await this.businesses.findById(offer.businessId).select('name slug status').lean();
+      // Off the site: the link would lead nowhere
+      if (business?.status !== BusinessStatus.ACTIVE) return;
       const followers = await this.users
         .find({ followedBusinesses: String(offer.businessId), status: UserStatus.ACTIVE })
         .select('email offerAlerts offerAlertsSms offerAlertPhone')

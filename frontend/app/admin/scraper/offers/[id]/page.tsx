@@ -97,7 +97,7 @@ export default function ImportedOfferPage({ params }: { params: Promise<{ id: st
           <StatusPill status={offer.verification} />
         </h2>
         <p className="text-[13px] font-semibold text-muted">
-          {business ? <Link href={`/takeaway/${business.slug}`} className="hover:text-primary">{business.name}</Link> : 'Unknown business'} ·{' '}
+          {business ? <Link href={`/admin/businesses?open=${business._id}`} className="hover:text-primary">{business.name}</Link> : 'Unknown business'} ·{' '}
           {offer.sourceDomain ?? '—'} · {offer.displayLabel}
           {offer.endsAt ? ` · ends ${formatDate(offer.endsAt, false)}` : ''}
         </p>

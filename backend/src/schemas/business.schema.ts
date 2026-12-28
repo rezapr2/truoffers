@@ -357,6 +357,10 @@ export class Business {
   @Prop()
   suspensionReason?: string;
 
+  // What it was before, so that lifting the suspension doesn't publish a listing that wasn't public
+  @Prop({ type: String, enum: Object.values(BusinessStatus) })
+  suspendedFrom?: BusinessStatus;
+
   @Prop({ type: SuspensionReview })
   suspensionReview?: SuspensionReview;
 

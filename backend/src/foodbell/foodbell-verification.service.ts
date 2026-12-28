@@ -5,7 +5,7 @@ import { ClaimsService } from '../claims/claims.service';
 import { sameTakeaway, TakeawayDetails } from '../claims/same-takeaway';
 import { canonicalUkPostcode, canReceiveTexts, normaliseUkPhone, normaliseWebsiteHost } from '../common/business-identity';
 import { AuthUser } from '../common/decorators';
-import { BusinessMemberRole, BusinessStatus, ClaimKind, ClaimStatus } from '../common/enums';
+import { BusinessMemberRole, ClaimKind, ClaimStatus, OPEN_BUSINESS_STATUSES } from '../common/enums';
 import { normaliseUrl } from '../common/order-link';
 import { OtpChannel } from '../platform/phone-verification.service';
 import { BusinessDocument } from '../schemas/business.schema';
@@ -133,7 +133,7 @@ export class FoodbellVerificationService {
 
   /** The listing this store already has on TruOffers: connected to it, or plainly the same shop. */
   private async listingOf(store: OnboardingFoodbell): Promise<BusinessDocument | null> {
-    const status = { $in: [BusinessStatus.ACTIVE, BusinessStatus.PENDING] };
+    const status = { $in: OPEN_BUSINESS_STATUSES };
     const connected = await this.claims.businesses.findOne({ 'foodbell.storeId': store.storeId, 'foodbell.status': 'connected', status });
     if (connected) return connected;
     const here = await this.claims.businesses.find({ postcodeCanonical: canonicalUkPostcode(store.postcode), status }).limit(50);

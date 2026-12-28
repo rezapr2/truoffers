@@ -78,6 +78,13 @@ export function VerificationBanner({ manage, compact = false }: { manage: Manage
     );
   }
   if (level >= 2) {
+    if (business.status === 'unpublished') {
+      return (
+        <Alert tone="warning" title="Your listing is off the site" action={<Link href="/dashboard/support" className={btn.small}>Contact us</Link>}>
+          Customers can’t see it or your offers at the moment. Nothing has been deleted.
+        </Alert>
+      );
+    }
     if (manage.reverificationDue) return <Alert tone="warning" title="Time to re-verify" action={link('Verify again')}>It has been a year since you were verified. Your badge stays while you confirm.</Alert>;
     if (pendingChanges.length) {
       const fields = [...new Set(pendingChanges.flatMap((c) => c.changes.map((f) => f.field.replace('orderUrl', 'order link'))))].join(', ');

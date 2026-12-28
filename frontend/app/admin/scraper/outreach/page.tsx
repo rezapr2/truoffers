@@ -96,8 +96,8 @@ export default function OutreachPage() {
       <Card>
         <SectionTitle>Invite takeaways to claim their listing</SectionTitle>
         <p className="text-[13px] font-semibold text-muted">
-          These takeaways have offers we imported from their own website, and nobody has claimed the listing. Generate an invitation, then
-          send it yourself: TruOffers never contacts a business automatically.
+          These takeaways have offers we imported from their own website, and nobody has claimed the listing. An unpublished one goes live once
+          its owner’s claim is approved. Generate an invitation, then send it yourself: TruOffers never contacts a business automatically.
         </p>
         <p className="text-[13px] font-bold text-danger-dark bg-danger/10 border border-danger/25 rounded-xl px-4 py-3 mt-4">
           Marketing by email, text or WhatsApp to sole traders is covered by PECR. Check you have a lawful basis and include an opt-out before
@@ -118,8 +118,9 @@ export default function OutreachPage() {
             <div key={business._id} className="py-4 flex flex-col lg:flex-row lg:items-center gap-3">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Link href={`/takeaway/${business.slug}`} className="font-extrabold hover:text-primary">{business.name}</Link>
+                  <Link href={`/admin/businesses?open=${business._id}`} className="font-extrabold hover:text-primary">{business.name}</Link>
                   <span className="text-[12px] font-bold text-muted">{business.town ?? business.postcode} · {offers} imported offer{offers === 1 ? '' : 's'}</span>
+                  {business.status === 'unpublished' && <StatusPill status="unpublished" />}
                   {invitation?.claimedAt && <StatusPill status="approved" label="claimed" />}
                   {invitation && !invitation.claimedAt && !invitation.revokedAt && <StatusPill status="testing" label={`invited ${formatDate(invitation.createdAt, false)}`} />}
                   {invitation?.contacts?.length ? <StatusPill status="completed" label={`contacted ${invitation.contacts.length}×`} /> : null}

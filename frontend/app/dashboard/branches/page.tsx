@@ -51,7 +51,7 @@ export default function BranchesPage() {
             <div className="basis-full @2xl:basis-0 @2xl:flex-1 min-w-0">
               <div className="font-extrabold flex items-center gap-2 flex-wrap">
                 {b.name} {b._id === business._id && <Tag tone="info">Selected</Tag>}
-                {b.status !== 'active' && <Tag tone="warn">{b.status === 'pending' ? 'Hidden until verified' : b.status}</Tag>}
+                {b.status !== 'active' && <Tag tone="warn">{b.status === 'pending' || (b.status === 'unpublished' && b.verificationLevel < 2) ? 'Hidden until verified' : b.status}</Tag>}
               </div>
               <div className="text-[13px] text-muted">
                 {b.town} {b.postcode} · <VerifiedBadge level={b.verificationLevel} /> · {role}

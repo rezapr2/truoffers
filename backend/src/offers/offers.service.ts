@@ -246,7 +246,7 @@ export class OffersService {
   // Redemption per blueprint section 9
   async redeem(offerId: string, dto: RedeemOfferDto, userId?: string) {
     const offer = Types.ObjectId.isValid(offerId) ? await this.offerModel.findById(offerId) : null;
-    if (!offer || !PUBLIC_OFFER_STATUSES.includes(offer.status)) {
+    if (!offer || !PUBLIC_OFFER_STATUSES.includes(offer.status) || !(await this.businessModel.exists({ _id: offer.businessId, status: BusinessStatus.ACTIVE }))) {
       throw new NotFoundException('Offer not available');
     }
     if (offer.endsAt && offer.endsAt < new Date()) {

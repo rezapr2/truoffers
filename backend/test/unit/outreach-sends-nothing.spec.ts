@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { CLAIM_PITCH, invitationMessages } from '../../src/scraper/outreach/invitation-messages';
+import { CLAIM_PITCH, invitationMessages, UNPUBLISHED_PITCH } from '../../src/scraper/outreach/invitation-messages';
 
 const ROOT = path.join(__dirname, '..', '..');
 const SRC = path.join(ROOT, 'src');
@@ -80,5 +80,15 @@ describe('outreach only ever produces text for an admin to send (spec §14)', ()
     expect(messages.phone).toContain('2 for 1 Tuesdays');
     // Without a named offer the wording still reads properly.
     expect(invitationMessages({ businessName: 'Pizza Palace', claimUrl: 'x', expiresAt }).whatsapp).toContain(CLAIM_PITCH);
+  });
+
+  it('never tells a takeaway that customers can see a listing that is unpublished', () => {
+    const messages = invitationMessages({ businessName: 'Pizza Palace', claimUrl: 'https://truoffers.test/claim', offerTitle: '2 for 1 Tuesdays', expiresAt: new Date('2026-10-31T12:00:00Z'), live: false });
+    for (const text of [messages.email.body, messages.whatsapp, messages.phone]) {
+      expect(text).toContain(UNPUBLISHED_PITCH);
+      expect(text).toContain('https://truoffers.test/claim');
+      expect(text).not.toMatch(/live now|we are showing|found and listed/i);
+    }
+    expect(messages.email.subject).toBe('Pizza Palace: your free TruOffers page is ready to claim');
   });
 });

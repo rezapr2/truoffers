@@ -51,6 +51,7 @@ export const BUSINESS_INTERNAL_FIELDS = [
   'stripeCustomerId',
   'suspendedAt',
   'suspensionReason',
+  'suspendedFrom',
   'suspensionReview',
   'mergedInto',
   'disputeClaimId',

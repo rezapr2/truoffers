@@ -16,7 +16,7 @@ import { CreateBusinessDto } from '../businesses/businesses.dto';
 import { ClaimsService } from '../claims/claims.service';
 import { canReceiveTexts, normaliseUkPhone } from '../common/business-identity';
 import { AuthUser } from '../common/decorators';
-import { BusinessMemberRole, BusinessStatus, isVerifiedLevel, Role } from '../common/enums';
+import { BusinessMemberRole, CLAIMABLE_BUSINESS_STATUSES, isVerifiedLevel, Role } from '../common/enums';
 import { FoodbellVerificationService } from '../foodbell/foodbell-verification.service';
 import { isStaff } from '../common/permissions';
 import { randomToken, sha256 } from '../platform/crypto';
@@ -161,7 +161,7 @@ export class OnboardingService {
     let foodbell: OnboardingFoodbell | null = null;
     if (dto.businessId) {
       const business = await this.businesses.findById(dto.businessId);
-      if (!business || business.status !== BusinessStatus.ACTIVE) throw new NotFoundException('Business not found');
+      if (!business || !CLAIMABLE_BUSINESS_STATUSES.includes(business.status)) throw new NotFoundException('Business not found');
       if (user && business.members.some((m) => String(m.userId) === user.userId && m.role === BusinessMemberRole.OWNER) && business.verificationLevel >= 2) {
         throw new ConflictException('You already manage this business');
       }
@@ -196,7 +196,7 @@ export class OnboardingService {
     const draft = token ? await this.load(token) : null;
     this.assertCanChoose(draft);
     const { match, details, listing } = await this.foodbell.findStore(store);
-    if (listing && (listing.status !== BusinessStatus.ACTIVE || listing.members.some((m) => m.role === BusinessMemberRole.OWNER))) {
+    if (listing && (!CLAIMABLE_BUSINESS_STATUSES.includes(listing.status) || listing.members.some((m) => m.role === BusinessMemberRole.OWNER))) {
       throw new ConflictException({ message: `${listing.name} already has an account on TruOffers. Sign in to manage it, or contact us if that wasn’t you.`, code: 'already_managed' });
     }
     return this.saveChoice(draft, listing ? { businessId: listing._id, foodbell: match } : { newBusiness: details, foodbell: match });

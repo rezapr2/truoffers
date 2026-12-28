@@ -52,7 +52,14 @@ for (const candidate of pending.items) {
 }
 site = (await call('GET', `/admin/scraper/websites/${websiteId}`, { token: admin })).site;
 assert.ok(new Date(site.nextCheckAt).getTime() - Date.now() <= 24 * 60 * 60 * 1000 + 60_000, `next check ${site.nextCheckAt}`);
-log('Imported two offers, created the listing and published them; the website is due a check within a day');
+log('Imported two offers, created the listing and approved them; the website is due a check within a day');
+
+// Off the site until the takeaway confirms
+const { slug, _id: dinerId } = site.businesses[0].businessRef;
+await call('GET', `/businesses/${slug}`, { expect: 404 });
+await call('POST', `/admin/businesses/${dinerId}/publish`, { token: admin, body: { confirmation: 'E2E: the owner agreed by phone' } });
+await call('GET', `/businesses/${slug}`);
+log('The new listing was unpublished; it went live once an admin recorded that the takeaway confirmed');
 
 async function check(description) {
   const started = await call('POST', `/admin/scraper/websites/${websiteId}/analyse`, { token: admin });

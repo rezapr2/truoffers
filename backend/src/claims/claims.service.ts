@@ -16,6 +16,7 @@ import {
   BusinessMemberRole,
   BusinessSource,
   BusinessStatus,
+  CLAIMABLE_BUSINESS_STATUSES,
   ClaimDocumentType,
   ClaimKind,
   ClaimStatus,
@@ -137,7 +138,7 @@ export class ClaimsService {
   async start(businessId: string, user: AuthUser) {
     await this.requireVerifiedEmail(user);
     const business = Types.ObjectId.isValid(businessId) ? await this.businesses.findById(businessId) : null;
-    if (!business || business.status !== BusinessStatus.ACTIVE) throw new NotFoundException('Business not found');
+    if (!business || !CLAIMABLE_BUSINESS_STATUSES.includes(business.status)) throw new NotFoundException('Business not found');
     const role = memberRole(business, user.userId);
     if (role === BusinessMemberRole.OWNER && business.verificationLevel >= VerificationLevel.VERIFIED) {
       throw new ConflictException('You already manage this business');
@@ -199,7 +200,7 @@ export class ClaimsService {
     let claim: ClaimDocument | null = null;
     if (input.businessId) {
       const business = await this.businesses.findById(input.businessId);
-      if (!business || business.status !== BusinessStatus.ACTIVE) throw new NotFoundException('Business not found');
+      if (!business || !CLAIMABLE_BUSINESS_STATUSES.includes(business.status)) throw new NotFoundException('Business not found');
       if (memberRole(business, user.userId) === BusinessMemberRole.OWNER && business.verificationLevel >= VerificationLevel.VERIFIED) {
         throw new ConflictException('You already manage this business');
       }

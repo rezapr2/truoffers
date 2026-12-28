@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { BusinessStatus, VerificationLevel } from '../common/enums';
+import { OPEN_BUSINESS_STATUSES, VerificationLevel } from '../common/enums';
 import { NotificationsService } from '../platform/notifications.service';
 import { FetchFailedError } from '../scraper/safety/errors';
 import { SafeFetchService } from '../scraper/safety/safe-fetch.service';
@@ -57,7 +57,7 @@ export class OrderLinksService {
   private due(now: Date) {
     const before = (days: number) => new Date(now.getTime() - days * DAY);
     return {
-      status: { $in: [BusinessStatus.ACTIVE, BusinessStatus.PENDING] },
+      status: { $in: OPEN_BUSINESS_STATUSES },
       verificationLevel: { $gte: VerificationLevel.CLAIM_PENDING },
       orderUrl: { $exists: true, $nin: [null, ''] },
       isFoodbellClient: { $ne: true },

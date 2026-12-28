@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Module, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsMongoId, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsMongoId, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import type { Response } from 'express';
 import { AuthModule } from '../auth/auth.module';
 import { BusinessesModule } from '../businesses/businesses.module';
@@ -77,6 +77,19 @@ class HygienePickDto {
 
 class ReasonDto {
   @IsString() @MinLength(3) @MaxLength(1000) reason: string;
+}
+
+class UnpublishDto {
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
+
+class UnpublishManyDto extends UnpublishDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsMongoId({ each: true }) ids: string[];
+}
+
+class PublishDto {
+  // Who at the takeaway agreed to be listed, and how: the only record of it
+  @IsString() @MinLength(3) @MaxLength(500) confirmation: string;
 }
 
 class ResolutionDto {
@@ -222,6 +235,24 @@ export class AdminBusinessesController {
   @Delete(':id/hygiene')
   hygieneAutomatic(@Param('id') id: string) {
     return this.service.setHygiene(id, null);
+  }
+
+  @RequireCapability(Capability.BUSINESS_MANAGE)
+  @Post('unpublish')
+  unpublishMany(@Body() dto: UnpublishManyDto) {
+    return this.service.unpublishMany(dto.ids, dto.note);
+  }
+
+  @RequireCapability(Capability.BUSINESS_MANAGE)
+  @Post(':id/unpublish')
+  unpublish(@Param('id') id: string, @Body() dto: UnpublishDto) {
+    return this.service.unpublish(id, dto.note);
+  }
+
+  @RequireCapability(Capability.BUSINESS_MANAGE)
+  @Post(':id/publish')
+  publish(@Param('id') id: string, @Body() dto: PublishDto) {
+    return this.service.publish(id, dto.confirmation);
   }
 
   @RequireCapability(Capability.BUSINESS_SUSPEND)

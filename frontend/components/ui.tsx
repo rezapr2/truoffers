@@ -330,6 +330,7 @@ const STATUS: Record<string, [label: string, tone: keyof typeof PILL_TONES]> = {
   // Reports
   upheld: ['Upheld', 'bad'],
   // Businesses and users
+  unpublished: ['Unpublished', 'warn'],
   suspended: ['Suspended', 'bad'],
   archived: ['Archived', 'neutral'],
   banned: ['Banned', 'bad'],

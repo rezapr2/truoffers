@@ -18,6 +18,10 @@ administrator approves it or the business confirms it. Opening hours and the log
 they reach a listing already matched to the website, unless the business or an administrator has set
 them. A logo a person took off the listing is not taken again.
 
+A listing created from an import is *unpublished*: neither it nor its offers are on the public site or in
+the sitemap until the takeaway confirms. That is recorded either by the owner's approved claim or by an
+administrator, who has to note who confirmed and how.
+
 The robot only visits websites an administrator has authorised. It never visits:
 
 - marketplaces (Just Eat, Uber Eats, Deliveroo and similar);

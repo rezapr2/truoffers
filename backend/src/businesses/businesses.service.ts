@@ -22,6 +22,7 @@ import {
   BusinessSource,
   BusinessStatus,
   OfferStatus,
+  OPEN_BUSINESS_STATUSES,
   OPEN_CLAIM_STATUSES,
   PLAN_COUNTED_OFFER_STATUSES,
   PUBLIC_OFFER_STATUSES,
@@ -463,7 +464,7 @@ export class BusinessesService {
     }
     if (!or.length) return [];
     return this.businessModel
-      .find({ $or: or, status: { $in: [BusinessStatus.ACTIVE, BusinessStatus.PENDING] } })
+      .find({ $or: or, status: { $in: OPEN_BUSINESS_STATUSES } })
       .select('name slug town postcode address phone verificationLevel status')
       .limit(10)
       .lean();

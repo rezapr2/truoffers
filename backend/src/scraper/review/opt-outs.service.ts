@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { BusinessStatus } from '../../common/enums';
+import { BusinessStatus, CLAIMABLE_BUSINESS_STATUSES } from '../../common/enums';
 import { ACTIVE_IMPORT_JOB_STATUSES, AuditAction, DomainAuthorisationStatus, OptOutSource } from '../../common/scraper.enums';
 import { dropCollectedHours } from '../../opening-hours/collected-hours';
 import { dropWebsiteLogos } from '../../common/website-logo';
@@ -89,20 +89,25 @@ export class OptOutsService {
     const logosRemoved = await dropWebsiteLogos(this.businesses, this.storage, { _id: { $in: linked } });
     const builderOutput = await this.retention.redactTemplateExamplesFor(sites.map((s) => s.domain));
 
-    // Listings that exist only because of the import are hidden until an admin reviews them.
-    const hidden = await this.businesses.updateMany(
-      { 'importSource.scrapedWebsiteRef': { $in: siteIds }, ownerId: { $exists: false }, status: BusinessStatus.ACTIVE },
-      { $set: { status: BusinessStatus.SUSPENDED } },
-    );
+    // Listings that exist only because of the import are hidden until an admin reviews them. Unpublished ones too, so
+    // nobody publishes a takeaway that asked not to be here.
+    let listingsHidden = 0;
+    for (const status of CLAIMABLE_BUSINESS_STATUSES) {
+      const hidden = await this.businesses.updateMany(
+        { 'importSource.scrapedWebsiteRef': { $in: siteIds }, ownerId: { $exists: false }, status },
+        { $set: { status: BusinessStatus.SUSPENDED, suspendedFrom: status } },
+      );
+      listingsHidden += hidden.modifiedCount;
+    }
 
     await this.audit.record({
       action: input.source === OptOutSource.PUBLIC_FORM ? AuditAction.REMOVAL_REQUESTED : AuditAction.OPT_OUT_ADDED,
       targetType: 'DomainOptOut',
       targetId: optOut._id,
-      after: { domain, websites: sites.map((s) => s.domain), offersRemoved: removal.removed, listingsHidden: hidden.modifiedCount, logosRemoved, ...builderOutput },
+      after: { domain, websites: sites.map((s) => s.domain), offersRemoved: removal.removed, listingsHidden, logosRemoved, ...builderOutput },
       note: input.reason,
     });
-    return { optOut, websites: sites.length, offersRemoved: removal.removed, listingsHidden: hidden.modifiedCount };
+    return { optOut, websites: sites.length, offersRemoved: removal.removed, listingsHidden };
   }
 
   // Public form: resolves the listing to its source domain; responds the same whether or not it exists.

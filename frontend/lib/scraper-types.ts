@@ -50,6 +50,7 @@ export interface BusinessRef {
   postcode?: string;
   phone?: string;
   town?: string;
+  status?: string;
   verificationStatus?: string;
   ownerId?: string;
 }
@@ -628,7 +629,7 @@ export interface ClaimInvitation {
 }
 
 export interface OutreachCandidate {
-  business: { _id: string; name: string; slug: string; town?: string; postcode?: string; phone?: string; website?: string };
+  business: { _id: string; name: string; slug: string; status: string; town?: string; postcode?: string; phone?: string; website?: string };
   offers: number;
   offerTitles: string[];
   domain?: string;

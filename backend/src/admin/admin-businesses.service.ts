@@ -6,6 +6,7 @@ import {
   BusinessMemberRole,
   BusinessSource,
   BusinessStatus,
+  goesLiveWhenVerified,
   OfferStatus,
   PLAN_GRANTING_STATUSES,
   Role,
@@ -46,6 +47,9 @@ export interface BusinessQuery {
 }
 
 const PAGE_SIZE = 30;
+
+/** For the saves that change a listing's status: an old listing with something else missing must still go through. */
+const CHANGED_ONLY = { validateModifiedOnly: true };
 
 /** Spec T6.1 / "Businesses" module. */
 @Injectable()
@@ -174,16 +178,16 @@ export class AdminBusinessesService {
 
   async setLevel(id: string, level: VerificationLevel, note?: string) {
     const business = await this.load(id);
-    const before = business.verificationLevel;
+    const before = { verificationLevel: business.verificationLevel, status: business.status };
     business.verificationLevel = level;
     if (level >= VerificationLevel.VERIFIED && !business.verifiedAt) {
       const now = new Date();
       business.verifiedAt = now;
       business.reverificationDueAt = new Date(new Date(now).setMonth(now.getMonth() + 12));
     }
-    if (level >= VerificationLevel.VERIFIED && business.status === BusinessStatus.PENDING) business.status = BusinessStatus.ACTIVE;
-    await business.save();
-    await this.audit.record({ action: 'business.level_set', targetType: 'Business', targetId: business._id, before: { verificationLevel: before }, after: { verificationLevel: level }, note });
+    if (level >= VerificationLevel.VERIFIED && goesLiveWhenVerified(before.status, before.verificationLevel)) business.status = BusinessStatus.ACTIVE;
+    await business.save(CHANGED_ONLY);
+    await this.audit.record({ action: 'business.level_set', targetType: 'Business', targetId: business._id, before, after: { verificationLevel: level, status: business.status }, note });
     return business;
   }
 
@@ -233,16 +237,63 @@ export class AdminBusinessesService {
     return { entry };
   }
 
+  /**
+   * Changes the status alone, and only from `from`; null when it is something else. Not a save of the whole listing:
+   * that fails on an old one with something else missing, which must not keep it on the site.
+   */
+  private switchStatus(id: string, from: BusinessStatus, to: BusinessStatus) {
+    return Types.ObjectId.isValid(id) ? this.businesses.findOneAndUpdate({ _id: id, status: from }, { $set: { status: to } }, { new: true }) : null;
+  }
+
+  /**
+   * Takes a listing and its offers off the site until the takeaway confirms it wants to be there. Nothing is deleted,
+   * and unlike a suspended listing its owner can still claim it.
+   */
+  async unpublish(id: string, note?: string) {
+    const business = await this.switchStatus(id, BusinessStatus.ACTIVE, BusinessStatus.UNPUBLISHED);
+    if (!business) throw new BadRequestException(`This listing is ${(await this.load(id)).status}, so it is not on the site`);
+    await this.audit.record({ action: 'business.unpublished', targetType: 'Business', targetId: business._id, before: { status: BusinessStatus.ACTIVE }, after: { status: business.status }, note });
+    await this.notifications.notifyBusiness(business._id, {
+      type: 'business_unpublished',
+      title: `${business.name} is off the site for now`,
+      body: 'Customers can’t see your listing or its offers. Contact us to put it back.',
+      link: '/dashboard/support',
+    });
+    return business;
+  }
+
+  /** The same for several at once. Those not on the site are left as they are. */
+  async unpublishMany(ids: string[], note?: string) {
+    const live = await this.businesses.find({ _id: { $in: ids }, status: BusinessStatus.ACTIVE }).distinct('_id');
+    for (const id of live) await this.unpublish(String(id), note);
+    return { unpublished: live.length, skipped: new Set(ids).size - live.length };
+  }
+
+  /** Puts an unpublished listing and its live offers on the site. `confirmation`: who at the takeaway agreed, and how. */
+  async publish(id: string, confirmation: string) {
+    const business = await this.switchStatus(id, BusinessStatus.UNPUBLISHED, BusinessStatus.ACTIVE);
+    if (!business) throw new BadRequestException(`This listing is ${(await this.load(id)).status}, not unpublished`);
+    await recountActiveOffers(this.offers, this.businesses, business._id);
+    await this.audit.record({ action: 'business.published', targetType: 'Business', targetId: business._id, before: { status: BusinessStatus.UNPUBLISHED }, after: { status: business.status }, note: confirmation });
+    await this.notifications.notifyBusiness(business._id, {
+      type: 'business_published',
+      title: `${business.name} is on the site`,
+      body: 'Customers can see your listing and its live offers.',
+      link: '/dashboard',
+    });
+    return business;
+  }
+
   /** Suspended listings and their offers disappear from the site; the owner keeps dashboard access. */
   async suspend(id: string, reason: string) {
     const business = await this.load(id);
     if (business.status === BusinessStatus.SUSPENDED) throw new BadRequestException('Already suspended');
     const before = business.status;
-    business.set({ status: BusinessStatus.SUSPENDED, suspendedAt: new Date(), suspensionReason: reason });
+    business.set({ status: BusinessStatus.SUSPENDED, suspendedFrom: before, suspendedAt: new Date(), suspensionReason: reason });
     if (business.suspensionReview && !business.suspensionReview.resolvedAt) {
       business.set({ 'suspensionReview.resolvedAt': new Date(), 'suspensionReview.resolution': 'suspended' });
     }
-    await business.save();
+    await business.save(CHANGED_ONLY);
     await this.audit.record({ action: 'business.suspended', targetType: 'Business', targetId: business._id, before: { status: before }, after: { status: business.status }, note: reason });
     await this.notifications.notifyBusiness(business._id, {
       type: 'business_suspended',
@@ -256,8 +307,9 @@ export class AdminBusinessesService {
   async unsuspend(id: string) {
     const business = await this.load(id);
     if (business.status !== BusinessStatus.SUSPENDED) throw new BadRequestException('This business is not suspended');
-    business.set({ status: BusinessStatus.ACTIVE, suspendedAt: undefined, suspensionReason: undefined });
-    await business.save();
+    const status = business.suspendedFrom === BusinessStatus.UNPUBLISHED ? BusinessStatus.UNPUBLISHED : BusinessStatus.ACTIVE;
+    business.set({ status, suspendedFrom: undefined, suspendedAt: undefined, suspensionReason: undefined });
+    await business.save(CHANGED_ONLY);
     await recountActiveOffers(this.offers, this.businesses, business._id);
     await this.audit.record({ action: 'business.unsuspended', targetType: 'Business', targetId: business._id, before: { status: BusinessStatus.SUSPENDED }, after: { status: business.status } });
     return business;
@@ -368,6 +420,8 @@ export class AdminBusinessesService {
     }
     target.verificationLevel = Math.max(target.verificationLevel, source.verificationLevel);
     target.isFoodbellClient = target.isFoodbellClient || source.isFoodbellClient;
+    // The same takeaway, already on the site: merging must not take it off
+    if (source.status === BusinessStatus.ACTIVE && target.status === BusinessStatus.UNPUBLISHED) target.status = BusinessStatus.ACTIVE;
     await target.save();
 
     source.set({ status: BusinessStatus.ARCHIVED, mergedInto: target._id, members: [], ownerId: undefined, featured: false, activeOfferCount: 0 });
@@ -375,7 +429,7 @@ export class AdminBusinessesService {
     source.set({ nameNormalized: undefined, postcodeCanonical: undefined });
     await source.save();
     await recountActiveOffers(this.offers, this.businesses, target._id);
-    await this.audit.record({ action: 'business.merged', targetType: 'Business', targetId: target._id, after: { mergedFrom: String(source._id), ...moved } });
+    await this.audit.record({ action: 'business.merged', targetType: 'Business', targetId: target._id, after: { mergedFrom: String(source._id), status: target.status, ...moved } });
     await this.audit.record({ action: 'business.merged_into', targetType: 'Business', targetId: source._id, after: { mergedInto: String(target._id) } });
     return { target, moved };
   }

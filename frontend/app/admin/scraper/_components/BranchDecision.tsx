@@ -63,10 +63,11 @@ export default function BranchDecision({
     }
   }
 
+  // The admin list, not the public directory: imported listings are unpublished until the takeaway confirms
   async function findListings(e: React.FormEvent) {
     e.preventDefault();
-    const found = await run(() => api<{ items: Business[] }>(`/businesses?q=${encodeURIComponent(search)}&limit=8`));
-    if (found) setResults(found.items);
+    const found = await run(() => api<{ items: Business[] }>(`/admin/businesses?q=${encodeURIComponent(search)}`));
+    if (found) setResults(found.items.slice(0, 8));
   }
 
   const detail = [extracted.address, extracted.postcode, extracted.telephone].filter(Boolean).join(' · ');
@@ -94,11 +95,12 @@ export default function BranchDecision({
       {current && (
         <div className="text-sm font-semibold">
           Linked to{' '}
-          <Link href={`/takeaway/${current.slug}`} target="_blank" className="font-extrabold hover:text-primary">
+          <Link href={`/admin/businesses?open=${current._id}`} target="_blank" className="font-extrabold hover:text-primary">
             {current.name}
           </Link>{' '}
           <span className="text-muted">{[current.postcode, current.phone].filter(Boolean).join(' · ')}</span>
           {branch.matchSignals.length > 0 && <span className="text-muted"> · matched on {branch.matchSignals.join(', ')}</span>}
+          {current.status === 'unpublished' && <div className="text-[13px] text-muted">Not on the site yet: offers you approve show once the takeaway confirms and the listing is published.</div>}
         </div>
       )}
 
@@ -151,6 +153,7 @@ export default function BranchDecision({
             <div key={b._id} className="flex items-center justify-between gap-3 flex-wrap bg-surface rounded-xl px-4 py-2.5 text-sm font-semibold">
               <span>
                 <span className="font-extrabold">{b.name}</span> · {[b.postcode, b.phone, b.town].filter(Boolean).join(' · ')}
+                {b.status !== 'active' && <span className="text-muted"> · {b.status}</span>}
               </span>
               <button disabled={busy} className={btn.good} onClick={() => decide({ action: 'attach', businessId: b._id })}>
                 Attach
@@ -193,7 +196,7 @@ export default function BranchDecision({
           <CuisinePicker categories={categories} matches={cuisines} selected={selectedCuisines} onChange={setPickedCuisines} />
           <div className="md:col-span-2 flex items-center gap-3 flex-wrap">
             <button disabled={busy} className={btn.dark}>Create unclaimed listing and link it</button>
-            <span className="text-[12px] font-semibold text-muted">Pre-filled from the website. Check the details first.</span>
+            <span className="text-[12px] font-semibold text-muted">Pre-filled from the website. Check the details first. It stays off the site until the takeaway confirms.</span>
           </div>
         </form>
       )}

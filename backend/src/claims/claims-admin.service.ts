@@ -11,6 +11,8 @@ import {
   ClaimKind,
   ClaimRejectReason,
   ClaimStatus,
+  goesLiveWhenVerified,
+  OPEN_BUSINESS_STATUSES,
   Role,
   STAFF_ROLES,
   VerificationLevel,
@@ -277,7 +279,7 @@ export class ClaimsAdminService {
       disputeClaimId: undefined,
       trustScore: Math.min(100, (business.trustScore ?? 0) + (claim.kind === ClaimKind.REVERIFICATION ? 0 : 20)),
     });
-    if (business.status === BusinessStatus.PENDING) business.status = BusinessStatus.ACTIVE;
+    if (goesLiveWhenVerified(before.status, before.verificationLevel)) business.status = BusinessStatus.ACTIVE;
     // The rating itself is read from the register within minutes (HygieneService). An admin's own pick stays.
     if (claim.fhrsMatch && claim.fhrs?.fhrsId && claim.fhrs.fhrsId !== business.fhrsId && !business.fhrsPickedPostcode) business.fhrsId = claim.fhrs.fhrsId;
     business.markModified('members');
@@ -332,7 +334,7 @@ export class ClaimsAdminService {
   async foodbellHold(claim: ClaimDocument, business: BusinessDocument, store: TakeawayDetails): Promise<FoodbellHold | null> {
     if (claim.status === ClaimStatus.DISPUTED || business.frozen) return 'disputed';
     if (![ClaimStatus.DRAFT, ClaimStatus.PENDING, ClaimStatus.INFO_REQUESTED].includes(claim.status)) return 'closed';
-    if (![BusinessStatus.ACTIVE, BusinessStatus.PENDING].includes(business.status)) return 'listing_not_active';
+    if (!OPEN_BUSINESS_STATUSES.includes(business.status)) return 'listing_not_active';
     const otherOwner = business.members.some((m) => m.role === BusinessMemberRole.OWNER && String(m.userId) !== String(claim.userId));
     if (otherOwner && claim.kind !== ClaimKind.REVERIFICATION) return 'other_owner';
     if (!sameTakeaway(store, business)) return 'details_differ';
