@@ -264,7 +264,7 @@ export class CampaignsService {
         label,
         subject: prefix + this.personalise(campaign.subject, user, settings.siteName),
         body,
-        unsubscribeUrl: campaign.kind === 'marketing' ? unsubscribeLink(String(user._id), 'email') : undefined,
+        ...(campaign.kind === 'marketing' ? { unsubscribeUrl: unsubscribeLink(String(user._id), 'email'), oneClickUrl: unsubscribeLink(String(user._id), 'email', true) } : {}),
       });
       outcome.email = result.status === 'failed' ? 'failed' : 'sent';
     }

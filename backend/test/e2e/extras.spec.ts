@@ -10,6 +10,7 @@ import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { unsubscribeLink } from '../../src/campaigns/campaigns.service';
 import { BusinessMemberRole, Role, VerificationLevel } from '../../src/common/enums';
+import { EmailService } from '../../src/platform/email.service';
 import { textOptOut } from '../../src/platform/text-opt-out';
 import { deriveBusinessIdentity } from '../../src/common/business-identity';
 import { Business } from '../../src/schemas/business.schema';
@@ -194,6 +195,8 @@ describe('Blog, support, campaigns and account', () => {
       .send({ name: 'Curry week', kind: 'marketing', channels: { email: true, sms: true, inApp: true }, audience, subject: 'Curry week, {{name}}', body: 'Hi {{name}}, 20% off curries this week.', smsBody: 'Curry week: 20% off.', link: '/offers' })
       .expect(201);
     const id = created.body._id;
+    // The email log doesn't keep headers, so read them on their way to the provider
+    const delivered = jest.spyOn(app.get(EmailService, { strict: false }) as unknown as { deliver(email: { to: string; headers?: Record<string, string> }): Promise<unknown> }, 'deliver');
     await request(http).post(`/api/admin/campaigns/${id}/schedule`).set(as('admin')).send({}).expect(201);
 
     let campaign: { status: string; recipients: number; email: { sent: number; skipped: number }; sms: { sent: number; skipped: number }; inApp: { sent: number } } | undefined;
@@ -210,14 +213,20 @@ describe('Blog, support, campaigns and account', () => {
     const texts = await emails.find({ template: `campaign:${id}`, subject: 'SMS' }).lean();
     expect(texts.map((t) => [t.to, t.body])).toEqual([['+447911123456', `Curry week: 20% off.${textOptOut(String(ids.optedIn), 'marketing')}`]]);
     expect(sent[0].subject).toBe('Curry week, optedIn');
-    expect(sent[0].body).toContain('Unsubscribe: ');
+    expect(sent[0].body).toContain(`Unsubscribe: ${unsubscribeLink(String(ids.optedIn), 'email')}`);
     expect(await notifications.countDocuments({ type: 'campaign' })).toBe(2);
     await request(http).patch(`/api/admin/campaigns/${id}`).set(as('admin')).send({ name: 'changed' }).expect(400);
 
-    // The link from the email turns the consent off without signing in; a forged one doesn't.
-    const link = new URL(unsubscribeLink(String(ids.optedIn), 'email', true));
+    // Mail providers' unsubscribe button posts a form to the header's address, which must be the API: the page the
+    // body links to needs a browser. It turns the consent off without signing in; a forged link doesn't.
+    const headers = delivered.mock.calls.find(([email]) => email.to === 'in@extras.test')?.[0].headers;
+    delivered.mockRestore();
+    expect(headers).toEqual({ 'List-Unsubscribe': `<${unsubscribeLink(String(ids.optedIn), 'email', true)}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
+    const button = new URL(headers!['List-Unsubscribe'].slice(1, -1));
+    expect(button.pathname).toBe('/api/users/unsubscribe');
     await request(http).post(`/api/users/unsubscribe?u=${ids.optedIn}&c=email&s=forged-signature-forged-signature`).expect(400);
-    await request(http).post(`/api/users/unsubscribe${link.search}`).send('List-Unsubscribe=One-Click').set('Content-Type', 'application/x-www-form-urlencoded').expect(200);
+    expect((await users.findById(ids.optedIn).lean())?.marketingEmails).toBe(true);
+    await request(http).post(`${button.pathname}${button.search}`).send('List-Unsubscribe=One-Click').set('Content-Type', 'application/x-www-form-urlencoded').expect(200);
     expect((await users.findById(ids.optedIn).lean())?.marketingEmails).toBe(false);
     const after = await request(http).post('/api/admin/campaigns/preview').set(as('admin')).send({ kind: 'marketing', audience }).expect(201);
     expect(after.body.email).toBe(0);
