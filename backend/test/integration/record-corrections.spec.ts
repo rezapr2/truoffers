@@ -1,0 +1,53 @@
+import mongoose from 'mongoose';
+import { correctRecords } from '../../src/scripts/record-corrections';
+import { connectTestMongo, disconnectTestMongo, resetTestMongo } from '../helpers/mongo';
+
+describe('correcting the live records found wrong', () => {
+  const id = (hex: string) => new mongoose.Types.ObjectId(hex);
+  const garlicBread = id('6a5f509824811ec91a7ccc12');
+  const burgers = id('6a5f509824811ec91a7ccc10');
+  const collection = id('6a5f509824811ec91a7ccc13');
+  const bearwood = id('6b252f6cd5daad53512f909a');
+  const spiceFusion = id('6b258b7a59890f227878d3f2');
+  const db = () => mongoose.connection.db!;
+  const offer = (_id: mongoose.Types.ObjectId) => db().collection('offers').findOne({ _id });
+  const business = (_id: mongoose.Types.ObjectId) => db().collection('businesses').findOne({ _id });
+
+  beforeAll(connectTestMongo);
+  beforeEach(async () => {
+    await resetTestMongo();
+    // As the public API showed them: no days or hours, and both order types
+    await db().collection('offers').insertMany([
+      { _id: garlicBread, title: 'Free garlic bread on Tuesdays', slug: 'a', collection: true, delivery: true },
+      { _id: burgers, title: '2 for 1 on all burgers Mon–Wed', slug: 'b', eligibleWeekdays: [], collection: true, delivery: true },
+      { _id: collection, title: '10% off collection before 5pm', slug: 'c', collection: true, delivery: true },
+    ]);
+    await db().collection('businesses').insertMany([
+      { _id: bearwood, name: 'Bearwood Pizza', slug: 'bearwood-pizza', town: 'Smethwick S' },
+      { _id: spiceFusion, name: 'Spice Fusion', slug: 'spice-fusion', address: '31 Langley High St' },
+    ]);
+  });
+  afterAll(disconnectTestMongo);
+
+  it('gives each the days, hours, order types or town it was missing', async () => {
+    expect(await correctRecords(db())).toBe(5);
+    expect(await offer(garlicBread)).toMatchObject({ eligibleWeekdays: ['tue'], collection: true, delivery: true });
+    expect(await offer(burgers)).toMatchObject({ eligibleWeekdays: ['mon', 'tue', 'wed'], collection: true, delivery: false, orderTypes: ['collection'] });
+    expect(await offer(collection)).toMatchObject({ dailyStartTime: '11:30', dailyEndTime: '17:00', collection: true, delivery: false, orderTypes: ['collection'] });
+    expect((await business(bearwood))?.town).toBe('Smethwick');
+    expect((await business(spiceFusion))?.town).toBe('Oldbury');
+    expect(await correctRecords(db())).toBe(0);
+  });
+
+  it('leaves a record alone that was edited since', async () => {
+    await db().collection('offers').updateOne({ _id: burgers }, { $set: { eligibleWeekdays: ['thu'] } });
+    await db().collection('offers').updateOne({ _id: collection }, { $set: { title: '10% off collection' } });
+    await db().collection('businesses').updateOne({ _id: bearwood }, { $set: { town: 'Bearwood' } });
+    await db().collection('businesses').updateOne({ _id: spiceFusion }, { $set: { town: 'Halesowen' } });
+    expect(await correctRecords(db())).toBe(1);
+    expect(await offer(burgers)).toMatchObject({ eligibleWeekdays: ['thu'], delivery: true });
+    expect((await offer(collection))?.dailyEndTime).toBeUndefined();
+    expect((await business(bearwood))?.town).toBe('Bearwood');
+    expect((await business(spiceFusion))?.town).toBe('Halesowen');
+  });
+});
