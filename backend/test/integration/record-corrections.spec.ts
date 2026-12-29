@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { correctRecords } from '../../src/scripts/record-corrections';
+import { ADDRESS_CORRECTIONS, correctRecords } from '../../src/scripts/record-corrections';
 import { connectTestMongo, disconnectTestMongo, resetTestMongo } from '../helpers/mongo';
 
 describe('correcting the live records found wrong', () => {
@@ -37,6 +37,23 @@ describe('correcting the live records found wrong', () => {
     expect((await business(bearwood))?.town).toBe('Smethwick');
     expect((await business(spiceFusion))?.town).toBe('Oldbury');
     expect(await correctRecords(db())).toBe(0);
+  });
+
+  it('corrects the wrong addresses, once', async () => {
+    const [chicken, stanley, santinos] = ['6b252f8cd5daad53512f913f', '6b1bc2081d9bbd18e3cc0fd4', '6b1aacffaa82a8a255491ea5'].map(id);
+    await db().collection('businesses').updateOne({ _id: bearwood }, { $set: { address: '609 Bearwood Road, Smethwick S' } });
+    await db().collection('businesses').insertMany([
+      { _id: chicken, slug: 'uk-fried-chicken', address: '96 Weoley Castle Road, Birmingham Halal Food', town: 'Birmingham' },
+      // Edited since
+      { _id: stanley, slug: 'stanley-fish-bar', address: '20 Stanley Rd', town: 'Oldbury' },
+      { _id: santinos, slug: 'santinos', address: 'Unit 9b Preimer Trading Estate, preimer trading estate, Darthmouth Middleway, Darthmouth Middleway', town: 'Darthmouth Middleway' },
+    ]);
+    expect(await correctRecords(db(), ADDRESS_CORRECTIONS)).toBe(3);
+    expect((await business(bearwood))?.address).toBe('609 Bearwood Road');
+    expect((await business(chicken))?.address).toBe('96 Weoley Castle Road');
+    expect((await business(stanley))?.address).toBe('20 Stanley Rd');
+    expect(await business(santinos)).toMatchObject({ address: 'Unit 9b Premier Trading Estate, Dartmouth Middleway', town: 'Birmingham' });
+    expect(await correctRecords(db(), ADDRESS_CORRECTIONS)).toBe(0);
   });
 
   it('leaves a record alone that was edited since', async () => {

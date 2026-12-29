@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 
 /*
  * Live records found to be wrong on 28 December 2026 (migrate-mvp.ts, step 9d). The offers' words limit them to some
- * days or hours, but their fields said every day and any time, which their page and card repeated.
+ * days or hours, but their fields said every day and any time, which their page and card repeated. The addresses came
+ * later (step 9e): the website cleans up how one is written, but can't tell that part of it is wrong.
  */
 
 interface Correction {
@@ -38,10 +39,27 @@ export const RECORD_CORRECTIONS: Correction[] = [
   { collection: 'businesses', id: '6b258b7a59890f227878d3f2', was: { town: NOT_SET, address: /^31 Langley High St/ }, set: { town: 'Oldbury' } },
 ];
 
+// As the Food Standards Agency's register has them, by its entry's number
+export const ADDRESS_CORRECTIONS: Correction[] = [
+  // Bearwood Pizza (1709332): "Smethwick S" was cut from "Smethwick" and what followed
+  { collection: 'businesses', id: '6b252f6cd5daad53512f909a', was: { address: '609 Bearwood Road, Smethwick S' }, set: { address: '609 Bearwood Road' } },
+  // UK Fried Chicken & Grill (the listing's own register entry): a heading of its website was read as part of the address
+  { collection: 'businesses', id: '6b252f8cd5daad53512f913f', was: { address: '96 Weoley Castle Road, Birmingham Halal Food' }, set: { address: '96 Weoley Castle Road' } },
+  // Stanley Fish Bar (1716528, at the same number and postcode): its name stood where the road should
+  { collection: 'businesses', id: '6b1bc2081d9bbd18e3cc0fd4', was: { address: '20 Stanley Fish Bar, Oldbury' }, set: { address: '20 Stanley Road' } },
+  // Santinos Pizzeria (1748564): misspelt, and the road given as its town
+  {
+    collection: 'businesses',
+    id: '6b1aacffaa82a8a255491ea5',
+    was: { address: /^Unit 9b Preimer Trading Estate/, town: 'Darthmouth Middleway' },
+    set: { address: 'Unit 9b Premier Trading Estate, Dartmouth Middleway', town: 'Birmingham' },
+  },
+];
+
 /** How many of them were still wrong, and are put right. */
-export async function correctRecords(db: mongoose.mongo.Db): Promise<number> {
+export async function correctRecords(db: mongoose.mongo.Db, corrections = RECORD_CORRECTIONS): Promise<number> {
   let corrected = 0;
-  for (const { collection, id, was, set } of RECORD_CORRECTIONS) {
+  for (const { collection, id, was, set } of corrections) {
     const result = await db.collection(collection).updateOne({ ...was, _id: new mongoose.Types.ObjectId(id) }, { $set: set });
     corrected += result.modifiedCount;
   }
