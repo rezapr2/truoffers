@@ -65,3 +65,22 @@ export async function correctRecords(db: mongoose.mongo.Db, corrections = RECORD
   }
   return corrected;
 }
+
+const OLD_BADGE = '✓ TruOffers verified';
+const NEW_BADGE = '✓ Verified';
+
+/**
+ * The badge reads "✓ Verified" since 29 December 2026: the help page's question about it and the blog post that
+ * explains it quoted the old words. Only those words change, so anything else an admin has edited there stays.
+ */
+export async function correctBadgeWording(db: mongoose.mongo.Db): Promise<{ questions: number; posts: number }> {
+  const question = await db
+    .collection('sitecontents')
+    .updateOne({ key: 'faqs', 'value.question': `What does “${OLD_BADGE}” mean?` }, { $set: { 'value.$.question': `What does “${NEW_BADGE}” mean?` } });
+  const reworded = (field: string) => ({ $replaceAll: { input: `$${field}`, find: OLD_BADGE, replacement: NEW_BADGE } });
+  const post = await db.collection('blogposts').updateOne(
+    { slug: 'how-truoffers-verifies-takeaways', $or: [{ excerpt: { $regex: OLD_BADGE } }, { body: { $regex: OLD_BADGE } }] },
+    [{ $set: { excerpt: reworded('excerpt'), body: reworded('body'), updatedAt: '$$NOW' } }],
+  );
+  return { questions: question.modifiedCount, posts: post.modifiedCount };
+}

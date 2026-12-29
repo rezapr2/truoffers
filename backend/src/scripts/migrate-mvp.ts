@@ -26,6 +26,7 @@
  *     original text; the live ones that don't say what is free go to the moderators' queue (once).
  * 9d. Five live records that contradicted their own words, or had a wrong or missing town, are corrected (once).
  * 9e. Four takeaways' addresses that were wrong are corrected (once).
+ * 9f. The help page's question and the blog post about the badge quote it as it reads now, "✓ Verified" (once).
  * 10. Indexes for every new collection.
  */
 import 'reflect-metadata';
@@ -57,7 +58,7 @@ import { User, UserSchema } from '../schemas/user.schema';
 import { registrableDomain } from '../common/order-link';
 import { offerLinkFor } from '../scraper/lifecycle/offer-mapping';
 import { titleBackfillOf, unnamedCandidateFlags } from './offer-title-backfill';
-import { ADDRESS_CORRECTIONS, correctRecords, RECORD_CORRECTIONS } from './record-corrections';
+import { ADDRESS_CORRECTIONS, correctBadgeWording, correctRecords, RECORD_CORRECTIONS } from './record-corrections';
 import { comparableCuisine, cuisineSeoText, loadDotEnv, MVP_PLANS, STARTER_AREAS, STARTER_CUISINES, STARTER_BLOG_POSTS, STARTER_FAQS, STARTER_HELP_PAGES, SUPPLIER_PLANS } from '../seed/mvp-defaults';
 
 loadDotEnv();
@@ -384,6 +385,12 @@ async function main() {
 
   // 9e. The same, for addresses
   await once(db, 'address-corrections-v1', async () => `${await correctRecords(db, ADDRESS_CORRECTIONS)} of ${ADDRESS_CORRECTIONS.length} wrong address(es) corrected`);
+
+  // 9f. The badge used to read "✓ TruOffers verified"
+  await once(db, 'badge-wording-v1', async () => {
+    const { questions, posts } = await correctBadgeWording(db);
+    return `${questions} help question(s) and ${posts} blog post(s) quote the badge as it reads now`;
+  });
 
   // 10. Indexes (create only; nothing is dropped)
   const models: [string, Schema<any>][] = [

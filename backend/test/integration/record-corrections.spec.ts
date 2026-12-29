@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ADDRESS_CORRECTIONS, correctRecords } from '../../src/scripts/record-corrections';
+import { ADDRESS_CORRECTIONS, correctBadgeWording, correctRecords } from '../../src/scripts/record-corrections';
 import { connectTestMongo, disconnectTestMongo, resetTestMongo } from '../helpers/mongo';
 
 describe('correcting the live records found wrong', () => {
@@ -66,5 +66,23 @@ describe('correcting the live records found wrong', () => {
     expect((await offer(collection))?.dailyEndTime).toBeUndefined();
     expect((await business(bearwood))?.town).toBe('Bearwood');
     expect((await business(spiceFusion))?.town).toBe('Halesowen');
+  });
+
+  it('quotes the badge as it reads now, and keeps the rest of the text', async () => {
+    const slug = 'how-truoffers-verifies-takeaways';
+    const before = new Date('2026-10-07T07:10:00Z');
+    const other = { question: 'Do I need an account?', answer: 'No.' };
+    await db().collection('sitecontents').insertOne({ key: 'faqs', value: [other, { question: 'What does “✓ TruOffers verified” mean?', answer: 'Our team has checked. Edited.' }] });
+    await db().collection('blogposts').insertMany([
+      { slug, title: 'How TruOffers verifies takeaways', excerpt: 'What the “✓ TruOffers verified” badge means.', body: 'Edited.\n\n“✓ TruOffers verified” means checked.', updatedAt: before },
+      { slug: 'another-post', excerpt: '', body: 'Nothing about it.', updatedAt: before },
+    ]);
+    expect(await correctBadgeWording(db())).toEqual({ questions: 1, posts: 1 });
+    expect((await db().collection('sitecontents').findOne({ key: 'faqs' }))?.value).toEqual([other, { question: 'What does “✓ Verified” mean?', answer: 'Our team has checked. Edited.' }]);
+    const post = await db().collection('blogposts').findOne({ slug });
+    expect(post).toMatchObject({ title: 'How TruOffers verifies takeaways', excerpt: 'What the “✓ Verified” badge means.', body: 'Edited.\n\n“✓ Verified” means checked.' });
+    expect(post?.updatedAt.getTime()).toBeGreaterThan(before.getTime());
+    expect((await db().collection('blogposts').findOne({ slug: 'another-post' }))?.updatedAt).toEqual(before);
+    expect(await correctBadgeWording(db())).toEqual({ questions: 0, posts: 0 });
   });
 });
