@@ -16,7 +16,9 @@ describe('listings for search engines', () => {
   let businesses: any;
   let offers: any;
   let areas: any;
+  let categories: any;
   let service: BusinessesService;
+  const cuisinePages = { minTakeaways: 5, towns: ['Birmingham'] };
   let n = 0;
 
   const listing = (fields: Record<string, unknown> = {}) => {
@@ -29,16 +31,21 @@ describe('listings for search engines', () => {
   beforeAll(async () => {
     await connectTestMongo();
     ({ businesses, offers } = testModels() as any);
-    if (!mongoose.models[Category.name]) mongoose.model(Category.name, CategorySchema as any);
+    categories = mongoose.models[Category.name] ?? mongoose.model(Category.name, CategorySchema as any);
     const menu = mongoose.models[MenuItem.name] ?? mongoose.model(MenuItem.name, MenuItemSchema as any);
     areas = mongoose.models[Area.name] ?? mongoose.model(Area.name, AreaSchema as any);
     const deps: unknown[] = [businesses, undefined, menu, offers];
+    deps[4] = categories;
     deps[8] = areas;
+    deps[13] = { get: async () => ({ cuisinePages }) };
     // Its last one: no takeaway is boosted here
     deps[BusinessesService.length - 1] = { live: async () => [] };
     service = new (BusinessesService as any)(...deps);
   });
-  beforeEach(resetTestMongo);
+  beforeEach(async () => {
+    await resetTestMongo();
+    Object.assign(cuisinePages, { minTakeaways: 5, towns: ['Birmingham'] });
+  });
   afterAll(disconnectTestMongo);
 
   it('serves the feed at /businesses/sitemap, not as a takeaway called "sitemap"', async () => {
@@ -163,6 +170,63 @@ describe('listings for search engines', () => {
     const oldbury = await service.list({ town: 'oldbury' });
     expect(oldbury.total).toBe(1);
     expect(oldbury).not.toHaveProperty('city');
+  });
+
+  describe('cuisine pages', () => {
+    let pizza: any;
+    let thai: any;
+    const inBirmingham = (fields: Record<string, unknown> = {}) => listing({ postcodeArea: 'B1', town: 'Birmingham', categories: [pizza._id], ...fields });
+
+    beforeEach(async () => {
+      [pizza, thai] = await categories.create([
+        { name: 'Pizza', slug: 'pizza' },
+        { name: 'Thai', slug: 'thai' },
+      ]);
+    });
+
+    it('has one for each cuisine with enough takeaways, with figures from public ones only', async () => {
+      await inBirmingham({ activeOfferCount: 2, categories: [pizza._id, thai._id] });
+      // In the city by postcode, as on its town page, and with the cuisine saved twice
+      await inBirmingham({ postcodeArea: 'B68', town: 'Oldbury', activeOfferCount: 3, categories: [pizza._id, pizza._id] });
+      for (let i = 0; i < 2; i++) await inBirmingham();
+      await inBirmingham({ status: 'suspended', activeOfferCount: 9 });
+      expect(await service.cuisinePages()).toEqual([]);
+      const fifth = await inBirmingham();
+      const page = { town: { name: 'Birmingham', slug: 'birmingham' }, cuisine: { name: 'Pizza', slug: 'pizza' }, count: 5, withOffers: 2, offers: 5, listed: true };
+      expect(await service.cuisinePages()).toEqual([page]);
+      expect(await service.cuisinePages('birmingham')).toEqual([page]);
+      expect(await service.cuisinePages('leeds')).toEqual([]);
+      // The page lists as many as it says, live offers first
+      const { items, total } = await service.list({ town: 'birmingham', category: 'pizza', sort: 'offers' });
+      expect(total).toBe(5);
+      expect(items.map((b) => b.activeOfferCount)).toEqual([3, 2, 0, 0, 0]);
+
+      // One closes: the page stays, unlisted
+      await businesses.updateOne({ _id: fifth._id }, { $set: { status: 'suspended' } });
+      expect(await service.cuisinePages()).toEqual([]);
+      expect(await service.cuisinePage('Birmingham', 'pizza')).toEqual({ ...page, count: 4, listed: false });
+    });
+
+    it('goes by the number and the towns in Settings', async () => {
+      await inBirmingham();
+      for (let i = 0; i < 2; i++) await inBirmingham({ postcodeArea: 'B70', town: 'West Bromwich', categories: [thai._id] });
+      const listed = async () => (await service.cuisinePages()).map((p) => `${p.town.slug}/${p.cuisine.slug} ${p.count}`);
+      expect(await listed()).toEqual([]);
+      cuisinePages.minTakeaways = 2;
+      expect(await listed()).toEqual(['birmingham/thai 2']);
+      cuisinePages.towns = ['west bromwich ', 'Birmingham'];
+      expect(await listed()).toEqual(['west-bromwich/thai 2', 'birmingham/thai 2']);
+      cuisinePages.towns = [];
+      expect(await listed()).toEqual([]);
+    });
+
+    it('has none for an unknown or hidden cuisine, or a town not in Settings', async () => {
+      await categories.create({ name: 'Hidden', slug: 'hidden', active: false });
+      await expect(service.cuisinePage('birmingham', 'nonsense')).rejects.toThrow('No such cuisine page');
+      await expect(service.cuisinePage('birmingham', 'hidden')).rejects.toThrow('No such cuisine page');
+      await expect(service.cuisinePage('leeds', 'pizza')).rejects.toThrow('No such cuisine page');
+      expect(await service.cuisinePage('birmingham', 'thai')).toMatchObject({ count: 0, listed: false });
+    });
   });
 
   it('finds towns by the hyphenated name in their address', () => {

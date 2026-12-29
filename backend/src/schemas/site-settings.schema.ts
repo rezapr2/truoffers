@@ -33,6 +33,15 @@ export class ModerationRules {
   @Prop({ default: true }) checkLinkDomain: boolean;
 }
 
+/** Pages for one cuisine in one town, /takeaways/{town}/{cuisine}. */
+@Schema({ _id: false })
+export class CuisinePageRules {
+  // Fewer takeaways than this and the page is noindex, out of the sitemap and not linked
+  @Prop({ default: 5 }) minTakeaways: number;
+  // Only these towns have cuisine pages
+  @Prop({ type: [String], default: () => ['Birmingham'] }) towns: string[];
+}
+
 /**
  * Secrets are stored encrypted (see platform/crypto.ts) and never sent back to the browser; the admin page
  * only learns whether each one is set. An environment variable of the same purpose is the fallback.
@@ -74,6 +83,8 @@ export class SiteSettings {
 
   @Prop({ type: ReportRules, default: () => ({}) }) reports: ReportRules;
   @Prop({ type: ModerationRules, default: () => ({}) }) moderation: ModerationRules;
+
+  @Prop({ type: CuisinePageRules, default: () => ({}) }) cuisinePages: CuisinePageRules;
 
   @Prop({ type: [String], default: () => [...DEFAULT_ORDERING_DOMAINS] }) knownOrderingDomains: string[];
 

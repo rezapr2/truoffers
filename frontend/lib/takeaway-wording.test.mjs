@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { aboutTakeaway, fullAddress, postalAddress } from './takeaway-wording.ts';
+import { aboutTakeaway, cuisinePageWording, fullAddress, postalAddress } from './takeaway-wording.ts';
 
 const pizza = {
   name: 'Me 2 You Pizza',
@@ -83,5 +83,32 @@ describe('the intro', () => {
   it('offers only what the takeaway does', () => {
     assert.match(about({ delivery: false }), /Birmingham, offering collection\.$/);
     assert.match(about({ delivery: false, collection: false }), /in Rednal, Birmingham\.$/);
+  });
+});
+
+describe('cuisine pages', () => {
+  const of = (cuisine, count = 9, withOffers = 6, offers = 14) => cuisinePageWording(cuisine, 'Birmingham', { count, withOffers, offers });
+
+  it('names the cuisine as it is said before "takeaways"', () => {
+    assert.equal(of('Pizza').title, 'Pizza Takeaways & Offers in Birmingham');
+    assert.equal(of('Burgers').title, 'Burger Takeaways & Offers in Birmingham');
+    assert.equal(of('Burgers').heading, 'Burger takeaways in Birmingham');
+    assert.equal(of('Fish & Chips').heading, 'Fish & Chips takeaways in Birmingham');
+    assert.equal(of('BBQ').heading, 'BBQ takeaways in Birmingham');
+    assert.equal(
+      of('Burgers').description,
+      'Compare burger takeaways and offers in Birmingham. See deals, opening hours and ratings, then order direct. Free to use.',
+    );
+    assert.match(of('Indian').description, /^Compare Indian takeaways/);
+  });
+
+  it('gives its figures as they are', () => {
+    assert.equal(of('Pizza').intro, 'TruOffers lists 9 pizza takeaways in Birmingham. 6 of them have a live offer right now, 14 offers in all. Order direct from the takeaway.');
+    assert.match(of('Pizza', 5, 1, 1).intro, /5 pizza takeaways in Birmingham\. 1 of them has a live offer right now, 1 offer in all\./);
+    assert.match(of('Pizza', 5, 5, 8).intro, /All of them have a live offer right now, 8 offers in all\./);
+    assert.match(of('Pizza', 5, 0, 0).intro, /None has a live offer right now\./);
+    assert.match(of('Pizza', 1, 1, 2).intro, /lists 1 pizza takeaway in Birmingham\. It has 2 live offers right now\./);
+    assert.match(of('Pizza', 1, 0, 0).intro, /It has no live offer right now\./);
+    assert.equal(of('Pizza', 0, 0, 0).intro, 'TruOffers lists no pizza takeaways in Birmingham right now.');
   });
 });

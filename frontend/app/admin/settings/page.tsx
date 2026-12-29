@@ -19,6 +19,7 @@ interface Settings {
   maintenanceMessage: string;
   reports: { autoHideThreshold: number; windowDays: number; strikeThreshold: number; strikeWindowDays: number };
   moderation: { bannedWords: string[]; maxDiscountPercent: number; checkLinkDomain: boolean };
+  cuisinePages: { minTakeaways: number; towns: string[] };
   knownOrderingDomains: string[];
   emailFrom: string;
   sesRegion?: string;
@@ -76,6 +77,7 @@ function SettingsForm() {
   const [draft, setDraft] = useState<Draft>({});
   const [secrets, setSecrets] = useState<Partial<Record<SecretName, string>>>({});
   const [domains, setDomains] = useState<string | null>(null);
+  const [cuisineTowns, setCuisineTowns] = useState<string | null>(null);
   // Keys to remove; an empty input otherwise means "keep the current key".
   const [cleared, setCleared] = useState<SecretName[]>([]);
 
@@ -93,11 +95,12 @@ function SettingsForm() {
     ...Object.entries(secrets).filter(([, v]) => v && v.trim()),
     ...cleared.map((name) => [name, '']),
   ]) as Partial<Record<SecretName, string>>;
-  const dirty = Object.keys(draft).length > 0 || Object.keys(secretPatch).length > 0 || domains !== null;
+  const dirty = Object.keys(draft).length > 0 || Object.keys(secretPatch).length > 0 || domains !== null || cuisineTowns !== null;
 
   const save = async () => {
     const body: Record<string, unknown> = { ...draft };
     if (domains !== null) body.knownOrderingDomains = domains.split(/[\n,]/).map((d) => d.trim()).filter(Boolean);
+    if (cuisineTowns !== null) body.cuisinePages = { ...s.cuisinePages, towns: cuisineTowns.split(/[\n,]/).map((t) => t.trim()).filter(Boolean) };
     if (Object.keys(secretPatch).length) body.secrets = secretPatch;
     const result = await action.run('save', () => api<Settings>('/admin/settings', { method: 'PATCH', body: JSON.stringify(body) }), 'Settings saved');
     if (result) {
@@ -106,6 +109,7 @@ function SettingsForm() {
       setSecrets({});
       setCleared([]);
       setDomains(null);
+      setCuisineTowns(null);
     }
   };
 
@@ -184,6 +188,26 @@ function SettingsForm() {
             </Field>
             <Field label="…within (days)">
               <input type="number" min={1} className={inputClass} value={s.reports.strikeWindowDays} onChange={(e) => set('reports', { ...s.reports, strikeWindowDays: num(e.target.value) })} />
+            </Field>
+          </div>
+        </Card>
+
+        <Card>
+          <SectionTitle>Cuisine pages</SectionTitle>
+          <p className="text-sm text-muted mb-5">Pages for search engines such as /takeaways/birmingham/pizza, linked from the town’s page.</p>
+          <div className="flex flex-col gap-4">
+            <Field label="Fewest takeaways" hint="A cuisine with fewer in the town is hidden from search engines, and leaves the sitemap and the town’s page, until it has enough again.">
+              <input
+                type="number"
+                min={1}
+                max={100}
+                className={inputClass}
+                value={s.cuisinePages.minTakeaways}
+                onChange={(e) => set('cuisinePages', { ...s.cuisinePages, minTakeaways: num(e.target.value) })}
+              />
+            </Field>
+            <Field label="Towns" hint="One per line. Only these towns have cuisine pages.">
+              <textarea rows={4} className={inputClass} value={cuisineTowns ?? s.cuisinePages.towns.join('\n')} onChange={(e) => setCuisineTowns(e.target.value)} />
             </Field>
           </div>
         </Card>

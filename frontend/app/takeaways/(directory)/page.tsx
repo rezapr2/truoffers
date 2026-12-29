@@ -5,10 +5,10 @@ import { serverLocation } from '@/lib/server-location';
 import type { Business, Category } from '@/lib/types';
 import BusinessCard from '@/components/BusinessCard';
 import PageHero from '@/components/PageHero';
-import CityLinks from './CityLinks';
-import DirectoryFilters from './DirectoryFilters';
-import PageLinks from './PageLinks';
-import { directoryHref, searchedPostcode, type DirectoryQuery } from './directory-query';
+import CityLinks from '../CityLinks';
+import DirectoryFilters from '../DirectoryFilters';
+import PageLinks from '../PageLinks';
+import { directoryHref, searchedPostcode, type DirectoryQuery } from '../directory-query';
 
 const SORTS = ['nearest', 'rating', 'offers'];
 

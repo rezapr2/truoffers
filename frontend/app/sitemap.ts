@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { serverApi } from '@/lib/server-api';
 import { offerHref } from '@/lib/offer-url';
-import { townsWithOffers, type CityOffers, type TownOffers } from '@/lib/town-url';
+import { cuisineHref, townsWithOffers, type CityOffers, type CuisinePage, type TownOffers } from '@/lib/town-url';
 import { SUPPLIERS_ENABLED } from '@/lib/features';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
@@ -26,11 +26,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: path === '' ? 1 : 0.8,
   }));
 
-  const [listings, cities, towns, help, blog] = await Promise.all([
+  const [listings, cities, towns, cuisines, help, blog] = await Promise.all([
     // Every takeaway and live offer: the directory and offer lists stop at 50 and 100
     serverApi<{ businesses: { slug: string; updatedAt?: string }[]; offers: { _id: string; slug?: string; updatedAt?: string }[] }>('/businesses/sitemap'),
     serverApi<CityOffers[]>('/businesses/cities'),
     serverApi<TownOffers[]>('/businesses/towns'),
+    // Only the ones with enough takeaways: the rest are noindex until they have them
+    serverApi<CuisinePage[]>('/businesses/cuisine-pages'),
     serverApi<{ slug: string }[]>('/content/help'),
     // Every live post (the paged /blog list stops at 12)
     serverApi<{ slug: string; updatedAt: string; tags: string[] }[]>('/blog/feed/all'),
@@ -64,5 +66,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
-  return [...staticPages, ...townPages, ...businessPages, ...offerPages, ...helpPages, ...blogPages];
+  const cuisinePages: MetadataRoute.Sitemap = (cuisines ?? []).map((page) => ({
+    url: `${SITE_URL}${cuisineHref(page)}`,
+    changeFrequency: 'daily',
+    priority: 0.7,
+  }));
+
+  return [...staticPages, ...townPages, ...cuisinePages, ...businessPages, ...offerPages, ...helpPages, ...blogPages];
 }

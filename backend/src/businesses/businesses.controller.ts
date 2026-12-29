@@ -66,6 +66,21 @@ export class BusinessesController {
     return this.service.towns();
   }
 
+  // Cuisines with enough takeaways for a page of their own in a town, /takeaways/{town}/{cuisine}: every town's for the
+  // website's sitemap.xml, or one town's for the links on its pages
+  @Public()
+  @Get('cuisine-pages')
+  cuisinePages(@Query('town') town?: string) {
+    return this.service.cuisinePages(town);
+  }
+
+  // One of those pages, with enough takeaways now or not
+  @Public()
+  @Get('cuisine-pages/:town/:cuisine')
+  cuisinePage(@Param('town') town: string, @Param('cuisine') cuisine: string) {
+    return this.service.cuisinePage(town, cuisine);
+  }
+
   // For the website's sitemap.xml: every public takeaway and live offer, unpaged
   @Public()
   @Get('sitemap')

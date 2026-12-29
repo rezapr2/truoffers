@@ -1,17 +1,20 @@
 'use client';
 
+import { Fragment } from 'react';
 import Link from 'next/link';
-import type { Business } from '@/lib/types';
+import type { Business, Category } from '@/lib/types';
+import { cuisineHref, type CuisinePage } from '@/lib/town-url';
 import { responsiveImage } from '@/lib/images';
 import FollowButton from './FollowButton';
 import GoogleReviewsLink from './GoogleReviewsLink';
 import VerifiedBadge, { FoodbellTag } from './VerifiedBadge';
 
-export default function BusinessCard({ business }: { business: Business }) {
+/** With `cuisinePages`, the cuisines that have a page of their own in the town being looked at link to it. */
+export default function BusinessCard({ business, cuisinePages = [] }: { business: Business; cuisinePages?: CuisinePage[] }) {
   const cuisines =
     Array.isArray(business.categories) && business.categories.length > 0 && typeof business.categories[0] === 'object'
-      ? (business.categories as { name: string }[]).map((c) => c.name).join(', ')
-      : '';
+      ? (business.categories as Category[])
+      : [];
   return (
     <div className="bg-card border border-line rounded-2xl p-6 flex gap-4 items-center min-w-0 hover:shadow-lg transition-shadow">
       <div className="w-16 h-16 flex-none rounded-full bg-sun-soft flex items-center justify-center font-display font-extrabold text-xl text-brand-deep overflow-hidden">
@@ -33,7 +36,21 @@ export default function BusinessCard({ business }: { business: Business }) {
           {business.name}
         </Link>
         <div className="text-[13px] font-semibold text-muted truncate">
-          {cuisines}
+          {cuisines.map((c, i) => {
+            const page = cuisinePages.find((p) => p.cuisine.slug === c.slug);
+            return (
+              <Fragment key={c.slug}>
+                {i > 0 && ', '}
+                {page ? (
+                  <Link href={cuisineHref(page)} className="underline decoration-line underline-offset-2 hover:text-primary">
+                    {c.name}
+                  </Link>
+                ) : (
+                  c.name
+                )}
+              </Fragment>
+            );
+          })}
           {business.town ? ` · ${business.town} ${business.postcodeArea ?? ''}` : ''}
         </div>
         <div className="flex gap-2.5 mt-1.5 text-[13px] font-bold flex-wrap items-center">

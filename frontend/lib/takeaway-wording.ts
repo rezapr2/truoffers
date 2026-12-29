@@ -119,6 +119,29 @@ function asKind(cuisine: string): string {
   return [...said, ONE_OF[last] ?? last.replace(/([^aius])s$/, '$1')].join(' ');
 }
 
+/** What a cuisine's page in a town says about itself, from its name and its figures now. */
+export function cuisinePageWording(cuisine: string, town: string, { count, withOffers, offers }: { count: number; withOffers: number; offers: number }) {
+  const kind = asKind(cuisine);
+  const last = kind.split(' ').at(-1)!;
+  // Spelt as the site spells it, but for the plural: "Burgers" → "Burger", "Fish & Chips" stays
+  const name = [...cuisine.trim().split(/\s+/).slice(0, -1), last[0].toUpperCase() + last.slice(1)].join(' ');
+  const many = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`;
+  const deals = !offers
+    ? 'None has a live offer right now.'
+    : count === 1
+      ? `It has ${many(offers, 'live offer')} right now.`
+      : `${withOffers === count ? 'All' : withOffers} of them ${withOffers === 1 ? 'has' : 'have'} a live offer right now, ${many(offers, 'offer')} in all.`;
+  return {
+    name,
+    title: `${name} Takeaways & Offers in ${town}`,
+    description: `Compare ${kind} takeaways and offers in ${town}. See deals, opening hours and ratings, then order direct. Free to use.`,
+    heading: `${name} takeaways in ${town}`,
+    intro: count
+      ? `TruOffers lists ${many(count, `${kind} takeaway`)} in ${town}. ${count === 1 && !offers ? 'It has no live offer right now.' : deals} Order direct from the takeaway.`
+      : `TruOffers lists no ${kind} takeaways in ${town} right now.`,
+  };
+}
+
 const listOf = (items: string[]) => [items.slice(0, -1).join(', '), items.at(-1)].filter(Boolean).join(' and ');
 
 /**

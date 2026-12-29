@@ -2,11 +2,12 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cache } from 'react';
 import { serverApi } from '@/lib/server-api';
-import { townHref, townSlug } from '@/lib/town-url';
+import { townHref, townSlug, type CuisinePage } from '@/lib/town-url';
 import type { Business } from '@/lib/types';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import BusinessCard from '@/components/BusinessCard';
 import HelpBody from '@/components/HelpBody';
+import CuisineLinks from '../CuisineLinks';
 import PageLinks from '../PageLinks';
 
 // A city has every takeaway with its postcodes; any other town has those whose address names it. A city set up in
@@ -56,7 +57,12 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 export default async function TownPage({ params, searchParams }: Props) {
   const { town } = await params;
-  const { area, data, title } = await loadTown(town, pageNumber((await searchParams).page));
+  const page = pageNumber((await searchParams).page);
+  const [{ area, data, title }, cuisines] = await Promise.all([
+    loadTown(town, page),
+    // The cuisines with enough takeaways here for a page of their own
+    serverApi<CuisinePage[]>(`/businesses/cuisine-pages?town=${encodeURIComponent(townSlug(decodeURIComponent(town)))}`),
+  ]);
 
   return (
     <div className="mx-auto max-w-7xl px-5 md:px-10 py-8">
@@ -67,9 +73,10 @@ export default async function TownPage({ params, searchParams }: Props) {
       <p className="text-muted font-semibold mb-8">
         {data?.total ?? 0} takeaway{(data?.total ?? 0) === 1 ? '' : 's'} with live offers, menus and reviews in {title}.
       </p>
+      <CuisineLinks title={`Cuisines in ${title}`} pages={cuisines ?? []} className="mb-8" />
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         {(data?.items || []).map((b) => (
-          <BusinessCard key={b._id} business={b} />
+          <BusinessCard key={b._id} business={b} cuisinePages={cuisines ?? []} />
         ))}
       </div>
       {data && <PageLinks page={data.page} pages={data.pages} href={(n) => pageHref(decodeURIComponent(town), n)} />}

@@ -8,6 +8,21 @@ export const townHref = (town: string) => `/takeaways/${encodeURIComponent(townS
 export type CityOffers = { name: string; slug: string; offers: number };
 export type TownOffers = { town: string; offers: number };
 
+/** From GET /businesses/cuisine-pages: a cuisine in a town, with its takeaways and their live offers. */
+export interface CuisinePage {
+  town: { name: string; slug: string };
+  cuisine: { name: string; slug: string };
+  count: number;
+  /** How many of those takeaways have a live offer */
+  withOffers: number;
+  offers: number;
+  /** Enough takeaways to be in search results (Admin → Settings → Cuisine pages) */
+  listed: boolean;
+}
+
+/** One cuisine's takeaways in one town, /takeaways/{town}/{cuisine}. */
+export const cuisineHref = ({ town, cuisine }: Pick<CuisinePage, 'town' | 'cuisine'>) => `${townHref(town.slug)}/${encodeURIComponent(cuisine.slug)}`;
+
 /** The town pages that have a live offer, each listed once: the ones search engines are given. The rest are noindex. */
 export function townsWithOffers(cities: CityOffers[] | null, towns: TownOffers[] | null): { href: string; name: string }[] {
   // A city's page has the takeaways with its postcodes, whatever town their addresses name, so its own figure decides

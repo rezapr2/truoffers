@@ -220,6 +220,11 @@ export class ModerationRulesDto {
   @IsOptional() @IsBoolean() checkLinkDomain?: boolean;
 }
 
+class CuisinePageRulesDto {
+  @IsOptional() @IsInt() @Min(1) @Max(100) minTakeaways?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) @MaxLength(60, { each: true }) towns?: string[];
+}
+
 class UpdateSettingsDto {
   @IsOptional() @IsString() @MaxLength(80) siteName?: string;
   @IsOptional() @IsEmail() contactEmail?: string;
@@ -231,6 +236,7 @@ class UpdateSettingsDto {
   @IsOptional() @IsString() @MaxLength(500) maintenanceMessage?: string;
   @IsOptional() @ValidateNested() @Type(() => ReportRulesDto) reports?: ReportRulesDto;
   @IsOptional() @ValidateNested() @Type(() => ModerationRulesDto) moderation?: ModerationRulesDto;
+  @IsOptional() @ValidateNested() @Type(() => CuisinePageRulesDto) cuisinePages?: CuisinePageRulesDto;
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) knownOrderingDomains?: string[];
   @IsOptional() @IsString() @MaxLength(120) emailFrom?: string;
   // May be cleared (SES_REGION, then eu-west-2, applies)
@@ -271,6 +277,9 @@ export class AdminSettingsController {
     if (unknownSecret) throw new BadRequestException(`Unknown secret ${unknownSecret}`);
     if (dto.knownOrderingDomains) {
       dto.knownOrderingDomains = [...new Set(dto.knownOrderingDomains.map((d) => d.trim().toLowerCase().replace(/^www\./, '')).filter(Boolean))];
+    }
+    if (dto.cuisinePages?.towns) {
+      dto.cuisinePages.towns = [...new Set(dto.cuisinePages.towns.map((t) => t.trim()).filter(Boolean))];
     }
     const before = (await this.settings.view()) as unknown as Record<string, unknown>;
     const after = (await this.settings.update(dto as never)) as unknown as Record<string, unknown>;

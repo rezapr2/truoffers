@@ -80,6 +80,9 @@ export function townPattern(town: string): RegExp {
   return new RegExp(`^\\s*${words.join('[\\s-]+')}\\s*$`, 'i');
 }
 
+/** The takeaways a town's page lists: a city's by postcode, any other town's by the town in their address. */
+const inTown = (town: string, city?: { districts: string[] }) => (city ? { postcodeArea: { $in: city.districts } } : { town: townPattern(town) });
+
 // A sitemap file may hold 50,000 addresses; the website puts takeaways, offers and its other pages in one
 const SITEMAP_TAKEAWAYS = 15_000;
 const SITEMAP_OFFERS = 30_000;
@@ -127,6 +130,18 @@ function typedHolidays(typed: DateHours[]): DateHours[] | undefined {
 export function claimState(level: VerificationLevel | undefined) {
   if ((level ?? 0) >= VerificationLevel.VERIFIED) return 'verified';
   return level === VerificationLevel.CLAIM_PENDING ? 'in_review' : 'unclaimed';
+}
+
+/** A cuisine in a town, /takeaways/{town}/{cuisine}, with its public takeaways and how many live offers they have. */
+export interface CuisinePage {
+  town: { name: string; slug: string };
+  cuisine: { name: string; slug: string };
+  count: number;
+  /** How many of those takeaways have a live offer */
+  withOffers: number;
+  offers: number;
+  /** Enough takeaways to be in search results, the sitemap and the town's links */
+  listed: boolean;
 }
 
 /** The directory's sort orders; none means featured and verified first. `popular` is the Following page's suggestions. */
@@ -193,8 +208,7 @@ export class BusinessesService {
       if (geo) point = [geo.lng, geo.lat];
     }
     const city = params.town?.trim() ? (await this.cityDistricts()).get(citySlug(params.town)) : undefined;
-    if (city) filter.postcodeArea = { $in: city.districts };
-    else if (params.town?.trim()) filter.town = townPattern(params.town);
+    if (params.town?.trim()) Object.assign(filter, inTown(params.town, city));
     if (params.verified) filter.verificationLevel = { $gte: VerificationLevel.VERIFIED };
     if (params.featured) filter.featured = true;
     if (params.hasOffers) filter.activeOfferCount = { $gt: 0 };
@@ -346,6 +360,67 @@ export class BusinessesService {
       { $sort: { count: -1, town: 1 } },
       { $project: { town: 1, count: 1, offers: 1, _id: 0 } },
     ]);
+  }
+
+  /**
+   * Every cuisine in the towns that have cuisine pages (Settings → Cuisine pages), counted from the same takeaways the
+   * town's own page lists. Most takeaways first.
+   */
+  private async cuisinesByTown(only?: string): Promise<CuisinePage[]> {
+    const { minTakeaways, towns } = (await this.settings.get()).cuisinePages;
+    const chosen = new Map(towns.map((name) => [citySlug(name), name.trim()]));
+    if (only !== undefined) for (const slug of [...chosen.keys()]) if (slug !== citySlug(only)) chosen.delete(slug);
+    if (!chosen.size) return [];
+    const [cities, cuisines] = await Promise.all([
+      this.cityDistricts(),
+      this.categoryModel.find({ active: { $ne: false } }).select('name slug').sort({ sortOrder: 1, name: 1 }).lean(),
+    ]);
+    const pages = await Promise.all(
+      [...chosen].map(async ([slug, typed]) => {
+        const city = cities.get(slug);
+        const counts = await this.businessModel.aggregate<{ _id: Types.ObjectId; count: number; withOffers: number; offers: number }>([
+          { $match: { status: BusinessStatus.ACTIVE, ...inTown(slug, city) } },
+          // A cuisine saved twice on a listing is still one takeaway
+          { $project: { activeOfferCount: 1, categories: { $setUnion: ['$categories', []] } } },
+          { $unwind: '$categories' },
+          {
+            $group: {
+              _id: '$categories',
+              count: { $sum: 1 },
+              withOffers: { $sum: { $cond: [{ $gt: ['$activeOfferCount', 0] }, 1, 0] } },
+              offers: { $sum: '$activeOfferCount' },
+            },
+          },
+        ]);
+        const byCuisine = new Map(counts.map((c) => [String(c._id), c]));
+        return cuisines
+          .map((cuisine) => {
+            const { count = 0, withOffers = 0, offers = 0 } = byCuisine.get(String(cuisine._id)) ?? {};
+            return {
+              town: { name: city?.name ?? typed, slug },
+              cuisine: { name: cuisine.name, slug: cuisine.slug },
+              count,
+              withOffers,
+              offers,
+              listed: count >= minTakeaways,
+            };
+          })
+          .sort((a, b) => b.count - a.count);
+      }),
+    );
+    return pages.flat();
+  }
+
+  /** The cuisine pages with enough takeaways: every town's, or one town's. */
+  async cuisinePages(town?: string) {
+    return (await this.cuisinesByTown(town?.trim() || undefined)).filter((p) => p.listed);
+  }
+
+  /** One cuisine page. One with too few takeaways still answers, so the website can say noindex instead of "not found". */
+  async cuisinePage(town: string, cuisine: string) {
+    const page = (await this.cuisinesByTown(town)).find((p) => p.cuisine.slug === cuisine.toLowerCase());
+    if (!page) throw new NotFoundException('No such cuisine page');
+    return page;
   }
 
   /**
