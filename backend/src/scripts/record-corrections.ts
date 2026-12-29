@@ -84,3 +84,19 @@ export async function correctBadgeWording(db: mongoose.mongo.Db): Promise<{ ques
   );
   return { questions: question.modifiedCount, posts: post.modifiedCount };
 }
+
+/**
+ * The two emails that tell an owner the takeaway is verified, where an admin saved their own version: it wins over the
+ * built-in text (platform/email-templates.ts), so it would go on naming the badge by its old words.
+ */
+export async function correctEmailWording(db: mongoose.mongo.Db): Promise<number> {
+  const old = 'TruOffers verified';
+  const reworded = (field: string) => ({
+    $replaceAll: { input: { $replaceAll: { input: `$${field}`, find: `${old} badge`, replacement: 'Verified badge' } }, find: old, replacement: 'verified' },
+  });
+  const result = await db.collection('emailtemplates').updateMany(
+    { key: { $in: ['claim_approved', 'claim_approved_foodbell'] }, $or: [{ subject: { $regex: old } }, { body: { $regex: old } }] },
+    [{ $set: { subject: reworded('subject'), body: reworded('body'), updatedAt: '$$NOW' } }],
+  );
+  return result.modifiedCount;
+}

@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ADDRESS_CORRECTIONS, correctBadgeWording, correctRecords } from '../../src/scripts/record-corrections';
+import { ADDRESS_CORRECTIONS, correctBadgeWording, correctEmailWording, correctRecords } from '../../src/scripts/record-corrections';
 import { connectTestMongo, disconnectTestMongo, resetTestMongo } from '../helpers/mongo';
 
 describe('correcting the live records found wrong', () => {
@@ -84,5 +84,20 @@ describe('correcting the live records found wrong', () => {
     expect(post?.updatedAt.getTime()).toBeGreaterThan(before.getTime());
     expect((await db().collection('blogposts').findOne({ slug: 'another-post' }))?.updatedAt).toEqual(before);
     expect(await correctBadgeWording(db())).toEqual({ questions: 0, posts: 0 });
+  });
+
+  it('names the badge as it reads now in an email an admin edited', async () => {
+    await db().collection('emailtemplates').insertMany([
+      { key: 'claim_approved', subject: '{{businessName}} is now TruOffers verified', body: 'Well done! Your listing shows the TruOffers verified badge.\n\n{{link}}', enabled: false },
+      { key: 'claim_rejected', subject: 'Not TruOffers verified', body: 'Sorry.', enabled: true },
+    ]);
+    expect(await correctEmailWording(db())).toBe(1);
+    expect(await db().collection('emailtemplates').findOne({ key: 'claim_approved' })).toMatchObject({
+      subject: '{{businessName}} is now verified',
+      body: 'Well done! Your listing shows the Verified badge.\n\n{{link}}',
+      enabled: false,
+    });
+    expect((await db().collection('emailtemplates').findOne({ key: 'claim_rejected' }))?.subject).toBe('Not TruOffers verified');
+    expect(await correctEmailWording(db())).toBe(0);
   });
 });

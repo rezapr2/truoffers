@@ -27,6 +27,7 @@
  * 9d. Five live records that contradicted their own words, or had a wrong or missing town, are corrected (once).
  * 9e. Four takeaways' addresses that were wrong are corrected (once).
  * 9f. The help page's question and the blog post about the badge quote it as it reads now, "✓ Verified" (once).
+ * 9g. The same, for an admin's own version of the emails that say a takeaway is verified (once).
  * 10. Indexes for every new collection.
  */
 import 'reflect-metadata';
@@ -58,7 +59,7 @@ import { User, UserSchema } from '../schemas/user.schema';
 import { registrableDomain } from '../common/order-link';
 import { offerLinkFor } from '../scraper/lifecycle/offer-mapping';
 import { titleBackfillOf, unnamedCandidateFlags } from './offer-title-backfill';
-import { ADDRESS_CORRECTIONS, correctBadgeWording, correctRecords, RECORD_CORRECTIONS } from './record-corrections';
+import { ADDRESS_CORRECTIONS, correctBadgeWording, correctEmailWording, correctRecords, RECORD_CORRECTIONS } from './record-corrections';
 import { comparableCuisine, cuisineSeoText, loadDotEnv, MVP_PLANS, STARTER_AREAS, STARTER_CUISINES, STARTER_BLOG_POSTS, STARTER_FAQS, STARTER_HELP_PAGES, SUPPLIER_PLANS } from '../seed/mvp-defaults';
 
 loadDotEnv();
@@ -391,6 +392,9 @@ async function main() {
     const { questions, posts } = await correctBadgeWording(db);
     return `${questions} help question(s) and ${posts} blog post(s) quote the badge as it reads now`;
   });
+
+  // 9g. The same, for the emails an admin has edited
+  await once(db, 'badge-wording-emails-v1', async () => `${await correctEmailWording(db)} edited email(s) name the badge as it reads now`);
 
   // 10. Indexes (create only; nothing is dropped)
   const models: [string, Schema<any>][] = [

@@ -310,7 +310,7 @@ export class ClaimsAdminService {
     const offersNote = held.submitted ? `${held.submitted} offer${held.submitted === 1 ? '' : 's'} you saved have been submitted.` : 'Your offers can now go live.';
     await this.claimsService.notifications.notifyUsers([claimant], {
       type: 'claim_approved',
-      title: `${business.name} is TruOffers verified`,
+      title: `${business.name} is verified`,
       body: reviewerId ? offersNote : `Since you are already a verified Foodbell user, your verification is complete. ${offersNote}`,
       link: '/dashboard',
       businessId: business._id,
