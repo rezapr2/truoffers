@@ -11,12 +11,14 @@ import { useAction, useApi } from '@/lib/hooks';
 import { date, dateTime, humanise, money } from '@/lib/format';
 import type { Boost, PromotionBooking, PromotionPrice, PromotionProduct } from '@/lib/types';
 import { AdminPage, ListToolbar, qs, Table, Td, Th } from '../_components/admin-ui';
+import Alerts, { AlertProductCard } from './Alerts';
 import Boosts, { BoostModal, type BoostDraft } from './Boosts';
 
 const TABS = [
   { value: 'boosts', label: 'Boosts' },
   { value: 'bookings', label: 'Paid bookings' },
   { value: 'calendar', label: 'Calendar' },
+  { value: 'alerts', label: 'Nearby alerts' },
   { value: 'products', label: 'Products & prices' },
 ] as const;
 type Tab = (typeof TABS)[number]['value'];
@@ -278,7 +280,8 @@ function Promotions() {
   // "Boost" on a takeaway's or an offer's admin page opens the form here, filled in
   const [asked, setAsked] = useState(params.get('boost'));
   const linked = useApi<{ business: Omit<NonNullable<Boost['businessId']>, 'categories'> & { categories: { _id: string }[] } }>(asked && manage ? `/admin/businesses/${asked}` : null);
-  const [tab, setTab] = useState<Tab>('boosts');
+  // The overview links straight to the alerts
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'alerts' ? 'alerts' : 'boosts');
   const [chosen, setDraft] = useState<BoostDraft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
@@ -317,6 +320,8 @@ function Promotions() {
       <Feedback error={products.error ?? linked.error} notice={notice} className="mb-4" />
       {tab === 'boosts' ? (
         <Boosts key={version} manage={manage} onOpen={open} />
+      ) : tab === 'alerts' ? (
+        <Alerts />
       ) : !products.data ? (
         <Spinner />
       ) : tab === 'bookings' ? (
@@ -328,6 +333,7 @@ function Promotions() {
           {products.data.map((p) => (
             <ProductCard key={JSON.stringify(p)} product={p} manage={manage} onSaved={() => void products.reload()} />
           ))}
+          <AlertProductCard manage={manage} />
         </div>
       )}
       {draft && manage && (

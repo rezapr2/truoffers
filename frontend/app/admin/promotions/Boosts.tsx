@@ -155,7 +155,7 @@ const LENGTHS = [
 const chip = (on: boolean) =>
   `text-[13px] font-bold px-3.5 py-2 rounded-full border cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-default ${on ? 'border-primary bg-tint-blue text-primary' : 'border-line bg-card hover:border-primary'}`;
 
-function TakeawayPicker({ onPick }: { onPick: (b: Takeaway) => void }) {
+export function TakeawayPicker({ onPick }: { onPick: (b: Takeaway) => void }) {
   const [query, setQuery] = useState('');
   const [foodbell, setFoodbell] = useState(false);
   const q = useDebounced(query.trim());

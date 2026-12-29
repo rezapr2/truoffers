@@ -1,12 +1,14 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { BillingService } from '../billing/billing.service';
+import { StripeService } from '../billing/stripe.service';
 import { AuthUser } from '../common/decorators';
 import { can, Capability } from '../common/permissions';
 import { NotificationsService } from '../platform/notifications.service';
 import { AuditService } from '../scraper/audit/audit.service';
-import { AddonOrderStatus } from '../schemas/addon.schema';
+import { AddonKey, AddonOrderStatus } from '../schemas/addon.schema';
 import { AddonsService } from './addons.service';
+import { LocalDealsService } from './local-deals.service';
 
 export interface AddonProductInput {
   name?: string;
@@ -15,30 +17,59 @@ export interface AddonProductInput {
   // null takes it off
   cost?: number | null;
   minReach?: number;
+  approvalRequired?: boolean;
+  perWeek?: number;
+  testBusinessIds?: string[];
   active?: boolean;
 }
 
 const WORK_STATUSES = [AddonOrderStatus.NEW, AddonOrderStatus.IN_PROGRESS, AddonOrderStatus.DONE];
 
-/** /admin/addons: what is on sale at what price, and the queue of orders and requests for the team. */
+/**
+ * /admin/addons: what is on sale at what price, and the queue of orders and requests for the team. The quiet-day alert
+ * is looked after in /admin/promotions.
+ */
 @Injectable()
 export class AddonsAdminService {
   constructor(
     private readonly addons: AddonsService,
     private readonly billing: BillingService,
+    private readonly stripe: StripeService,
+    private readonly deals: LocalDealsService,
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
   ) {}
 
   products() {
-    return this.addons.catalogue(true);
+    return this.addons.catalogue();
+  }
+
+  /** The alert, its test takeaways, and whether Stripe lets it go on sale. */
+  async alert() {
+    await this.addons.catalogue();
+    const [product, stripe] = await Promise.all([
+      this.addons.products.findOne({ key: AddonKey.QUIET_DAY_ALERT }).populate('testBusinessIds', 'name slug town verificationLevel').lean(),
+      this.stripe.mode(),
+    ]);
+    if (!product) throw new NotFoundException('Add-on not found');
+    return { product, stripe };
+  }
+
+  alertAudience() {
+    return this.deals.optedInByArea();
   }
 
   async updateProduct(key: string, input: AddonProductInput) {
-    await this.addons.catalogue(true);
+    await this.addons.catalogue();
     const product = await this.addons.products.findOne({ key });
     if (!product) throw new NotFoundException('Add-on not found');
-    const values = () => ({ name: product.name, price: product.price, cost: product.cost, minReach: product.minReach, active: product.active });
+    const values = () => ({
+      name: product.name,
+      price: product.price,
+      cost: product.cost,
+      active: product.active,
+      ...(product.kind === 'alert' ? { minReach: product.minReach, perWeek: product.perWeek, approvalRequired: product.approvalRequired, testBusinessIds: (product.testBusinessIds ?? []).map(String) } : {}),
+    });
     const before = values();
     product.set(Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)));
     if (input.cost === null) product.cost = undefined;
@@ -47,13 +78,17 @@ export class AddonsAdminService {
     if (product.cost !== undefined && amount <= product.cost) {
       throw new BadRequestException({ message: `Set the price above what it costs you (£${product.cost.toFixed(2)} before VAT)`, code: 'below_cost' });
     }
+    if (product.kind === 'alert' && input.active && !before.active && (await this.stripe.mode()) !== 'live') {
+      throw new BadRequestException({ message: 'Connect Stripe with a live key first, in Settings. Until then nobody can pay for an alert.', code: 'stripe_needed' });
+    }
     await product.save();
     await this.audit.record({ action: 'addon_product.updated', targetType: 'AddonProduct', targetId: key, before, after: values() });
     return product;
   }
 
-  async orders(query: { status?: string; product?: string; businessId?: string }) {
-    const filter: Record<string, unknown> = {};
+  async orders(query: { status?: string; kind?: 'alert' | 'work'; product?: string; businessId?: string }) {
+    const kind = query.kind ? { kind: query.kind === 'alert' ? 'alert' : { $ne: 'alert' } } : {};
+    const filter: Record<string, unknown> = { ...kind };
     if (query.status) filter.status = { $in: query.status.split(',') };
     if (query.product) filter.productKey = query.product;
     if (query.businessId && Types.ObjectId.isValid(query.businessId)) filter.businessId = new Types.ObjectId(query.businessId);
@@ -67,9 +102,10 @@ export class AddonsAdminService {
         .populate('offerId', 'title displayLabel')
         .populate('createdBy', 'name email')
         .lean(),
-      this.addons.orders.aggregate<{ _id: string; count: number }>([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+      this.addons.orders.aggregate<{ _id: string; count: number }>([{ $match: kind }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
     ]);
-    return { items, counts: Object.fromEntries(counts.map((c) => [c._id, c.count])) };
+    const results = await this.addons.results(items);
+    return { items: items.map((o) => ({ ...o, results: results.get(String(o._id)) })), counts: Object.fromEntries(counts.map((c) => [c._id, c.count])) };
   }
 
   /** Moves work along, keeps a note for staff, and tells the owner when it's finished. */
@@ -100,12 +136,16 @@ export class AddonsAdminService {
     return order;
   }
 
-  /** Cancels an order; a paid one is refunded in full, which only a super admin can do. */
+  async approve(id: string) {
+    const order = await this.load(id);
+    return this.addons.approve(order._id);
+  }
+
+  /** Cancels an order, or stops an alert that is going out; a paid one is refunded in full, by a super admin only. */
   async cancel(id: string, reason: string, admin: AuthUser) {
     const order = await this.load(id);
     if (order.paymentId && !can(admin, Capability.BILLING_MANAGE)) throw new ForbiddenException('Only a super admin can cancel a paid order, because it is refunded');
-    if (order.status === AddonOrderStatus.SENDING) throw new BadRequestException('This alert is going out now');
-    if (!(await this.addons.cancel(order._id, reason))) throw new BadRequestException(`This order is already ${order.status.replace('_', ' ')}`);
+    if (!(await this.addons.cancel(order._id, reason))) throw new BadRequestException(`This order is already ${(await this.load(id)).status.replace('_', ' ')}`);
     return this.load(id);
   }
 

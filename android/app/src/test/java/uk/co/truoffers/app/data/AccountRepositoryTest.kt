@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +23,7 @@ import uk.co.truoffers.app.data.remote.SaveOfferBody
 import uk.co.truoffers.app.data.remote.SaveResultDto
 import uk.co.truoffers.app.data.remote.SessionDto
 import uk.co.truoffers.app.data.remote.SessionTokenHolder
+import uk.co.truoffers.app.data.remote.UpdateMeBody
 import uk.co.truoffers.app.data.remote.UserDto
 import uk.co.truoffers.app.data.remote.VerifyLoginBody
 import uk.co.truoffers.app.data.repository.AccountEvent
@@ -84,6 +86,41 @@ class AccountRepositoryTest {
             assertEquals(500, e.status)
         }
         assertEquals(setOf("o1", "o2"), repo.savedOfferIds.value)
+    }
+
+    @Test fun `deal alerts are off until the person says yes, and the yes carries the wording they saw`() = runTest {
+        var stored = user
+        val sent = mutableListOf<UpdateMeBody>()
+        val api = object : FakeApi() {
+            override suspend fun verifyLogin(body: VerifyLoginBody) = SessionDto(jwt(now, now + 86400), user)
+            override suspend fun me() = stored
+            override suspend fun updateMe(body: UpdateMeBody): JsonElement {
+                sent += body
+                if (body.localDealsWording == "Old words") throw HttpException(Response.error<Any>(400, """{"message":"Read it again and choose.","code":"wording_changed"}""".toResponseBody()))
+                stored = stored.copy(localDeals = body.localDeals ?: stored.localDeals, postcode = body.postcode ?: stored.postcode)
+                return EMPTY
+            }
+        }
+        val repo = repo(api)
+        repo.verifyCode("cara@example.com", "123456")
+        assertFalse(repo.account.value!!.localDeals)
+
+        try {
+            repo.turnOnDeals("Old words", "ls6 1aa")
+            fail("Expected the old wording to be refused")
+        } catch (e: ApiException) {
+            assertEquals("Read it again and choose.", e.message)
+        }
+        assertFalse(repo.account.value!!.localDeals)
+
+        repo.turnOnDeals("The words", " ls6 1aa ")
+        assertEquals(UpdateMeBody(localDeals = true, localDealsWording = "The words", postcode = "LS6 1AA"), sent.last())
+        assertTrue(repo.account.value!!.localDeals)
+        assertEquals("LS6 1AA", repo.account.value!!.postcode)
+
+        repo.turnOffDeals()
+        assertEquals(UpdateMeBody(localDeals = false), sent.last())
+        assertFalse(repo.account.value!!.localDeals)
     }
 
     @Test fun `a session the API refuses signs the person out, once, and says so`() = runTest {

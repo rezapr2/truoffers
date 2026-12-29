@@ -341,7 +341,7 @@ export interface User {
   offerAlertPhoneHint?: string | null;
   marketingEmails?: boolean;
   marketingSms?: boolean;
-  /** Agreed to deals that takeaways nearby pay to send */
+  /** Said yes to alerts about deals near them, which takeaways pay to send */
   localDeals?: boolean;
   favouriteCuisines: string[];
   savedOffers: string[];

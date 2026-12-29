@@ -67,16 +67,28 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import uk.co.truoffers.app.data.remote.ApiClient
+import uk.co.truoffers.app.ui.LocalSnackbar
+import uk.co.truoffers.app.ui.LocalUiScope
 import uk.co.truoffers.app.ui.appViewModel
+import uk.co.truoffers.app.ui.components.DealsPostcodeField
 import uk.co.truoffers.app.ui.components.External
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SignInScreen(reason: String?, onDone: () -> Unit, onBack: () -> Unit) {
-    val vm = appViewModel { SignInViewModel(it.account) }
+    val vm = appViewModel { SignInViewModel(it.account) { it.preferences.location.first()?.let { at -> at.postcode ?: at.area } } }
+    val snackbar = LocalSnackbar.current
+    val uiScope = LocalUiScope.current
     val state by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(vm) { vm.done.collect { onDone() } }
+    LaunchedEffect(vm) {
+        vm.done.collect { message ->
+            onDone()
+            if (message != null) uiScope.launch { snackbar.showSnackbar(message) }
+        }
+    }
 
     Scaffold(
         topBar = { ScreenHeader("", onBack = { if (state.step == SignInState.Step.CODE) vm.changeEmail() else onBack() }) },
@@ -140,6 +152,20 @@ private fun EmailStep(reason: String?, state: SignInState, vm: SignInViewModel) 
             Checkbox(checked = state.marketing, onCheckedChange = null)
             Spacer(Modifier.size(12.dp))
             Text("Email me offers and news (optional)", style = MaterialTheme.typography.bodyMedium)
+        }
+        state.dealsQuestion?.let { asked ->
+            Row(
+                Modifier.fillMaxWidth().toggleable(value = state.deals, role = Role.Checkbox, onValueChange = vm::onDeals),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = state.deals, onCheckedChange = null)
+                Spacer(Modifier.size(12.dp))
+                Column {
+                    Text(asked.question, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(asked.details, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (state.deals) DealsPostcodeField(state.postcode, vm::onPostcode)
         }
         Button(onClick = vm::sendCode, enabled = !state.busy, modifier = Modifier.fillMaxWidth().height(56.dp)) {
             if (state.busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)

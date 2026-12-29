@@ -20,6 +20,7 @@ import uk.co.truoffers.app.data.Offer
 import uk.co.truoffers.app.data.Takeaway
 import uk.co.truoffers.app.data.local.SessionStore
 import uk.co.truoffers.app.data.remote.AppJson
+import uk.co.truoffers.app.data.remote.DealsQuestionDto
 import uk.co.truoffers.app.data.remote.DeleteMeBody
 import uk.co.truoffers.app.data.remote.FollowBody
 import uk.co.truoffers.app.data.remote.SaveOfferBody
@@ -129,6 +130,26 @@ class AccountRepository(
         bestEffort { refresh() }
     }
 
+    /** "Want alerts about deals near you?", as the API asks it now. */
+    suspend fun dealsQuestion(): DealsQuestionDto = apiCall { api.dealsQuestion() }
+
+    /**
+     * Yes to alerts that takeaways nearby pay for, with the [wording] the person had in front of them. The API refuses
+     * a wording it no longer uses. [postcode] is only for an account without one, or to change it.
+     */
+    suspend fun turnOnDeals(wording: String, postcode: String? = null) {
+        val at = postcode?.trim()?.uppercase()
+        apiCall { api.updateMe(UpdateMeBody(localDeals = true, localDealsWording = wording, postcode = at)) }
+        _account.update { it?.copy(localDeals = true, postcode = at ?: it.postcode) }
+        bestEffort { refresh() }
+    }
+
+    suspend fun turnOffDeals() {
+        apiCall { api.updateMe(UpdateMeBody(localDeals = false)) }
+        _account.update { it?.copy(localDeals = false) }
+        bestEffort { refresh() }
+    }
+
     /** Saves or unsaves straight away on screen, then confirms with the server (undoing it if that fails). */
     suspend fun toggleSave(offerId: String): Boolean {
         val wasSaved = offerId in _savedOfferIds.value
@@ -169,7 +190,15 @@ class AccountRepository(
     }
 
     private fun apply(user: UserDto) {
-        _account.value = Account(id = user.id, name = user.name, email = user.email, emailAlerts = user.offerAlerts, marketingEmails = user.marketingEmails)
+        _account.value = Account(
+            id = user.id,
+            name = user.name,
+            email = user.email,
+            emailAlerts = user.offerAlerts,
+            marketingEmails = user.marketingEmails,
+            localDeals = user.localDeals,
+            postcode = user.postcode?.takeIf { it.isNotBlank() },
+        )
         _savedOfferIds.value = user.savedOffers.toSet()
         _followedIds.value = user.followedBusinesses.toSet()
     }

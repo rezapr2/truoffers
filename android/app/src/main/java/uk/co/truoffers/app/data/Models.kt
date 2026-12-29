@@ -245,4 +245,13 @@ data class AlertPreferences(val nearby: Boolean = true, val followed: Boolean = 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 @Immutable
-data class Account(val id: String, val name: String, val email: String, val emailAlerts: Boolean, val marketingEmails: Boolean)
+data class Account(
+    val id: String,
+    val name: String,
+    val email: String,
+    val emailAlerts: Boolean,
+    val marketingEmails: Boolean,
+    /** Said yes to alerts that takeaways nearby pay for. */
+    val localDeals: Boolean = false,
+    val postcode: String? = null,
+)

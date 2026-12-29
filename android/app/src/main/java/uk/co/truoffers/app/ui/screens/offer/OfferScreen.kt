@@ -127,6 +127,7 @@ import uk.co.truoffers.app.ui.components.DealBadge
 import uk.co.truoffers.app.ui.components.External
 import uk.co.truoffers.app.ui.components.MessageState
 import uk.co.truoffers.app.ui.components.OfferTile
+import uk.co.truoffers.app.ui.components.PromotedNote
 import uk.co.truoffers.app.ui.components.RemoteImage
 import uk.co.truoffers.app.ui.components.SaveHeart
 import uk.co.truoffers.app.ui.components.ScreenHeader
@@ -149,8 +150,8 @@ private val HeroHeight = 340.dp
 private val SheetCorner = 28.dp
 
 @Composable
-fun OfferScreen(id: String, origin: String, navigator: AppNavigator) {
-    val vm = appViewModel(key = "offer-$id") { OfferViewModel(id, it.offers, it.analytics, it.preferences) }
+fun OfferScreen(id: String, origin: String, navigator: AppNavigator, alertId: String? = null) {
+    val vm = appViewModel(key = "offer-$id-$alertId") { OfferViewModel(id, it.offers, it.analytics, it.preferences, alertId) }
     val state by vm.state.collectAsStateWithLifecycle()
     val container = LocalAppContainer.current
     val saved by container.account.savedOfferIds.collectAsStateWithLifecycle()
@@ -198,6 +199,7 @@ fun OfferScreen(id: String, origin: String, navigator: AppNavigator) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                 LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 128.dp), modifier = Modifier.fillMaxSize()) {
                     item(key = "hero") { Hero(offer, origin) }
+                    if (alertId != null) item(key = "promoted") { PromotedNote(offer.takeaway?.name, onSignIn = { navigator.signIn() }) }
                     item(key = "intro") { Intro(offer, origin, onTakeaway = { offer.takeaway?.slug?.let(navigator::takeaway) }) }
                     item(key = "redeem") {
                         RedeemSection(

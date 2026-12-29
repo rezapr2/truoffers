@@ -150,9 +150,23 @@ export class User {
   @Prop({ default: false })
   localDeals: boolean;
 
-  // When that last changed, for the record
+  // What they agreed to, for the record: when, the question word for word, the weekly limit it gave and the postcode
+  // district they were in. Kept after they turn it off, with when they did.
   @Prop({ type: Date })
   localDealsConsentAt?: Date;
+
+  @Prop()
+  localDealsWording?: string;
+
+  @Prop()
+  localDealsPerWeek?: number;
+
+  // e.g. LS6. Follows the postcode while localDeals is on
+  @Prop()
+  localDealsArea?: string;
+
+  @Prop({ type: Date })
+  localDealsEndedAt?: Date;
 
   // Kept only while localDeals is on: the postcode's position, rounded to about 1 km
   @Prop({ type: GeoPoint })

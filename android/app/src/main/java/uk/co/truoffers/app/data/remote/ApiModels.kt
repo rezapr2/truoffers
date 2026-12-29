@@ -156,6 +156,8 @@ data class UserDto(
     val postcode: String? = null,
     val offerAlerts: Boolean = true,
     val marketingEmails: Boolean = false,
+    /** Said yes to alerts that takeaways nearby pay for; off unless the account says so. */
+    val localDeals: Boolean = false,
     val savedOffers: List<String> = emptyList(),
     val followedBusinesses: List<String> = emptyList(),
 )
@@ -173,7 +175,18 @@ data class StartLoginDto(val sent: Boolean = false, val resendAfterSeconds: Int 
 data class VerifyLoginBody(val email: String, val code: String)
 
 @Serializable
-data class UpdateMeBody(val name: String? = null, val offerAlerts: Boolean? = null, val marketingEmails: Boolean? = null)
+data class UpdateMeBody(
+    val name: String? = null,
+    val offerAlerts: Boolean? = null,
+    val marketingEmails: Boolean? = null,
+    val localDeals: Boolean? = null,
+    val localDealsWording: String? = null,
+    val postcode: String? = null,
+)
+
+/** What a customer is asked before any paid alert. [wording] goes back with a yes, so the account keeps what they were shown. */
+@Serializable
+data class DealsQuestionDto(val question: String, val details: String, val perWeek: Int = 0, val wording: String)
 
 @Serializable
 data class DeleteMeBody(val confirm: String = "DELETE")

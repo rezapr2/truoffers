@@ -1,15 +1,18 @@
 import { Body, Controller, Get, Injectable, Logger, Module, Param, Patch, Post, Query } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { IsBoolean, IsEnum, IsIn, IsInt, IsISO8601, IsMongoId, IsNumber, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsISO8601, IsMongoId, IsNumber, IsOptional, IsString, IsUrl, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { BillingModule } from '../billing/billing.module';
 import { AuthUser, CurrentUser } from '../common/decorators';
+import { MAX_DEALS_PER_WEEK } from '../common/local-deals';
 import { Capability, RequireCapability } from '../common/permissions';
+import { OUTWARD_CODE } from '../common/postcode.util';
 import { systemResolver } from '../scraper/safety/pinned-lookup';
 import { networkPolicyFromEnv } from '../scraper/safety/fixture-hosts';
 import { SafeFetchService } from '../scraper/safety/safe-fetch.service';
 import { HOST_RESOLVER, NETWORK_POLICY } from '../scraper/scraper.tokens';
 import { AddonKey, AddonOrder, AddonOrderSchema, AddonOrderStatus, AddonProduct, AddonProductSchema } from '../schemas/addon.schema';
+import { AnalyticsEvent, AnalyticsEventSchema } from '../schemas/analytics-event.schema';
 import { Offer, OfferSchema } from '../schemas/offer.schema';
 import { Payment, PaymentSchema } from '../schemas/payment.schema';
 import { AddonsAdminService } from './addons-admin.service';
@@ -21,12 +24,14 @@ class OrderDto {
   @IsEnum(AddonKey) productKey: AddonKey;
   @IsOptional() @IsMongoId() offerId?: string;
   @IsOptional() @IsISO8601() sendAt?: string;
+  @IsOptional() @Matches(OUTWARD_CODE, { message: 'Choose an area to send it to' }) area?: string;
   @IsOptional() @IsString() @MaxLength(1000) brief?: string;
   @IsOptional() @IsString() @MaxLength(30) contactPhone?: string;
 }
 
 class ReachQuery {
   @IsOptional() @IsISO8601() sendAt?: string;
+  @IsOptional() @Matches(OUTWARD_CODE, { message: 'Choose an area to send it to' }) area?: string;
 }
 
 class AddonProductDto {
@@ -34,11 +39,16 @@ class AddonProductDto {
   @IsOptional() @IsString() @MaxLength(300) description?: string;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.5) @Max(10_000) price?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) cost?: number | null;
+  // The rest is for the alert
   @IsOptional() @IsInt() @Min(1) @Max(10_000) minReach?: number;
+  @IsOptional() @IsBoolean() approvalRequired?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_DEALS_PER_WEEK) perWeek?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsMongoId({ each: true }) testBusinessIds?: string[];
   @IsOptional() @IsBoolean() active?: boolean;
 }
 
 class OrdersQuery {
+  @IsOptional() @IsIn(['alert', 'work']) kind?: 'alert' | 'work';
   @IsOptional() @IsString() @MaxLength(100) status?: string;
   @IsOptional() @IsEnum(AddonKey) product?: AddonKey;
   @IsOptional() @IsMongoId() businessId?: string;
@@ -71,7 +81,7 @@ export class BusinessAddonsController {
 
   @Get('reach')
   reach(@Param('businessId') businessId: string, @Query() query: ReachQuery, @CurrentUser() user: AuthUser) {
-    return this.service.reachAt(businessId, query.sendAt, user);
+    return this.service.reachAt(businessId, query, user);
   }
 
   @Post('orders')
@@ -106,6 +116,20 @@ export class AdminAddonsController {
     return this.admin.updateProduct(key, dto);
   }
 
+  // Shown with the promotions, which all staff can see
+  @RequireCapability(Capability.ADMIN_PANEL)
+  @Get('alert')
+  alert() {
+    return this.admin.alert();
+  }
+
+  // How many customers said yes to paid alerts, by area
+  @RequireCapability(Capability.ADMIN_PANEL)
+  @Get('alert-audience')
+  alertAudience() {
+    return this.admin.alertAudience();
+  }
+
   @RequireCapability(Capability.ADMIN_PANEL)
   @Get('orders')
   orders(@Query() query: OrdersQuery) {
@@ -116,6 +140,12 @@ export class AdminAddonsController {
   @Patch('orders/:id')
   update(@Param('id') id: string, @Body() dto: UpdateOrderDto) {
     return this.admin.update(id, dto);
+  }
+
+  @RequireCapability(Capability.PROMOTIONS_MANAGE)
+  @Post('orders/:id/approve')
+  approve(@Param('id') id: string) {
+    return this.admin.approve(id);
   }
 
   @RequireCapability(Capability.BUSINESS_EDIT)
@@ -166,6 +196,7 @@ export class AddonsJobs {
       { name: AddonOrder.name, schema: AddonOrderSchema },
       { name: Offer.name, schema: OfferSchema },
       { name: Payment.name, schema: PaymentSchema },
+      { name: AnalyticsEvent.name, schema: AnalyticsEventSchema },
     ]),
   ],
   controllers: [BusinessAddonsController, AddonOrdersController, AdminAddonsController],

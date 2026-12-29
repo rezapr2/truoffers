@@ -6,7 +6,7 @@ import { Alert, btn, Detail, Drawer, EmptyState, Feedback, Field, inputClass, Mo
 import { addonStatus, type AddonKey, type AddonOrder, type AddonOrderStatus } from '@/lib/addons';
 import { api } from '@/lib/api';
 import { can, useAuth } from '@/lib/auth-context';
-import { date, dateTime, money, plural, timeAgo } from '@/lib/format';
+import { date, dateTime, money, timeAgo } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
 import { AdminPage, qs, RequireCapability, Table, Td, Th } from '../_components/admin-ui';
 
@@ -25,23 +25,20 @@ interface Product {
   price: number;
   per: string;
   cost?: number;
-  minReach?: number;
   active: boolean;
 }
 
-type Tab = 'new' | 'in_progress' | 'alerts' | 'done' | 'cancelled' | 'prices';
+type Tab = 'new' | 'in_progress' | 'done' | 'cancelled' | 'prices';
 
 const STATUSES: Record<Exclude<Tab, 'prices'>, AddonOrderStatus[]> = {
   new: ['new'],
   in_progress: ['in_progress'],
-  alerts: ['scheduled', 'sending'],
   done: ['done'],
   cancelled: ['cancelled', 'pending_payment'],
 };
 const EMPTY: Record<Exclude<Tab, 'prices'>, string> = {
   new: 'Nothing waiting to start',
   in_progress: 'Nothing in progress',
-  alerts: 'No alerts waiting to go out',
   done: 'Nothing finished yet',
   cancelled: 'Nothing cancelled or unpaid',
 };
@@ -52,8 +49,8 @@ function OrderDrawer({ order, onClose, onChanged }: { order: Order; onClose: () 
   const [note, setNote] = useState(order.staffNote ?? '');
   const [resultUrl, setResultUrl] = useState(order.resultUrl ?? '');
   const [reason, setReason] = useState<string | null>(null);
-  const works = order.kind !== 'alert' && ['new', 'in_progress', 'done'].includes(order.status);
-  const open = ['new', 'in_progress', 'scheduled'].includes(order.status);
+  const works = ['new', 'in_progress', 'done'].includes(order.status);
+  const open = ['new', 'in_progress'].includes(order.status);
   const mayCancel = open && can(user, order.paymentId ? 'billing.manage' : 'business.edit');
   const { status, label } = addonStatus(order);
   const business = order.businessId;
@@ -122,12 +119,6 @@ function OrderDrawer({ order, onClose, onChanged }: { order: Order; onClose: () 
             <span className="whitespace-pre-wrap">{order.brief}</span>
           </Detail>
         )}
-        {order.sendAt && <Detail label="Goes out">{dateTime(order.sendAt)}</Detail>}
-        {order.kind === 'alert' && order.status === 'done' && (
-          <Detail label="Reached">
-            {plural(order.sentPush + order.sentEmail, 'person', 'people')} of {order.audience}: {order.sentPush} by notification, {order.sentEmail} by email
-          </Detail>
-        )}
         {order.cancelReason && <Detail label="Why it was cancelled">{order.cancelReason}</Detail>}
         {order.refundDueAt && <Detail label="Refund">{order.refundedAt ? `Paid back ${dateTime(order.refundedAt)}` : 'Not through yet. We try again every hour.'}</Detail>}
       </dl>
@@ -176,7 +167,7 @@ function OrderDrawer({ order, onClose, onChanged }: { order: Order; onClose: () 
 }
 
 function Orders({ tab }: { tab: Exclude<Tab, 'prices'> }) {
-  const { data, error, reload } = useApi<{ items: Order[] }>(`/admin/addons/orders${qs({ status: STATUSES[tab].join(',') })}`);
+  const { data, error, reload } = useApi<{ items: Order[] }>(`/admin/addons/orders${qs({ kind: 'work', status: STATUSES[tab].join(',') })}`);
   const [openId, setOpenId] = useState<string | null>(null);
   const open = data?.items.find((o) => o._id === openId);
   if (error) return <Alert tone="danger">{error}</Alert>;
@@ -190,7 +181,7 @@ function Orders({ tab }: { tab: Exclude<Tab, 'prices'> }) {
             <Th>Order</Th>
             <Th>Takeaway</Th>
             <Th>Price</Th>
-            <Th>{tab === 'alerts' ? 'Goes out' : 'Ordered'}</Th>
+            <Th>Ordered</Th>
             <Th>Status</Th>
           </tr>
         </thead>
@@ -213,7 +204,7 @@ function Orders({ tab }: { tab: Exclude<Tab, 'prices'> }) {
                   {money(o.price)}
                   {o.per === 'month' ? ' a month' : ''}
                 </Td>
-                <Td className="text-[13px]">{o.sendAt ? dateTime(o.sendAt) : tab === 'new' ? timeAgo(o.createdAt) : date(o.createdAt)}</Td>
+                <Td className="text-[13px]">{tab === 'new' ? timeAgo(o.createdAt) : date(o.createdAt)}</Td>
                 <Td>
                   <StatusPill status={status} label={label} />
                 </Td>
@@ -233,14 +224,14 @@ function Prices() {
   const { data, error, reload } = useApi<Product[]>('/admin/addons/products');
   const action = useAction();
   const [editing, setEditing] = useState<Product | null>(null);
-  const [form, setForm] = useState({ name: '', description: '', price: '', cost: '', minReach: '', active: true });
+  const [form, setForm] = useState({ name: '', description: '', price: '', cost: '', active: true });
   const edit = (p: Product) => {
     action.setError(null);
     setEditing(p);
-    setForm({ name: p.name, description: p.description, price: String(p.price), cost: p.cost === undefined ? '' : String(p.cost), minReach: p.minReach === undefined ? '' : String(p.minReach), active: p.active });
+    setForm({ name: p.name, description: p.description, price: String(p.price), cost: p.cost === undefined ? '' : String(p.cost), active: p.active });
   };
   const save = async () => {
-    const body = { name: form.name, description: form.description, price: Number(form.price), cost: amount(form.cost), ...(editing!.kind === 'alert' ? { minReach: Number(form.minReach) } : {}), active: form.active };
+    const body = { name: form.name, description: form.description, price: Number(form.price), cost: amount(form.cost), active: form.active };
     const saved = await action.run('save', () => api(`/admin/addons/products/${editing!.key}`, { method: 'PATCH', body: JSON.stringify(body) }), `${form.name} saved`);
     if (saved) {
       setEditing(null);
@@ -249,6 +240,8 @@ function Prices() {
   };
   if (error) return <Alert tone="danger">{error}</Alert>;
   if (!data) return <Spinner />;
+  // The quiet-day alert is with the other products in Promotions
+  const products = data.filter((p) => p.kind !== 'alert');
   return (
     <>
       {!editing && <Feedback error={action.error} notice={action.notice} className="mb-4" />}
@@ -262,7 +255,7 @@ function Prices() {
           </tr>
         </thead>
         <tbody>
-          {data.map((p) => (
+          {products.map((p) => (
             <tr key={p.key} className="border-t border-line hover:bg-surface/60 cursor-pointer" onClick={() => edit(p)}>
               <Td>
                 <button type="button" className="font-bold text-left cursor-pointer">
@@ -272,7 +265,7 @@ function Prices() {
               </Td>
               <Td>
                 {money(p.price)}
-                {p.per === 'month' ? ' a month' : p.per === 'alert' ? ' each' : ''}
+                {p.per === 'month' ? ' a month' : ''}
               </Td>
               <Td>{p.cost === undefined ? <span className="text-muted">Not set</span> : money(p.cost)}</Td>
               <Td>{p.active ? <Tag tone="good">On sale</Tag> : <Tag>Off sale</Tag>}</Td>
@@ -312,11 +305,6 @@ function Prices() {
                 <input type="number" min={0} step={0.01} className={inputClass} value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} />
               </Field>
             </div>
-            {editing.kind === 'alert' && (
-              <Field label="Fewest people to sell it for" hint="An alert that would reach fewer isn’t sold, or is refunded instead of sent.">
-                <input type="number" min={1} step={1} className={inputClass} value={form.minReach} onChange={(e) => setForm({ ...form, minReach: e.target.value })} />
-              </Field>
-            )}
             <Toggle checked={form.active} onChange={(v) => setForm({ ...form, active: v })} label="On sale" />
           </div>
         </Modal>
@@ -332,13 +320,12 @@ function Addons() {
   const tabs: { value: Tab; label: string }[] = [
     { value: 'new', label: 'To start' },
     { value: 'in_progress', label: 'In progress' },
-    { value: 'alerts', label: 'Alerts to send' },
     { value: 'done', label: 'Done' },
     { value: 'cancelled', label: 'Cancelled' },
     ...(can(user, 'promotions.manage') ? [{ value: 'prices' as const, label: 'Prices' }] : []),
   ];
   return (
-    <AdminPage title="Add-ons" subtitle="What takeaways have ordered or asked about. Alerts send themselves; the rest is for the team.">
+    <AdminPage title="Add-ons" subtitle="What takeaways have ordered or asked about, for the team to do. Quiet-day alerts are in Promotions.">
       <div className="mb-5">
         <Tabs tabs={tabs} active={tab} onChange={setTab} scroll />
       </div>

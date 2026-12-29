@@ -13,13 +13,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uk.co.truoffers.app.BuildConfig
+import uk.co.truoffers.app.core.Postcodes
+import uk.co.truoffers.app.core.orNull
 import uk.co.truoffers.app.data.remote.ApiException
+import uk.co.truoffers.app.data.remote.DealsQuestionDto
 import uk.co.truoffers.app.data.repository.AccountRepository
 
 data class SignInState(
     val step: Step = Step.EMAIL,
     val email: String = "",
     val marketing: Boolean = false,
+    /** "Want alerts about deals near you?": left out when it can't be loaded, and off until ticked. */
+    val dealsQuestion: DealsQuestionDto? = null,
+    val deals: Boolean = false,
+    val postcode: String = "",
     val code: String = "",
     val busy: Boolean = false,
     val error: String? = null,
@@ -30,15 +37,30 @@ data class SignInState(
     enum class Step { EMAIL, CODE }
 }
 
-class SignInViewModel(private val account: AccountRepository) : ViewModel() {
+class SignInViewModel(
+    private val account: AccountRepository,
+    /** The postcode or district the person is browsing around, to start the postcode box with. */
+    private val savedPostcode: suspend () -> String? = { null },
+) : ViewModel() {
     private val _state = MutableStateFlow(SignInState())
     val state: StateFlow<SignInState> = _state.asStateFlow()
-    private val _done = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val done: SharedFlow<Unit> = _done.asSharedFlow()
+    private val _done = MutableSharedFlow<String?>(extraBufferCapacity = 1)
+    /** Signed in; with something to tell the person, if there is. */
+    val done: SharedFlow<String?> = _done.asSharedFlow()
     private var countdown: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val question = orNull { account.dealsQuestion() } ?: return@launch
+            val near = orNull { savedPostcode() }.orEmpty()
+            _state.update { it.copy(dealsQuestion = question, postcode = it.postcode.ifEmpty { near }) }
+        }
+    }
 
     fun onEmail(value: String) = _state.update { it.copy(email = value.trim(), error = null) }
     fun onMarketing(value: Boolean) = _state.update { it.copy(marketing = value) }
+    fun onDeals(value: Boolean) = _state.update { it.copy(deals = value, error = null) }
+    fun onPostcode(value: String) = _state.update { it.copy(postcode = value, error = null) }
 
     fun sendCode() {
         val s = _state.value
@@ -78,11 +100,24 @@ class SignInViewModel(private val account: AccountRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 account.verifyCode(_state.value.email, code)
+                val problem = saveDeals()
                 _state.update { it.copy(busy = false) }
-                _done.tryEmit(Unit)
+                _done.tryEmit(problem)
             } catch (e: ApiException) {
                 _state.update { it.copy(busy = false, code = "", error = e.message) }
             }
+        }
+    }
+
+    /** The yes ticked on the first step, kept once there is an account to keep it on. Signing in stands either way. */
+    private suspend fun saveDeals(): String? {
+        val s = _state.value
+        val question = s.dealsQuestion?.takeIf { s.deals } ?: return null
+        return try {
+            account.turnOnDeals(question.wording, s.postcode.takeIf(Postcodes::isPostcodeOrDistrict))
+            null
+        } catch (e: ApiException) {
+            "You’re signed in, but deal alerts aren’t on. ${e.message}"
         }
     }
 

@@ -13,7 +13,7 @@ import { useAction, useApi } from '@/lib/hooks';
 import { DashboardPage, List, ListRow, OwnerOnly } from '../_components/shared';
 
 interface Ordered {
-  mode: 'stripe' | 'mock' | 'enquiry';
+  mode: 'stripe' | 'mock' | 'enquiry' | 'test';
   url?: string;
 }
 
@@ -38,12 +38,12 @@ function startAt(alert: AddonsOverview['alert']): { when: 'now' | 'later'; day: 
   const time = ukTimeInputValue(now);
   const hourNow = Number(time.slice(0, 2));
   return {
-    when: hourNow >= alert.quietUntil && hourNow < alert.quietFrom ? 'now' : 'later',
+    when: hourNow >= alert.fromHour && hourNow < alert.untilHour ? 'now' : 'later',
     day: ukDateInputValue(time < TEATIME ? now : new Date(now.getTime() + 86_400_000)),
   };
 }
 
-/** Pick a deal and a time, see how many people it could reach, and pay. */
+/** Pick a deal, an area and a time, see it as customers will and how many it could reach, and pay. */
 function QuietDayAlert({ product, data, takeaway, order, busy }: { product: AddonProduct; data: AddonsOverview; takeaway: { _id: string; name: string }; order: Order; busy: boolean }) {
   const { alert, offers, business } = data;
   const [offerId, setOfferId] = useState(offers[0]?._id ?? '');
@@ -51,12 +51,15 @@ function QuietDayAlert({ product, data, takeaway, order, busy }: { product: Addo
   const [when, setWhen] = useState(start.when);
   const [day, setDay] = useState(start.day);
   const [time, setTime] = useState(TEATIME);
+  const [area, setArea] = useState('');
   const [lastDay] = useState(() => ukDateInputValue(new Date(Date.now() + (alert.bookAheadDays - 1) * 86_400_000)));
   const sendAt = when === 'later' && day ? ukDateTime(day, time).toISOString() : undefined;
-  // Also says when the time isn't one we send at
-  const { data: reach, error } = useApi<AlertReach>(`/businesses/${takeaway._id}/addons/reach${sendAt ? `?sendAt=${encodeURIComponent(sendAt)}` : ''}`);
+  // For everywhere nearby and each area at once. Also says when the time isn't one we send at
+  const { data: nearby, error } = useApi<AlertReach>(`/businesses/${takeaway._id}/addons/reach${sendAt ? `?sendAt=${encodeURIComponent(sendAt)}` : ''}`);
+  const picked = nearby?.areas.find((a) => a.area === area);
+  const reach = nearby && (area ? { enough: !!picked, reach: picked?.reach ?? null } : nearby);
   const offer = offers.find((o) => o._id === offerId);
-  const times = Array.from({ length: (alert.quietFrom - alert.quietUntil) * 2 }, (_, i) => `${String(alert.quietUntil + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+  const times = Array.from({ length: (alert.untilHour - alert.fromHour) * 2 }, (_, i) => `${String(alert.fromHour + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
   const ready = business.verified && business.live && !!offer && !!reach?.enough && !error;
 
   return (
@@ -70,6 +73,11 @@ function QuietDayAlert({ product, data, takeaway, order, busy }: { product: Addo
           {priceLabel(product.price)} <span className="text-sm text-muted font-semibold">{PER[product.per] ?? product.per}</span>
         </div>
       </div>
+      {alert.test && (
+        <Alert tone="info" className="mb-5" title="Test mode">
+          Book, send and see results as a takeaway will. It costs you nothing, and only your own team and TruOffers staff who turned on deal alerts can get it.
+        </Alert>
+      )}
       {offers.length === 0 ? (
         <EmptyState title="Post a deal first" action={<Link href="/dashboard/offers/new" className={btn.primary}>Post an offer</Link>}>
           An alert sends one of your live offers.
@@ -86,9 +94,25 @@ function QuietDayAlert({ product, data, takeaway, order, busy }: { product: Addo
                 ))}
               </select>
             </Field>
+            <Field
+              label="Who to send it to"
+              hint={nearby && nearby.enough && nearby.ownArea && !nearby.areas.some((a) => a.area === nearby.ownArea) ? `Too few people in ${nearby.ownArea} have asked for deals to pick it on its own yet.` : undefined}
+            >
+              <select className={inputClass} value={area} onChange={(e) => setArea(e.target.value)}>
+                <option value="">
+                  Everyone within {alert.radiusMiles} miles{nearby?.reach ? ` (${nearby.reach})` : ''}
+                </option>
+                {nearby?.areas.map((a) => (
+                  <option key={a.area} value={a.area}>
+                    Only {a.area} ({a.reach})
+                  </option>
+                ))}
+                {area && nearby && !picked && <option value={area}>Only {area}</option>}
+              </select>
+            </Field>
             <Field label="When">
               <select className={inputClass} value={when} onChange={(e) => setWhen(e.target.value as 'now' | 'later')}>
-                <option value="now">As soon as I’ve paid</option>
+                <option value="now">{alert.approval ? 'As soon as it’s approved' : 'As soon as I’ve paid'}</option>
                 <option value="later">At a time I choose</option>
               </select>
             </Field>
@@ -120,27 +144,37 @@ function QuietDayAlert({ product, data, takeaway, order, busy }: { product: Addo
             ) : !reach ? (
               <p className="text-sm text-muted">Counting customers near you…</p>
             ) : reach.enough ? (
-              <Alert tone="info" title={`About ${plural(reach.reach ?? 0, 'customer')} near you`}>
-                Within {reach.radiusMiles} miles, not counting anyone who has already had {alert.perWeek} local deals that week.
+              <Alert tone="info" title={`About ${plural(reach.reach ?? 0, 'customer')} ${area ? `in ${area}` : 'near you'}`}>
+                They said yes to deals from takeaways near them. We leave out anyone who has already had {plural(alert.perWeek, 'deal')} that week.
+              </Alert>
+            ) : alert.test ? (
+              <Alert tone="warning" title="Nobody can get this test yet">
+                Someone on your team needs to turn on deal alerts in <Link href="/account" className={btn.link}>their account</Link>, with a postcode near the takeaway.
               </Alert>
             ) : (
-              <Alert tone="warning" title="Not enough customers near you yet">
-                We only sell an alert when it can reach at least {reach.minReach} people who asked for local deals. Please check back soon.
+              <Alert tone="warning" title={area ? `Not enough customers in ${area} then` : 'Not enough customers near you yet'}>
+                We only sell an alert when it can reach at least {alert.minReach} people who asked for local deals. Please check back soon.
               </Alert>
             )}
             <button
               type="button"
               className={`${btn.primary} self-start`}
               disabled={busy || !ready}
-              onClick={() => void order({ productKey: product.key, offerId, sendAt }, 'Your alert is booked. We’ll tell you how many people it reached.')}
+              onClick={() =>
+                void order(
+                  { productKey: product.key, offerId, sendAt, area: area || undefined },
+                  `Your alert is booked${alert.approval ? '. We check each one, then it goes out' : ''}. You’ll see below how many people got it, opened it, and tapped to order or call.`,
+                )
+              }
             >
-              Pay {money(product.price.total)} and {when === 'now' ? 'send' : 'book'}
+              {alert.test ? 'Send a test' : `Pay ${money(product.price.total)} and ${when === 'now' && !alert.approval ? 'send' : 'book'}`}
             </button>
           </div>
         </div>
       )}
       <p className="text-[12.5px] text-muted mt-5">
-        Alerts go out between {hour(alert.quietUntil)} and {hour(alert.quietFrom)}. If yours can’t go out, or fewer than {alert.minReach} people could get it when it’s due, we don’t send it and refund you in full.
+        Alerts go out between {hour(alert.fromHour)} and {hour(alert.untilHour)}{alert.approval ? ', once our team has checked them' : ''}.
+        {!alert.test && ` If yours can’t go out, or fewer than ${alert.minReach} people could get it when it’s due, we don’t send it and refund you in full.`}
       </p>
     </Card>
   );
@@ -246,18 +280,56 @@ function OrderModal({ product, data, order, busy, error, onClose }: { product: A
   );
 }
 
+/** One alert: when and to whom, and once it has gone out, how many got it, opened it, and tapped to order or call. */
+function AlertRow({ item, onCancel, busy }: { item: AddonOrder; onCancel: () => void; busy: boolean }) {
+  const { status, label } = addonStatus(item);
+  const figures: [string, number][] = item.results
+    ? [
+        ['Sent', item.sentPush + item.sentEmail],
+        ['Opened', item.results.opened],
+        ['Order taps', item.results.orderClicks],
+        ['Call taps', item.results.callClicks],
+      ]
+    : [];
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 @lg:px-5 py-4 border-t border-line first:border-t-0 text-sm">
+      <div className="flex-1 min-w-[min(100%,240px)]">
+        <div className="font-bold wrap-anywhere">{item.offerId?.title ?? item.name}</div>
+        <div className="text-muted">
+          {[item.sendAt && dateTime(item.sendAt), item.area ? `Only ${item.area}` : 'Everyone nearby', item.test && 'Test'].filter(Boolean).join(' · ')}
+        </div>
+        {item.status === 'cancelled' && item.cancelReason && <div className="mt-1 wrap-anywhere">{item.cancelReason}</div>}
+      </div>
+      {figures.length > 0 && (
+        <dl className="grid grid-cols-4 gap-x-5 max-@lg:w-full max-@lg:order-last">
+          {figures.map(([name, n]) => (
+            <div key={name} className="flex flex-col-reverse">
+              <dt className="text-[12px] text-muted whitespace-nowrap">{name}</dt>
+              <dd className="font-display text-lg font-extrabold leading-tight">{n}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <span className="flex items-center gap-3">
+        <StatusPill status={status} label={item.status === 'done' ? 'Sent' : label} />
+        {item.status === 'pending_payment' && (
+          <button type="button" className={btn.small} disabled={busy} onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
 function OrderRow({ item, onCancel, busy }: { item: AddonOrder; onCancel: () => void; busy: boolean }) {
   const { status, label } = addonStatus(item);
-  const reached = item.sentPush + item.sentEmail;
   const canCancel = item.status === 'pending_payment' || (item.status === 'new' && item.kind === 'enquiry');
   return (
     <ListRow
       lead={item.name}
       title={item.status === 'cancelled' && item.cancelReason ? item.cancelReason : (item.offerId?.title ?? item.brief)}
-      details={[
-        item.kind === 'alert' && item.status === 'done' ? `Reached ${plural(reached, 'person', 'people')}` : null,
-        item.kind === 'alert' && item.sendAt ? dateTime(item.sendAt) : date(item.createdAt),
-      ]}
+      details={[date(item.createdAt)]}
       status={<StatusPill status={status} label={label} />}
       action={
         item.status === 'done' && item.resultUrl ? (
@@ -301,6 +373,8 @@ function Addons() {
   };
   const alert = data.products.find((p) => p.kind === 'alert');
   const others = data.products.filter((p) => p.kind !== 'alert');
+  const alerts = data.orders.filter((o) => o.kind === 'alert');
+  const work = data.orders.filter((o) => o.kind !== 'alert');
   const openEnquiry = data.orders.some((o) => o.productKey === 'ordering_website' && (o.status === 'new' || o.status === 'in_progress'));
 
   return (
@@ -315,6 +389,17 @@ function Addons() {
         {!ordering && <Feedback error={action.error} notice={action.notice} />}
 
         {alert && <QuietDayAlert key={business._id} product={alert} data={data} takeaway={business} order={order} busy={!!action.busy} />}
+
+        {alerts.length > 0 && (
+          <section>
+            <SectionTitle>Your alerts</SectionTitle>
+            <List>
+              {alerts.map((o) => (
+                <AlertRow key={o._id} item={o} busy={!!action.busy} onCancel={() => void cancel(o)} />
+              ))}
+            </List>
+          </section>
+        )}
 
         {others.length > 0 && (
           <div className="grid @2xl:grid-cols-2 gap-4">
@@ -335,11 +420,11 @@ function Addons() {
           </div>
         )}
 
-        {data.orders.length > 0 && (
+        {work.length > 0 && (
           <section>
             <SectionTitle aside={<Link href="/dashboard/billing" className="text-sm font-bold text-primary py-3 -my-3">Invoices →</Link>}>Your orders</SectionTitle>
             <List>
-              {data.orders.map((o) => (
+              {work.map((o) => (
                 <OrderRow key={o._id} item={o} busy={!!action.busy} onCancel={() => void cancel(o)} />
               ))}
             </List>

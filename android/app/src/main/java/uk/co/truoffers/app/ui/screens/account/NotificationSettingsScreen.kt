@@ -52,6 +52,7 @@ import uk.co.truoffers.app.data.remote.ApiException
 import uk.co.truoffers.app.ui.AppNavigator
 import uk.co.truoffers.app.ui.LocalAppContainer
 import uk.co.truoffers.app.ui.LocalSnackbar
+import uk.co.truoffers.app.ui.components.DealsNearYouSetting
 import uk.co.truoffers.app.ui.components.SettingToggleRow
 import uk.co.truoffers.app.ui.components.SettingsGroup
 import uk.co.truoffers.app.ui.theme.LocalTruColors
@@ -131,6 +132,9 @@ fun NotificationSettingsScreen(navigator: AppNavigator) {
                     TextButton(onClick = { navigator.signIn("follow") }, modifier = Modifier.padding(start = 72.dp)) { Text("Sign in") }
                 }
             }
+
+            // Not tied to this phone's notifications: without them, a deal comes by email
+            DealsNearYouSetting(onSignIn = { navigator.signIn() })
 
             account?.let { acc ->
                 SettingsGroup("Email") {

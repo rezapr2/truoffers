@@ -71,6 +71,8 @@ export class AdminOverviewService {
       oldestTicket,
       addonsWaiting,
       oldestAddon,
+      alertsWaiting,
+      nextAlert,
     ] = await Promise.all([
       this.businesses.countDocuments({ status: BusinessStatus.ACTIVE }),
       this.businesses.countDocuments({ status: BusinessStatus.ACTIVE, verificationLevel: { $gte: VerificationLevel.CLAIM_PENDING } }),
@@ -104,6 +106,8 @@ export class AdminOverviewService {
       this.tickets.findOne({ status: 'open' }).sort({ lastCustomerMessageAt: 1 }).select('lastCustomerMessageAt').lean(),
       this.addonOrders.countDocuments({ status: AddonOrderStatus.NEW }),
       this.addonOrders.findOne({ status: AddonOrderStatus.NEW }).sort({ createdAt: 1 }).select('createdAt').lean<{ createdAt: Date }>(),
+      this.addonOrders.countDocuments({ status: AddonOrderStatus.PENDING_APPROVAL }),
+      this.addonOrders.findOne({ status: AddonOrderStatus.PENDING_APPROVAL }).sort({ sendAt: 1 }).select('sendAt').lean(),
     ]);
     const paying = activeSubs.filter((s) => s.status === SubscriptionStatus.ACTIVE);
     const mrr = paying.reduce((sum, s) => sum + (s.interval === 'annual' ? s.price / 12 : s.price), 0);
@@ -122,6 +126,9 @@ export class AdminOverviewService {
         oldestTicketAgeHours: oldestTicket?.lastCustomerMessageAt ? Math.round((now - new Date(oldestTicket.lastCustomerMessageAt).getTime()) / 3600_000) : null,
         addonsWaiting,
         oldestAddonAgeHours: oldestAddon ? Math.round((now - new Date(oldestAddon.createdAt).getTime()) / 3600_000) : null,
+        // Paid alerts to approve, and when the first is due out
+        alertsWaiting,
+        nextAlertAt: nextAlert?.sendAt ?? null,
       },
       demand: { users, signups7d, searches30d, orderClicks30d, topSearchAreas, signupsByDay },
       revenue: {

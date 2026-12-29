@@ -39,6 +39,13 @@ export class StripeService {
     return (await this.client()) !== null;
   }
 
+  /** `live` takes real payments; `test` is a Stripe test key, where only test cards work. Null without a key. */
+  async mode(): Promise<'live' | 'test' | null> {
+    const key = await this.settings.secret('stripeSecretKey');
+    if (!key || !(await this.enabled())) return null;
+    return /^[sr]k_live_/.test(key) ? 'live' : 'test';
+  }
+
   async webhookSecret(): Promise<string | undefined> {
     return this.settings.secret('stripeWebhookSecret');
   }

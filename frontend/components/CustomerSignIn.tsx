@@ -6,6 +6,7 @@ import { useAuth, type LoginStep } from '@/lib/auth-context';
 import { api, errorMessage } from '@/lib/api';
 import type { User } from '@/lib/types';
 import CodeInput from './CodeInput';
+import DealsSignUp from './DealsSignUp';
 import SocialLogin from './SocialLogin';
 import { Alert, btn, Field, inputClass } from './ui';
 
@@ -19,7 +20,7 @@ interface CodeSent {
 
 /**
  * Customer sign-in, no password: Google, Apple, or a 6-digit code (and one-tap link) by email, plus the "email me
- * offers" consent. The first sign-in creates the account. Used on /login and in the sign-in sheet that opens when a
+ * offers" and "deals near you" questions. The first sign-in creates the account. Used on /login and in the sign-in sheet that opens when a
  * signed-out visitor taps Follow or Save; `next` is where the emailed link brings them back to.
  */
 export default function CustomerSignIn({ next, onSignedIn }: { next?: string; onSignedIn: (user: User) => void }) {
@@ -134,15 +135,6 @@ export default function CustomerSignIn({ next, onSignedIn }: { next?: string; on
           </button>
           <p className="text-[12.5px] text-muted text-center">We’ll send a 6-digit code and a one-tap link. No password needed.</p>
         </form>
-        <label className="flex items-start gap-3 pt-4 border-t border-line text-[13.5px] font-semibold text-ink-soft cursor-pointer">
-          <input
-            type="checkbox"
-            checked={marketingEmails}
-            onChange={(e) => setMarketingEmails(e.target.checked)}
-            className="mt-0.5 w-4 h-4 flex-none accent-[var(--color-primary)]"
-          />
-          <span>Email me offers and news from TruOffers. You can unsubscribe at any time.</span>
-        </label>
       </>
     ) : (
       <form onSubmit={verify} className="flex flex-col gap-4">
@@ -195,6 +187,21 @@ export default function CustomerSignIn({ next, onSignedIn }: { next?: string; on
         </div>
       </form>
     )}
+    {/* Kept while the code is typed, so going back to change the email keeps the answers */}
+    <div hidden={!!sent}>
+      <div className="flex flex-col gap-4 pt-4 border-t border-line">
+        <DealsSignUp />
+        <label className="flex items-start gap-3 text-[13.5px] font-semibold text-ink-soft cursor-pointer">
+          <input
+            type="checkbox"
+            checked={marketingEmails}
+            onChange={(e) => setMarketingEmails(e.target.checked)}
+            className="mt-0.5 w-4 h-4 flex-none accent-[var(--color-primary)]"
+          />
+          <span>Email me offers and news from TruOffers. You can unsubscribe at any time.</span>
+        </label>
+      </div>
+    </div>
     </div>
   );
 }

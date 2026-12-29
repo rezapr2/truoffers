@@ -39,6 +39,7 @@ interface Queues {
   suspensionReviews: number;
   supportOpen?: number;
   addonsWaiting?: number;
+  alertsWaiting?: number;
 }
 
 interface Item {
@@ -68,7 +69,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: 'Money',
     items: [
       { href: '/admin/plans', label: 'Plans & pricing', icon: PricingIcon, capability: 'plans.manage' },
-      { href: '/admin/promotions', label: 'Promotions', icon: MegaphoneIcon, capability: 'admin.panel' },
+      { href: '/admin/promotions', label: 'Promotions', icon: MegaphoneIcon, capability: 'admin.panel', badge: (q) => q.alertsWaiting ?? 0 },
       { href: '/admin/addons', label: 'Add-ons', icon: SparklesIcon, capability: 'admin.panel', badge: (q) => q.addonsWaiting ?? 0 },
       { href: '/admin/billing', label: 'Subscriptions & payments', icon: CardIcon, capability: 'billing.view' },
       { href: '/admin/coupons', label: 'Coupons', icon: TagIcon, capability: 'coupons.manage' },

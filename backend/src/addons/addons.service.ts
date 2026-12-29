@@ -1,24 +1,26 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { DateTime } from 'luxon';
 import { Model, Types } from 'mongoose';
 import Stripe from 'stripe';
 import { BillingAdminService } from '../billing/billing-admin.service';
 import { BillingService } from '../billing/billing.service';
+import { StripeService } from '../billing/stripe.service';
 import { BusinessAccessService } from '../common/business-access';
 import { normaliseUkPhone } from '../common/business-identity';
 import { AuthUser } from '../common/decorators';
 import { BusinessStatus, isVerifiedLevel, PaymentStatus, PUBLIC_OFFER_STATUSES } from '../common/enums';
-import { LOCAL_DEALS_PER_WEEK } from '../common/local-deals';
+import { DEALS_FROM_HOUR, DEALS_UNTIL_HOUR, DEFAULT_DEALS_PER_WEEK, inDealsHours, postcodeDistrict } from '../common/local-deals';
 import { stillOn } from '../common/offer-end';
-import { isQuietHours, QUIET_FROM_HOUR, QUIET_UNTIL_HOUR } from '../platform/nearby-alerts.service';
 import { NotificationsService } from '../platform/notifications.service';
 import { AuditService } from '../scraper/audit/audit.service';
 import { AddonKey, AddonOrder, AddonOrderDocument, AddonOrderStatus, AddonProduct, AddonProductDocument } from '../schemas/addon.schema';
+import { AnalyticsEvent, AnalyticsEventDocument } from '../schemas/analytics-event.schema';
 import { BusinessDocument } from '../schemas/business.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Payment, PaymentDocument } from '../schemas/payment.schema';
 import { DEFAULT_ADDON_PRODUCTS } from './addon-products';
-import { LocalDealsService, offerProblem } from './local-deals.service';
+import { AlertRules, AlertTarget, LATEST_START_MS, LocalDealsService, offerProblem } from './local-deals.service';
 import { orderingNeed } from './order-links.service';
 
 const HOUR = 3600_000;
@@ -29,6 +31,7 @@ const UNPAID_HOURS = 2;
 // A refund that failed is tried again no more often than this
 const REFUND_RETRY_HOURS = 1;
 const OPEN_WORK = [AddonOrderStatus.NEW, AddonOrderStatus.IN_PROGRESS];
+const CANCELLABLE = [AddonOrderStatus.PENDING_APPROVAL, AddonOrderStatus.SCHEDULED, AddonOrderStatus.SENDING, ...OPEN_WORK];
 
 // Asked for or bought once at a time
 const ONE_AT_A_TIME = [AddonKey.ORDERING_WEBSITE, AddonKey.DONE_FOR_YOU];
@@ -40,9 +43,20 @@ export interface OrderInput {
   offerId?: string;
   // ISO time, or left out for "now"
   sendAt?: string;
+  // Alerts: a postcode district, or left out for everyone within the takeaway's search radius
+  area?: string;
   brief?: string;
   contactPhone?: string;
 }
+
+/** What people did with an alert. Counted without knowing who they are. */
+export interface AlertResults {
+  opened: number;
+  orderClicks: number;
+  callClicks: number;
+}
+type SentAlert = Pick<AddonOrder, 'kind' | 'startedAt' | 'businessId' | 'sentPush' | 'sentEmail'> & { _id: Types.ObjectId };
+const RESULT_EVENTS: Record<string, keyof AlertResults> = { alert_open: 'opened', order_click: 'orderClicks', call_click: 'callClicks' };
 
 /**
  * Extras an owner can buy or ask for: a quiet-day alert to customers nearby (LocalDealsService sends it), work the team
@@ -57,7 +71,9 @@ export class AddonsService implements OnModuleInit {
     @InjectModel(AddonOrder.name) readonly orders: Model<AddonOrderDocument>,
     @InjectModel(Offer.name) private readonly offers: Model<OfferDocument>,
     @InjectModel(Payment.name) private readonly payments: Model<PaymentDocument>,
+    @InjectModel(AnalyticsEvent.name) private readonly events: Model<AnalyticsEventDocument>,
     private readonly billing: BillingService,
+    private readonly stripe: StripeService,
     private readonly billingAdmin: BillingAdminService,
     private readonly access: BusinessAccessService,
     private readonly notifications: NotificationsService,
@@ -65,16 +81,37 @@ export class AddonsService implements OnModuleInit {
     private readonly deals: LocalDealsService,
   ) {}
 
-  onModuleInit() {
+  async onModuleInit() {
     this.billing.registerCheckoutHandler('addon', (session) => this.paid(session));
+    // The alert was on sale from its first release (December 2026). Once only: it is off until an admin switches it on
+    await this.products.updateOne(
+      { key: AddonKey.QUIET_DAY_ALERT, approvalRequired: { $exists: false } },
+      { $set: { active: false, approvalRequired: true, perWeek: DEFAULT_DEALS_PER_WEEK } },
+    );
   }
 
-  /** The products, creating the defaults on a fresh database. */
-  async catalogue(includeInactive = false) {
-    if ((await this.products.estimatedDocumentCount()) === 0) {
-      await this.products.insertMany(DEFAULT_ADDON_PRODUCTS.map((p) => ({ active: true, ...p }))).catch(() => undefined);
-    }
-    return this.products.find(includeInactive ? {} : { active: true }).sort({ sortOrder: 1 }).lean();
+  /** All the products, creating the defaults on a fresh database. */
+  async catalogue() {
+    if ((await this.products.estimatedDocumentCount()) === 0) await this.products.insertMany(DEFAULT_ADDON_PRODUCTS).catch(() => undefined);
+    return this.products.find().sort({ sortOrder: 1 }).lean();
+  }
+
+  /** Whether a takeaway can buy it now. An alert also needs Stripe taking real payments, or every one would be free. */
+  private async onSale(product: AddonProduct): Promise<boolean> {
+    return product.active && (product.kind !== 'alert' || (await this.stripe.mode()) === 'live');
+  }
+
+  /** On the product's test list: it can book while the product is off sale, and only its team and our staff are sent its alerts. */
+  private isTester(product: AddonProduct | undefined | null, businessId: Types.ObjectId): boolean {
+    return !!product?.testBusinessIds?.some((id) => String(id) === String(businessId));
+  }
+
+  private alertProduct() {
+    return this.products.findOne({ key: AddonKey.QUIET_DAY_ALERT }).lean();
+  }
+
+  private rules(product: Pick<AddonProduct, 'minReach' | 'perWeek'> | null | undefined): AlertRules {
+    return { minReach: product?.minReach ?? 0, perWeek: product?.perWeek ?? DEFAULT_DEALS_PER_WEEK };
   }
 
   // ---------------------------------------------------------------------------------------------------
@@ -90,15 +127,27 @@ export class AddonsService implements OnModuleInit {
       this.offers.find({ businessId: business._id, status: { $in: PUBLIC_OFFER_STATUSES } }).sort({ createdAt: -1 }).limit(100).lean(),
     ]);
     const need = orderingNeed(business);
+    const alert = products.find((p) => p.key === AddonKey.QUIET_DAY_ALERT);
+    const test = this.isTester(alert, business._id);
+    const offered = await Promise.all(products.map(async (p) => (p.key === AddonKey.ORDERING_WEBSITE && !need ? false : (p.kind === 'alert' && test) || (await this.onSale(p)))));
+    const results = await this.results(orders);
     return {
       products: await Promise.all(
         products
-          .filter((p) => p.key !== AddonKey.ORDERING_WEBSITE || need)
+          .filter((_, i) => offered[i])
           .map(async (p) => ({ key: p.key, kind: p.kind, name: p.name, description: p.description, per: p.per, price: await this.billing.breakdown(p.price) })),
       ),
-      orders,
+      orders: orders.map((o) => ({ ...o, results: results.get(String(o._id)) })),
       offers: live.filter((o) => stillOn(o, now)).map((o) => ({ _id: o._id, title: o.title, displayLabel: o.displayLabel, startsAt: o.startsAt, endsAt: o.endsAt })),
-      alert: { ...(await this.reachOf(business, now)), perWeek: LOCAL_DEALS_PER_WEEK, quietFrom: QUIET_FROM_HOUR, quietUntil: QUIET_UNTIL_HOUR, bookAheadDays: BOOK_AHEAD_DAYS },
+      alert: {
+        ...(await this.reachOf(business, now, alert, { test })),
+        perWeek: this.rules(alert).perWeek,
+        fromHour: DEALS_FROM_HOUR,
+        untilHour: DEALS_UNTIL_HOUR,
+        bookAheadDays: BOOK_AHEAD_DAYS,
+        approval: !!alert?.approvalRequired,
+        test,
+      },
       ordering: need ? { reason: need, url: need === 'broken_link' ? business.orderUrl : undefined } : null,
       business: { verified: isVerifiedLevel(business.verificationLevel), live: business.status === BusinessStatus.ACTIVE, address: [business.address, business.town, business.postcode].filter(Boolean).join(', '), phone: business.phone },
     };
@@ -110,29 +159,62 @@ export class AddonsService implements OnModuleInit {
     const need = orderingNeed(business);
     if (!need) return { reason: null };
     const [product, asked] = await Promise.all([
-      this.catalogue().then((all) => all.find((p) => p.key === AddonKey.ORDERING_WEBSITE)),
+      this.catalogue().then((all) => all.find((p) => p.key === AddonKey.ORDERING_WEBSITE && p.active)),
       this.orders.exists({ businessId: business._id, productKey: AddonKey.ORDERING_WEBSITE, status: { $in: OPEN_WORK } }),
     ]);
     if (!product || asked) return { reason: null };
     return { reason: need, url: need === 'broken_link' ? business.orderUrl : undefined, name: product.name, per: product.per, price: await this.billing.breakdown(product.price) };
   }
 
-  private async minReach() {
-    return (await this.products.findOne({ key: AddonKey.QUIET_DAY_ALERT }).select('minReach').lean())?.minReach ?? 0;
-  }
-
-  /** How many people an alert could reach. Below the least we sell it for, only that: a handful could be recognised. */
-  private async reachOf(business: BusinessDocument, at: Date) {
-    const [reach, minReach] = await Promise.all([this.deals.reach(business, at), this.minReach()]);
-    const enough = reach >= Math.max(1, minReach);
+  /**
+   * How many people an alert could reach, everywhere near the takeaway or in one district, and the districts it can pick.
+   * Below the least we sell it for, only that: a handful could be recognised.
+   */
+  private async reachOf(business: BusinessDocument, at: Date, product: AddonProduct | null | undefined, target: AlertTarget) {
+    const rules = this.rules(product);
+    const { total, areas } = await this.deals.reach(business, at, rules, { test: target.test });
+    const least = this.deals.least(rules, target);
+    const people = target.area ? (areas.find((a) => a.area === target.area)?.people ?? 0) : total;
     // "About 40": it moves as people join, leave and get other alerts
-    const rounded = reach >= 100 ? Math.floor(reach / 10) * 10 : reach >= 25 ? Math.floor(reach / 5) * 5 : reach;
-    return { enough, reach: enough ? rounded : null, minReach, radiusMiles: this.deals.radiusMiles(business) };
+    const about = (n: number) => (n >= 100 ? Math.floor(n / 10) * 10 : n >= 25 ? Math.floor(n / 5) * 5 : n);
+    return {
+      enough: people >= least,
+      reach: people >= least ? about(people) : null,
+      areas: areas.map((a) => ({ area: a.area, reach: about(a.people) })),
+      ownArea: postcodeDistrict(business.postcode),
+      minReach: least,
+      radiusMiles: this.deals.radiusMiles(business),
+    };
   }
 
-  async reachAt(businessId: string, sendAt: string | undefined, user: AuthUser) {
+  async reachAt(businessId: string, input: { sendAt?: string; area?: string }, user: AuthUser) {
     const business = await this.access.load(businessId, user, 'owner');
-    return this.reachOf(business, this.sendTime(sendAt));
+    const product = await this.alertProduct();
+    return this.reachOf(business, this.sendTime(input.sendAt), product, { area: input.area && postcodeDistrict(input.area)!, test: this.isTester(product, business._id) });
+  }
+
+  /** What each alert that went out led to: opened, then ordered or called from the deal or the takeaway's page. */
+  async results(orders: SentAlert[]): Promise<Map<string, AlertResults>> {
+    const sent = new Map(orders.filter((o) => o.kind === 'alert' && o.startedAt).map((o) => [String(o._id), o]));
+    const results = new Map([...sent.keys()].map((id) => [id, { opened: 0, orderClicks: 0, callClicks: 0 }]));
+    if (!sent.size) return results;
+    // Populated on the admin's list
+    const shop = (o: Pick<AddonOrder, 'businessId'>) => new Types.ObjectId(String((o.businessId as { _id?: Types.ObjectId } | null)?._id ?? o.businessId));
+    const counts = await this.events.aggregate<{ _id: { alert: string; shop: Types.ObjectId; event: string }; count: number }>([
+      { $match: { businessId: { $in: [...sent.values()].map(shop) }, eventName: { $in: Object.keys(RESULT_EVENTS) }, 'metadata.alertId': { $in: [...sent.keys()] } } },
+      // Twice in one visit is one person; without consent to analytics there is no visit to go by
+      { $group: { _id: { alert: '$metadata.alertId', shop: '$businessId', event: '$eventName', visit: { $ifNull: ['$sessionId', '$_id'] } } } },
+      { $group: { _id: { alert: '$_id.alert', shop: '$_id.shop', event: '$_id.event' }, count: { $sum: 1 } } },
+    ]);
+    for (const { _id, count } of counts) {
+      const order = sent.get(_id.alert)!;
+      // The id is in the link, so another takeaway's page could be opened with it
+      if (String(shop(order)) !== String(_id.shop)) continue;
+      const reached = (order.sentPush ?? 0) + (order.sentEmail ?? 0);
+      // Someone can open it on two devices: never more people than it was sent to
+      results.get(_id.alert)![RESULT_EVENTS[_id.event]] = Math.min(count, reached);
+    }
+    return results;
   }
 
   private sendTime(input: string | undefined, now = new Date()): Date {
@@ -141,8 +223,8 @@ export class AddonsService implements OnModuleInit {
     if (at.getTime() > now.getTime() + BOOK_AHEAD_DAYS * 24 * HOUR) throw new BadRequestException(`Choose a time in the next ${BOOK_AHEAD_DAYS} days`);
     if (at.getTime() < now.getTime() - 5 * 60_000) throw new BadRequestException('That time has passed. Choose a later one.');
     const time = at < now ? now : at;
-    if (isQuietHours(time)) {
-      throw new BadRequestException({ message: `Alerts go out between ${QUIET_UNTIL_HOUR}am and ${QUIET_FROM_HOUR - 12}pm. Choose a time in between.`, code: 'quiet_hours' });
+    if (!inDealsHours(time)) {
+      throw new BadRequestException({ message: `Alerts go out between ${DEALS_FROM_HOUR}am and ${DEALS_UNTIL_HOUR - 12}pm. Choose a time in between.`, code: 'quiet_hours' });
     }
     return time;
   }
@@ -151,7 +233,8 @@ export class AddonsService implements OnModuleInit {
     const business = await this.access.load(businessId, user, 'owner', { write: true });
     await this.catalogue();
     const product = await this.products.findOne({ key: input.productKey }).lean();
-    if (!product?.active) throw new BadRequestException('That add-on is not available right now');
+    const test = product?.kind === 'alert' && this.isTester(product, business._id);
+    if (!product || !(test || (await this.onSale(product)))) throw new BadRequestException('That add-on is not available right now');
     if (product.kind !== 'enquiry' && !isVerifiedLevel(business.verificationLevel)) {
       throw new ForbiddenException({ message: 'Add-ons are for verified businesses. Finish verification first.', code: 'not_verified' });
     }
@@ -171,10 +254,15 @@ export class AddonsService implements OnModuleInit {
       const sendAt = this.sendTime(input.sendAt);
       const problem = offerProblem(offer, sendAt);
       if (problem) throw new BadRequestException(`${problem}. Choose another deal or time.`);
-      if (!(await this.reachOf(business, sendAt)).enough) {
-        throw new BadRequestException({ message: `Fewer than ${product.minReach} people near you can get an alert then, so we won’t charge you for one yet.`, code: 'too_few' });
+      const area = input.area && postcodeDistrict(input.area)!;
+      const reach = await this.reachOf(business, sendAt, product, { area, test });
+      if (!reach.enough) {
+        const message = test
+          ? 'Nobody can get this test yet. Someone on your team needs to turn on deal alerts in their account, with a postcode near the takeaway.'
+          : `Fewer than ${reach.minReach} people ${area ? `in ${area}` : 'near you'} can get an alert then, so we won’t charge you for one yet.`;
+        throw new BadRequestException({ message, code: 'too_few' });
       }
-      details.sendAt = sendAt;
+      Object.assign(details, { sendAt, area, ...(test ? { test } : {}) });
     }
 
     const order = await this.orders.create({
@@ -188,8 +276,13 @@ export class AddonsService implements OnModuleInit {
       createdBy: new Types.ObjectId(user.userId),
       ...details,
     });
-    await this.audit.record({ action: 'addon.ordered', targetType: 'AddonOrder', targetId: order._id, after: { product: product.key, price: product.price, offer: offer && String(offer._id), sendAt: details.sendAt } });
+    await this.audit.record({ action: 'addon.ordered', targetType: 'AddonOrder', targetId: order._id, after: { product: product.key, price: product.price, offer: offer && String(offer._id), sendAt: details.sendAt, area: details.area, test: details.test } });
     if (product.kind === 'enquiry') return { mode: 'enquiry', orderId: order._id };
+    // A trial pays only when Stripe is on a test key, with a test card
+    if (test && (await this.stripe.mode()) !== 'test') {
+      await this.confirm(order);
+      return { mode: 'test', orderId: order._id };
+    }
 
     const description = (offer ? `${product.name}: ${offer.title}` : product.name).slice(0, 120);
     const session = await this.billing.oneOffCheckout({
@@ -220,9 +313,13 @@ export class AddonsService implements OnModuleInit {
     await this.confirm(order, payment._id);
   }
 
-  private async confirm(order: AddonOrderDocument, paymentId: Types.ObjectId) {
-    const status = order.kind === 'alert' ? AddonOrderStatus.SCHEDULED : AddonOrderStatus.NEW;
-    const confirmed = await this.orders.updateOne({ _id: order._id, paymentId: { $exists: false } }, { $set: { status, paymentId, paidAt: new Date() }, $unset: { cancelledAt: 1, cancelReason: 1 } });
+  private async confirm(order: AddonOrderDocument, paymentId?: Types.ObjectId) {
+    const approval = order.kind === 'alert' && !!(await this.alertProduct())?.approvalRequired;
+    const status = order.kind !== 'alert' ? AddonOrderStatus.NEW : approval ? AddonOrderStatus.PENDING_APPROVAL : AddonOrderStatus.SCHEDULED;
+    const confirmed = await this.orders.updateOne(
+      { _id: order._id, paymentId: { $exists: false } },
+      { $set: { status, ...(paymentId ? { paymentId, paidAt: new Date() } : {}) }, $unset: { cancelledAt: 1, cancelReason: 1 } },
+    );
     if (!confirmed.modifiedCount) return;
     await this.audit.record({ action: 'addon.paid', targetType: 'AddonOrder', targetId: order._id, after: { status } });
     if (order.kind === 'alert') return;
@@ -232,6 +329,26 @@ export class AddonsService implements OnModuleInit {
       body: 'Our team will be in touch if they need anything from you.',
       link: '/dashboard/addons',
     }, 'owners');
+  }
+
+  /** An admin has looked at an alert: it goes out at its time, or in the next minute when that has come. */
+  async approve(id: Types.ObjectId | string, now = new Date()) {
+    const waiting = await this.orders.findOne({ _id: id, status: AddonOrderStatus.PENDING_APPROVAL }).select('sendAt').lean();
+    if (!waiting) throw new BadRequestException('This alert isn’t waiting for approval');
+    if (waiting.sendAt! < now && (!inDealsHours(now) || now.getTime() - waiting.sendAt!.getTime() > LATEST_START_MS)) {
+      throw new BadRequestException({ message: 'It’s too late to send this one. Stop it, and the owner gets their money back.', code: 'too_late' });
+    }
+    const order = await this.orders.findOneAndUpdate({ _id: id, status: AddonOrderStatus.PENDING_APPROVAL }, { $set: { status: AddonOrderStatus.SCHEDULED, approvedAt: now } }, { new: true });
+    if (!order) throw new BadRequestException('This alert isn’t waiting for approval');
+    await this.audit.record({ action: 'addon.approved', targetType: 'AddonOrder', targetId: order._id });
+    const at = DateTime.fromJSDate(order.sendAt!, { zone: 'Europe/London' }).setLocale('en-GB');
+    await this.notifications.notifyBusiness(order.businessId, {
+      type: 'addon_alert_approved',
+      title: `Your ${order.name.toLowerCase()} is approved`,
+      body: order.sendAt! <= now ? 'It’s going out now.' : `It goes out on ${at.toFormat('cccc d LLLL')} at ${at.toFormat('HH:mm')}.`,
+      link: '/dashboard/addons',
+    }, 'owners');
+    return order;
   }
 
   /** The owner gives up an unpaid order, or takes back a request nobody has started on. */
@@ -252,9 +369,9 @@ export class AddonsService implements OnModuleInit {
 
   /**
    * Cancels a paid order or a request, pays it back in full, and tells the owner why. False when it isn't in one of the
-   * `from` statuses any more: an alert that is going out can only be stopped by its own sender.
+   * `from` statuses any more. An alert that is going out stops after the few people it is being sent to.
    */
-  async cancel(id: Types.ObjectId | string, reason: string, from: AddonOrderStatus[] = [AddonOrderStatus.SCHEDULED, ...OPEN_WORK]): Promise<boolean> {
+  async cancel(id: Types.ObjectId | string, reason: string, { from = CANCELLABLE, unsent = false }: { from?: AddonOrderStatus[]; unsent?: boolean } = {}): Promise<boolean> {
     const now = new Date();
     const paid = await this.orders.exists({ _id: id, paymentId: { $exists: true } });
     // Out of the queue first, so two cancellations can't both refund it
@@ -268,8 +385,8 @@ export class AddonsService implements OnModuleInit {
     await this.audit.record({ action: 'addon.cancelled', targetType: 'AddonOrder', targetId: order._id, after: { refunded }, note: reason });
     await this.notifications.notifyBusiness(order.businessId, {
       type: 'addon_cancelled',
-      title: order.kind === 'alert' ? `Your ${order.name.toLowerCase()} wasn’t sent` : `Your order was cancelled: ${order.name}`,
-      body: `${reason.replace(/\.?$/, '.')}${paid ? ` ${refunded ? 'We’ve refunded you in full.' : 'We’re refunding you in full.'}` : ''}`,
+      title: order.kind !== 'alert' ? `Your order was cancelled: ${order.name}` : `Your ${order.name.toLowerCase()} ${order.startedAt && !unsent ? 'was stopped' : 'wasn’t sent'}`,
+      body: `${reason.replace(/\.?$/, '.')}${paid ? ` ${refunded ? 'We’ve refunded you in full.' : 'We’re refunding you in full.'}` : order.test ? ' It was a test, so nothing was charged.' : ''}`,
       link: '/dashboard/addons',
     }, 'owners');
     return true;
@@ -306,10 +423,10 @@ export class AddonsService implements OnModuleInit {
 
   /** Sends one due alert and tells the owner how it went, or refunds it when it couldn't go out. */
   async sendAlert(id: Types.ObjectId | string, now = new Date()) {
-    const outcome = await this.deals.process(id, await this.minReach(), now);
+    const outcome = await this.deals.process(id, this.rules(await this.alertProduct()), now);
     if (!outcome) return;
     if (outcome.problem || !outcome.reached) {
-      await this.cancel(id, outcome.problem ?? 'It couldn’t be delivered to anyone', [AddonOrderStatus.SENDING]);
+      await this.cancel(id, outcome.problem ?? 'It couldn’t be delivered to anyone', { from: [AddonOrderStatus.SENDING], unsent: true });
       return;
     }
     const order = await this.orders.findOneAndUpdate({ _id: id, status: AddonOrderStatus.SENDING }, { $set: { status: AddonOrderStatus.DONE, finishedAt: now }, $unset: { lockedUntil: 1 } }, { new: true });
@@ -318,12 +435,18 @@ export class AddonsService implements OnModuleInit {
     await this.notifications.notifyBusiness(order.businessId, {
       type: 'addon_alert_sent',
       title: `Your ${order.name.toLowerCase()} reached ${outcome.reached} ${outcome.reached === 1 ? 'person' : 'people'} nearby`,
-      body: 'See views and redeem taps for the deal in Insights.',
-      link: '/dashboard/insights',
+      body: 'See how many opened it, and tapped to order or call.',
+      link: '/dashboard/addons',
     }, 'owners');
   }
 
   async sendDueAlerts(now = new Date()) {
+    const missed = await this.orders
+      .find({ kind: 'alert', status: AddonOrderStatus.PENDING_APPROVAL, sendAt: { $lt: new Date(now.getTime() - LATEST_START_MS) } })
+      .limit(10)
+      .select('_id')
+      .lean();
+    for (const { _id } of missed) await this.cancel(_id, 'We didn’t get to check it in time', { from: [AddonOrderStatus.PENDING_APPROVAL] });
     const due = await this.orders
       .find({ kind: 'alert', $or: [{ status: AddonOrderStatus.SCHEDULED, sendAt: { $lte: now } }, { status: AddonOrderStatus.SENDING, lockedUntil: { $lt: now } }] })
       .sort({ sendAt: 1 })

@@ -146,11 +146,22 @@ Where the two disagree, the MVP spec wins.
   `/dashboard/promote` draws where each one shows; keep `PlacementPreview` in step with those pages.
 - **Add-ons**: `/dashboard/addons` sells one-off extras, and `/admin/addons` is where the team works through the orders
   and sets the prices. An add-on with a cost entered can't be priced at or below it.
-  - *Quiet-day alert*: sends one live offer to customers near the takeaway who turned on "Deals from takeaways near me"
-    (account and Following pages; off by default, separate from marketing). Nobody gets more than 2 in any 7 days from all
-    takeaways together. It goes by push, or by email to people without it, between 9am and 10pm, and is marked "Promoted".
-    It is only sold when at least 20 people could get it, and refunded if it can't go out. The rules are in
-    `backend/src/common/local-deals.ts` and `backend/src/addons/local-deals.service.ts`.
+  - *Quiet-day alert*: sends one live offer to customers near the takeaway who said yes to "Want alerts about deals near
+    you?". Customers are asked on the sign-in form, on their account and Following pages, and in the app; it is off by
+    default and apart from following and marketing. The account keeps the postcode district, the date and the exact
+    wording they agreed to. The wording is in `backend/src/common/local-deals.ts`; change it there only.
+    - The price, the fewest customers to sell it for (20), the most a customer gets in 7 days (2), approval and the *On
+      sale* switch are in `/admin/promotions` > *Products & prices*. It is **off sale** until an admin switches it on,
+      which needs Stripe with a live key. Raising the weekly limit doesn't change it for people who agreed to a lower one.
+    - The owner picks an offer, an area (a district, or everyone within the search radius) and a time, and sees a
+      preview and about how many people it reaches before paying. It goes out between 11:00 and 21:00, by push, or by
+      email to people without it, marked "Promoted", with a way to turn it off in each one.
+    - `/admin/promotions` > *Nearby alerts* is where alerts are approved or stopped, with their results and the customers
+      who said yes by area. One that can't go out, isn't approved within 3 hours of its time, or is stopped, is refunded in full.
+    - Results: the link carries `?alert=<order id>`; opening it, and order and call taps in that visit, are counted from
+      analytics events, without saying who.
+    - **Test mode**: takeaways on the product's test list can book while it is off sale. Nothing is charged (with a Stripe
+      test key they go through its test checkout), and only their own team and TruOffers staff who said yes get it.
   - *Ordering website*: a request to the team for a Foodbell website, shown to takeaways with no order link or a broken
     one. Nothing is charged here. Claimed takeaways' order links are checked weekly, and one counts as broken after
     failing on two different days (`backend/src/addons/order-links.service.ts`).
@@ -606,8 +617,7 @@ Honest gaps against the blueprint, so nobody plans around something that isn't t
   site is installable as an app with web push (see "Site-wide" above).
 - **Push for campaigns**: push (web and Android) carries "new offer from a takeaway you follow" and, in the app,
   "new offer near you"; campaigns still go by email and text.
-- **Quiet-day alerts to app users without an account**: they go only to people with an account who turned on local
-  deals. The app has no switch for it yet, so app users turn it on at `/account` on the website.
+- **Quiet-day alerts to app users without an account**: they go only to people with an account who said yes.
 - **Android App Links**: links to truoffers.co.uk open the website, not the app. It needs the release signing key's
   fingerprint in `frontend/public/.well-known/assetlinks.json` and an intent filter.
 
@@ -682,6 +692,8 @@ What gets sent:
   09:00 UK time (skipped, not queued), and never to a phone that already got the follower alert. Offers the import robot
   finds send these alerts when an admin approves them, or when the business confirms them and they go live
   (`src/platform/nearby-alerts.service.ts`).
+- **Paid deals near you** (signed in, and only after a yes to "Want alerts about deals near you?"): the *Quiet-day alert*
+  above, to any phone that takes either of these alerts. The yes is kept on the account, so it is the same on the website.
 - Phones FCM says are gone are deleted, phones not seen for 90 days are deleted nightly, and deleting an account deletes
   its phones. Positions are stored rounded to about 1 km.
 

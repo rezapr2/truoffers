@@ -30,6 +30,8 @@ class OfferViewModel(
     private val repository: OffersRepository,
     private val analytics: Analytics,
     private val preferences: AppPreferences,
+    /** The paid alert this was opened from, until it has been counted. */
+    private var alertId: String? = null,
 ) : ViewModel() {
     // An offer already shown in a list appears at once; the page then refreshes it
     private val _state = MutableStateFlow(repository.cached(id).let { OfferState(offer = it, loading = it == null) })
@@ -48,6 +50,10 @@ class OfferViewModel(
             try {
                 val offer = repository.offer(id)
                 _state.update { it.copy(offer = offer, loading = false) }
+                offer.takeawayId?.let { takeaway ->
+                    alertId?.let { analytics.alertOpened(it, offer.id, takeaway, area) }
+                    alertId = null
+                }
                 if (!offer.checkingAvailability) analytics.track("offer_detail_view", offer.id, offer.takeawayId, area)
                 _state.update { it.copy(nearby = nearby.await().filter { n -> n.id != offer.id }) }
             } catch (e: ApiException) {

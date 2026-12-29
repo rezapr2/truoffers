@@ -90,7 +90,7 @@ private val TABS = listOf(
 /** Navigation actions the screens use. */
 class AppNavigator(private val nav: NavHostController) {
     fun back() { nav.popBackStack() }
-    fun offer(id: String, origin: String = "link") = nav.navigate(OfferRoute(id, origin)) { launchSingleTop = true }
+    fun offer(id: String, origin: String = "link", alertId: String? = null) = nav.navigate(OfferRoute(id, origin, alertId)) { launchSingleTop = true }
     fun takeaway(slug: String) = nav.navigate(TakeawayRoute(slug)) { launchSingleTop = true }
     fun signIn(reason: String? = null) = nav.navigate(SignInRoute(reason)) { launchSingleTop = true }
     fun chooseLocation() = nav.navigate(ChooseLocationRoute) { launchSingleTop = true }
@@ -132,7 +132,7 @@ fun TruOffersRoot(container: AppContainer, onboarded: Boolean, pendingTarget: St
         val t = target ?: return@LaunchedEffect
         if (destination == null || destination.hasRoute(OnboardingRoute::class)) return@LaunchedEffect
         when {
-            t.offerId != null -> navigator.offer(t.offerId)
+            t.offerId != null -> navigator.offer(t.offerId, alertId = t.alertId)
             t.takeawaySlug != null -> navigator.takeaway(t.takeawaySlug)
         }
         onTargetHandled()
@@ -208,7 +208,7 @@ private fun AppNavHost(nav: NavHostController, navigator: AppNavigator, start: A
         }
         composable<OfferRoute> { entry ->
             val route = entry.toRoute<OfferRoute>()
-            Animated { OfferScreen(route.id, route.origin, navigator) }
+            Animated { OfferScreen(route.id, route.origin, navigator, route.alertId) }
         }
         composable<TakeawayRoute> { entry ->
             val route = entry.toRoute<TakeawayRoute>()

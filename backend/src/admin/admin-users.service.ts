@@ -211,6 +211,11 @@ export class AdminUsersService {
       marketingSms: false,
       localDeals: false,
       localDealsPoint: undefined,
+      localDealsConsentAt: undefined,
+      localDealsWording: undefined,
+      localDealsPerWeek: undefined,
+      localDealsArea: undefined,
+      localDealsEndedAt: undefined,
       localDealsSentAt: undefined,
       lastLocalDeal: undefined,
     });

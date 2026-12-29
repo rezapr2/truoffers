@@ -1,6 +1,6 @@
 /*
  * TruOffers service worker: makes the site installable as an app, keeps an offline page, and shows web push
- * notifications ("New offer from a takeaway you follow"). Bump VERSION when the offline page or the
+ * notifications ("New offer from a takeaway you follow", and paid deals with a button to turn them off). Bump VERSION when the offline page or the
  * precached files change, so old caches are cleared.
  */
 const VERSION = 'v1';
@@ -71,14 +71,17 @@ self.addEventListener('push', (event) => {
       badge: '/icon-192.png',
       tag: data.tag,
       renotify: !!data.tag,
-      data: { url: data.url || '/following' },
+      data: { url: data.url || '/following', offUrl: data.offUrl },
+      // Browsers without buttons on notifications leave it out; the page a tap opens has one too
+      ...(data.offUrl ? { actions: [{ action: 'off', title: 'Turn off these alerts' }] } : {}),
     }),
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  const { url, offUrl } = event.notification.data || {};
+  const target = new URL((event.action === 'off' && offUrl) || url || '/', self.location.origin).href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       for (const w of windows) {

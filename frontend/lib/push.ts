@@ -1,17 +1,25 @@
 import { api, getToken } from './api';
+import { readConsent } from './consent';
 
 /**
  * Web push on this device: "New offer from a takeaway you follow". The site only asks for permission after the
- * person follows a takeaway (FollowButton → PushPrompt), never on page load. iPhones and iPads deliver web push from
+ * person follows a takeaway or says yes to deals near them (→ PushPrompt), never on page load. iPhones and iPads deliver web push from
  * iOS 16.4, and only to the app added to the Home Screen, so there the prompt explains how to add it first.
  */
 
 export const FOLLOWED_EVENT = 'truoffers:followed';
+export const DEALS_ON_EVENT = 'truoffers:deals-on';
 
 /** Tell the page a follow just happened, so the push prompt can offer notifications. */
 export function announceFollow(businessName?: string) {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(FOLLOWED_EVENT, { detail: { businessName } }));
+}
+
+/** The same after a yes to alerts about deals nearby. */
+export function announceDealsOn() {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(DEALS_ON_EVENT));
 }
 
 export function pushSupported(): boolean {
@@ -128,9 +136,10 @@ export function dismissPushPrompt() {
   localStorage.setItem(DISMISSED_KEY, String(Date.now()));
 }
 
-/** Whether a follow should be followed by the "turn on notifications" prompt on this device. */
+/** Whether a follow, or a yes to deals nearby, should be followed by the "turn on notifications" prompt on this device. */
 export async function pushPromptWillShow(): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
+  // Not on top of the cookie banner (first visit): asked after a later yes instead
+  if (typeof window === 'undefined' || readConsent() === null) return false;
   // On an iPhone in Safari the prompt explains adding to the Home Screen instead (push needs the installed app)
   if (!needsInstallForPush() && (!pushSupported() || Notification.permission !== 'default')) return false;
   const dismissed = Number(localStorage.getItem(DISMISSED_KEY) || 0);

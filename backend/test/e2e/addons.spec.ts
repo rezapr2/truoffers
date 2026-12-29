@@ -13,17 +13,20 @@ import { OrderLinksService } from '../../src/addons/order-links.service';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { unsubscribeLink } from '../../src/campaigns/campaigns.service';
+import { StripeService } from '../../src/billing/stripe.service';
 import { deriveBusinessIdentity } from '../../src/common/business-identity';
 import { BusinessMemberRole, BusinessStatus, DiscountType, OfferStatus, PaymentStatus, RedemptionType, Role, VerificationLevel } from '../../src/common/enums';
 import { MVP_PLANS } from '../../src/seed/mvp-defaults';
-import { AddonKey, AddonOrder, AddonOrderStatus } from '../../src/schemas/addon.schema';
+import { AddonKey, AddonOrder, AddonOrderStatus, AddonProduct } from '../../src/schemas/addon.schema';
+import { AnalyticsEvent } from '../../src/schemas/analytics-event.schema';
 import { Business } from '../../src/schemas/business.schema';
 import { EmailLog } from '../../src/schemas/email.schema';
+import { FIRST_DEALS_WORDING } from '../../src/common/local-deals';
 import { Notification } from '../../src/schemas/notification.schema';
 import { Offer } from '../../src/schemas/offer.schema';
 import { Payment } from '../../src/schemas/payment.schema';
 import { Plan } from '../../src/schemas/plan.schema';
-import { User } from '../../src/schemas/user.schema';
+import { User, UserStatus } from '../../src/schemas/user.schema';
 import { FetchDeniedError, FetchFailedError } from '../../src/scraper/safety/errors';
 import { SafeFetchService } from '../../src/scraper/safety/safe-fetch.service';
 
@@ -33,9 +36,10 @@ const DAY = 24 * 3600_000;
 const ukTime = (days: number, hour: number) => DateTime.now().setZone('Europe/London').plus({ days }).set({ hour, minute: 0, second: 0, millisecond: 0 }).toJSDate();
 
 /**
- * Add-ons: a quiet-day alert only reaches people nearby who turned on local deals, at most twice a week each, and is
- * refunded when it can't go out; work the team does goes through a queue; the Foodbell website is offered to takeaways
- * without an ordering link that works.
+ * Add-ons: a quiet-day alert only reaches people nearby who turned on local deals, never more often than the weekly
+ * limit, and is refunded when it can't go out; it stays off sale until an admin switches it on with Stripe connected, and
+ * a test takeaway can try it all before that; work the team does goes through a queue; the Foodbell website is offered to
+ * takeaways without an ordering link that works.
  */
 describe('add-ons', () => {
   let app: NestExpressApplication;
@@ -47,6 +51,9 @@ describe('add-ons', () => {
   let payments: Model<Payment>;
   let emails: Model<EmailLog>;
   let notes: Model<Notification>;
+  let products: Model<AddonProduct>;
+  let events: Model<AnalyticsEvent>;
+  let stripeMode: jest.SpyInstance;
   let service: AddonsService;
   let deals: LocalDealsService;
   let links: OrderLinksService;
@@ -109,6 +116,8 @@ describe('add-ons', () => {
       postcode: 'LS6 1AA',
       localDeals: true,
       localDealsPoint: { type: 'Point', coordinates: [-1.57, 53.82] },
+      localDealsArea: 'LS6',
+      localDealsPerWeek: 2,
       ...extra,
     });
   };
@@ -116,6 +125,7 @@ describe('add-ons', () => {
     const res = await call('post', `/businesses/${business._id}/addons/orders`, 'owner', { productKey: AddonKey.QUIET_DAY_ALERT, offerId: String(offer._id), sendAt: sendAt.toISOString() }).expect(201);
     return orders.findById(res.body.orderId).orFail();
   };
+  const setAlert = (values: object, who: keyof typeof people = 'admin') => call('patch', `/admin/addons/products/${AddonKey.QUIET_DAY_ALERT}`, who, values);
   const sentTo = async (order: { _id: Types.ObjectId }) => (await emails.find({ template: `addon:${order._id}` }).sort({ to: 1 }).lean()).map((e) => e.to);
   const statusOf = async (order: { _id: Types.ObjectId }) => (await orders.findById(order._id).lean())!.status;
 
@@ -137,6 +147,8 @@ describe('add-ons', () => {
     payments = model(Payment.name);
     emails = model(EmailLog.name);
     notes = model(Notification.name);
+    products = model(AddonProduct.name);
+    events = model(AnalyticsEvent.name);
     service = app.get(AddonsService, { strict: false });
     deals = app.get(LocalDealsService, { strict: false });
     links = app.get(OrderLinksService, { strict: false });
@@ -147,12 +159,16 @@ describe('add-ons', () => {
       await users.create({ ...user, emailVerifiedAt: new Date(), passwordHash: 'x' });
       tokens[key as keyof typeof people] = jwt.sign({ sub: String(user._id), email: user.email, role: user.role, name: user.name });
     }
-    // Three people are enough here
-    await call('patch', `/admin/addons/products/${AddonKey.QUIET_DAY_ALERT}`, 'admin', { minReach: 3 }).expect(200);
+    // As if Stripe were connected and taking real payments; without its client, a payment goes through at once
+    stripeMode = jest.spyOn(app.get(StripeService, { strict: false }), 'mode').mockResolvedValue('live');
+    expect((await call('get', '/admin/addons/alert', 'admin').expect(200)).body.product).toMatchObject({ active: false, approvalRequired: true, perWeek: 2, minReach: 20, price: 4.99 });
+    // Three people are enough here, and most of these go out without being looked at first
+    await setAlert({ minReach: 3, approvalRequired: false, active: true }).expect(200);
   });
 
   beforeEach(async () => {
     await users.deleteMany({ email: /@example\.test$/ });
+    stripeMode.mockResolvedValue('live');
   });
 
   afterAll(async () => {
@@ -169,19 +185,55 @@ describe('add-ons', () => {
       await call('patch', '/users/me', 'stranger', { localDeals: true, postcode: 'ZZ99 9ZZ' }).expect(400);
       expect((await users.findById(id).lean())!.localDeals).toBe(false);
 
-      const on = await call('patch', '/users/me', 'stranger', { localDeals: true, postcode: 'LS6 1AA' }).expect(200);
+      const { body: asked } = await request(http).get('/api/users/local-deals').expect(200);
+      expect(asked).toMatchObject({ question: 'Want alerts about deals near you?', perWeek: 2 });
+      expect(asked.wording).toBe(`${asked.question} ${asked.details}`);
+      expect((await call('patch', '/users/me', 'stranger', { localDeals: true, postcode: 'LS6 1AA', localDealsWording: 'Something else' }).expect(400)).body.code).toBe('wording_changed');
+      expect((await users.findById(id).lean())!.localDeals).toBe(false);
+
+      const on = await call('patch', '/users/me', 'stranger', { localDeals: true, postcode: 'ls61aa', localDealsWording: asked.wording }).expect(200);
       expect(on.body.localDeals).toBe(true);
       const user = await users.findById(id).lean();
       expect(user!.localDealsPoint!.coordinates).toEqual([-1.57, 53.82]);
+      // What they agreed to: when, the words, and where they were
       expect(user!.localDealsConsentAt).toBeInstanceOf(Date);
+      expect(user).toMatchObject({ localDealsWording: asked.wording, localDealsPerWeek: 2, localDealsArea: 'LS6' });
+      expect(user!.localDealsEndedAt).toBeUndefined();
       // Marketing emails are a separate choice
       expect(user!.marketingEmails).toBe(false);
 
       await call('patch', '/users/me', 'stranger', { postcode: 'M14 5TQ' }).expect(200);
-      expect((await users.findById(id).lean())!.localDealsPoint!.coordinates).toEqual([-2.23, 53.45]);
+      const moved = await users.findById(id).lean();
+      expect(moved!.localDealsPoint!.coordinates).toEqual([-2.23, 53.45]);
+      expect(moved).toMatchObject({ localDealsArea: 'M14', localDealsConsentAt: user!.localDealsConsentAt });
       // Taking the postcode off turns it off
       expect((await call('patch', '/users/me', 'stranger', { postcode: '' }).expect(200)).body.localDeals).toBe(false);
-      expect((await users.findById(id).lean())!.localDealsPoint).toBeUndefined();
+      const off = await users.findById(id).lean();
+      expect(off!.localDealsPoint).toBeUndefined();
+      expect(off!.localDealsEndedAt).toBeInstanceOf(Date);
+      expect(off!.localDealsWording).toBe(asked.wording);
+    });
+
+    it('is asked separately from following a takeaway', async () => {
+      const shop = await takeaway();
+      await call('post', '/users/me/follow', 'stranger', { businessId: String(shop._id) }).expect(201);
+      expect((await users.findById(people.stranger._id).lean())!.localDeals).toBe(false);
+      await call('post', '/users/me/follow', 'stranger', { businessId: String(shop._id) }).expect(201);
+    });
+
+    it('keeps the first wording for people who agreed before it was saved', async () => {
+      const [old, never] = [await customer({ localDealsPerWeek: undefined, localDealsArea: undefined }), await customer({ localDeals: false, localDealsPerWeek: undefined, localDealsArea: undefined })];
+      await deals.onModuleInit();
+      await deals.locateMissing();
+      expect(await users.findById(old._id).lean()).toMatchObject({ localDealsWording: FIRST_DEALS_WORDING, localDealsPerWeek: 2, localDealsArea: 'LS6' });
+      expect(await users.findById(never._id).lean()).not.toHaveProperty('localDealsWording');
+    });
+
+    it('is counted by area for staff only', async () => {
+      await Promise.all([customer(), customer(), customer({ localDealsArea: 'LS8' }), customer({ localDeals: false }), customer({ emailVerifiedAt: undefined }), customer({ status: UserStatus.BANNED })]);
+      const { body } = await call('get', '/admin/addons/alert-audience', 'staff').expect(200);
+      expect(body).toMatchObject({ total: 3, unconfirmed: 1, areas: [{ area: 'LS6', people: 2 }, { area: 'LS8', people: 1 }] });
+      await call('get', '/admin/addons/alert-audience', 'owner').expect(403);
     });
 
     it('stops from the link in the email, without signing in', async () => {
@@ -193,6 +245,7 @@ describe('add-ons', () => {
       const after = await users.findById(user._id).lean();
       expect(after!.localDeals).toBe(false);
       expect(after!.localDealsPoint).toBeUndefined();
+      expect(await deals.claim(user._id, new Types.ObjectId(), new Date())).toBe(false);
     });
 
     it('looks again for a postcode it could not place', async () => {
@@ -223,7 +276,7 @@ describe('add-ons', () => {
       const shop = await takeaway();
       await Promise.all([customer(), customer()]);
       const few = await call('get', `/businesses/${shop._id}/addons/reach`, 'owner').query({ sendAt: ukTime(1, 18).toISOString() }).expect(200);
-      expect(few.body).toMatchObject({ enough: false, reach: null, minReach: 3, radiusMiles: 4 });
+      expect(few.body).toMatchObject({ enough: false, reach: null, areas: [], ownArea: 'LS6', minReach: 3, radiusMiles: 4 });
       const offer = await deal(shop);
       const refused = await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.QUIET_DAY_ALERT, offerId: String(offer._id), sendAt: ukTime(1, 18).toISOString() }).expect(400);
       expect(refused.body.code).toBe('too_few');
@@ -231,7 +284,24 @@ describe('add-ons', () => {
 
       await customer();
       const enough = await call('get', `/businesses/${shop._id}/addons/reach`, 'owner').query({ sendAt: ukTime(1, 18).toISOString() }).expect(200);
-      expect(enough.body).toMatchObject({ enough: true, reach: 3 });
+      expect(enough.body).toMatchObject({ enough: true, reach: 3, areas: [{ area: 'LS6', reach: 3 }] });
+    });
+
+    it('goes to one area when the owner picks one, if enough people there agreed', async () => {
+      const shop = await takeaway();
+      const offer = await deal(shop);
+      const [inArea] = await Promise.all([Promise.all([customer(), customer(), customer()]), customer({ localDealsArea: 'LS8' }), customer({ localDealsArea: 'LS8' })]);
+      const at = ukTime(1, 18);
+      const { body } = await call('get', `/businesses/${shop._id}/addons/reach`, 'owner').query({ sendAt: at.toISOString() }).expect(200);
+      // LS8 has two: not on the list, and not sold
+      expect(body).toMatchObject({ reach: 5, areas: [{ area: 'LS6', reach: 3 }] });
+      expect((await call('get', `/businesses/${shop._id}/addons/reach`, 'owner').query({ sendAt: at.toISOString(), area: 'ls8' }).expect(200)).body).toMatchObject({ enough: false, reach: null });
+      const book = (area: string) => call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.QUIET_DAY_ALERT, offerId: String(offer._id), sendAt: at.toISOString(), area });
+      expect((await book('LS8').expect(400)).body.message).toMatch(/Fewer than 3 people in LS8/);
+      await book('Leeds').expect(400);
+      const res = await book('LS6').expect(201);
+      await service.sendAlert(res.body.orderId, at);
+      expect(await sentTo({ _id: res.body.orderId })).toEqual(inArea.map((u) => u.email).sort());
     });
 
     it('reaches only people nearby who agreed, and says it was paid for', async () => {
@@ -263,9 +333,10 @@ describe('add-ons', () => {
       const email = await emails.findOne({ template: `addon:${order._id}` }).lean();
       expect(email!.subject).toBe(`2 for 1 at ${shop.name}, near you`);
       expect(email!.body).toContain(`Promoted: ${shop.name} paid to send you this deal.`);
-      expect(email!.body).toContain('you turned on local deals');
+      expect(email!.body).toContain('you said yes to alerts about deals near you. You get at most 2 a week');
+      expect(email!.body).toContain(`?alert=${order._id}`);
       expect(email!.body).toMatch(/unsubscribe\?u=\w+&c=deals&s=/);
-      expect(await notes.findOne({ businessId: shop._id, type: 'addon_alert_sent' }).lean()).toMatchObject({ title: 'Your quiet-day alert reached 3 people nearby' });
+      expect(await notes.findOne({ businessId: shop._id, type: 'addon_alert_sent' }).lean()).toMatchObject({ title: 'Your quiet-day alert reached 3 people nearby', link: '/dashboard/addons' });
       // Once only
       await service.sendAlert(order._id, new Date(at.getTime() + 60_000));
       expect(await sentTo(order)).toHaveLength(3);
@@ -301,6 +372,23 @@ describe('add-ons', () => {
       expect(await deals.claim(someone._id, new Types.ObjectId(), new Date(later.getTime() + 60_000))).toBe(false);
     });
 
+    it('follows the weekly limit in settings, but never above what someone agreed to', async () => {
+      const [two, five] = [await customer(), await customer({ localDealsPerWeek: 5 })];
+      await setAlert({ perWeek: 8 }).expect(400);
+      await setAlert({ perWeek: 3 }).expect(200);
+      expect((await request(http).get('/api/users/local-deals').expect(200)).body.details).toContain('at most 3 a week');
+      const at = new Date();
+      const taken = async (id: Types.ObjectId, perWeek: number) => {
+        await users.updateOne({ _id: id }, { $unset: { localDealsSentAt: 1 } });
+        let n = 0;
+        for (let i = 0; i < 6; i++) if (await deals.claim(id, new Types.ObjectId(), at, perWeek)) n++;
+        return n;
+      };
+      expect([await taken(two._id, 3), await taken(five._id, 3)]).toEqual([2, 3]);
+      expect([await taken(two._id, 1), await taken(five._id, 1)]).toEqual([1, 1]);
+      await setAlert({ perWeek: 2 }).expect(200);
+    });
+
     it('gives the last place in someone’s week to one alert only', async () => {
       const user = await customer();
       const at = new Date();
@@ -332,8 +420,9 @@ describe('add-ons', () => {
       await Promise.all([customer(), customer(), customer()]);
       const offer = await deal(shop, { endsAt: ukTime(2, 12) });
       const book = (sendAt: Date, offerId = String(offer._id)) => call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.QUIET_DAY_ALERT, offerId, sendAt: sendAt.toISOString() });
-      expect((await book(ukTime(1, 23)).expect(400)).body.code).toBe('quiet_hours');
-      expect((await book(ukTime(1, 8)).expect(400)).body.code).toBe('quiet_hours');
+      // 11:00 up to 21:00
+      expect((await book(ukTime(1, 21)).expect(400)).body.code).toBe('quiet_hours');
+      expect((await book(ukTime(1, 10)).expect(400)).body.code).toBe('quiet_hours');
       expect((await book(ukTime(3, 12)).expect(400)).body.message).toMatch(/ended by then/);
       await book(ukTime(20, 12)).expect(400);
       await book(new Date(Date.now() - 3600_000)).expect(400);
@@ -355,6 +444,195 @@ describe('add-ons', () => {
       expect(await orders.findById(two._id).lean()).toMatchObject({ status: AddonOrderStatus.CANCELLED, cancelReason: 'We couldn’t send it at the time you picked' });
       expect(await payments.countDocuments({ businessId: shop._id, status: PaymentStatus.REFUNDED })).toBe(2);
       expect(await emails.countDocuments({ template: { $in: [`addon:${one._id}`, `addon:${two._id}`] } })).toBe(0);
+    });
+
+    it('is not sold without Stripe taking real payments, and an admin can’t switch it on', async () => {
+      const shop = await takeaway();
+      await Promise.all([customer(), customer(), customer()]);
+      const offer = await deal(shop);
+      const book = () => call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.QUIET_DAY_ALERT, offerId: String(offer._id), sendAt: ukTime(1, 18).toISOString() });
+      const keys = async () => (await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200)).body.products.map((p: { key: string }) => p.key);
+      for (const mode of [null, 'test']) {
+        stripeMode.mockResolvedValue(mode);
+        // On, but the key was taken out
+        expect(await keys()).not.toContain(AddonKey.QUIET_DAY_ALERT);
+        await book().expect(400);
+        await setAlert({ active: false }).expect(200);
+        expect((await setAlert({ active: true }).expect(400)).body.code).toBe('stripe_needed');
+        stripeMode.mockResolvedValue('live');
+        expect(await keys()).not.toContain(AddonKey.QUIET_DAY_ALERT);
+        await book().expect(400);
+        await setAlert({ active: true }, 'staff').expect(403);
+        await setAlert({ active: true }).expect(200);
+      }
+      expect(await keys()).toContain(AddonKey.QUIET_DAY_ALERT);
+      expect(await orders.countDocuments({ businessId: shop._id })).toBe(0);
+    });
+
+    it('comes off sale once when this version first starts, and stays as the admin leaves it after that', async () => {
+      const key = AddonKey.QUIET_DAY_ALERT;
+      // As the first release left it
+      await products.updateOne({ key }, { $set: { active: true, price: 6.5 }, $unset: { approvalRequired: 1, perWeek: 1 } });
+      await service.onModuleInit();
+      expect(await products.findOne({ key }).lean()).toMatchObject({ active: false, approvalRequired: true, perWeek: 2, price: 6.5 });
+      await setAlert({ active: true, approvalRequired: false, price: 4.99 }).expect(200);
+      await service.onModuleInit();
+      expect(await products.findOne({ key }).lean()).toMatchObject({ active: true, approvalRequired: false });
+    });
+
+    it('is only sold to, and sent for, verified takeaways', async () => {
+      const shop = await takeaway();
+      await Promise.all([customer(), customer(), customer()]);
+      const at = ukTime(1, 18);
+      const order = await alert(shop, await deal(shop), at);
+      await businesses.updateOne({ _id: shop._id }, { $set: { verificationLevel: VerificationLevel.CLAIM_PENDING } });
+      const refused = await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.QUIET_DAY_ALERT, offerId: String((await deal(shop))._id), sendAt: at.toISOString() }).expect(403);
+      expect(refused.body.code).toBe('not_verified');
+      await service.sendAlert(order._id, at);
+      expect(await sentTo(order)).toHaveLength(0);
+      expect(await orders.findById(order._id).lean()).toMatchObject({ status: AddonOrderStatus.CANCELLED, cancelReason: 'Your business isn’t verified any more' });
+    });
+  });
+
+  describe('an admin looking after alerts', () => {
+    beforeAll(() => setAlert({ approvalRequired: true }).expect(200));
+    afterAll(() => setAlert({ approvalRequired: false }).expect(200));
+
+    it('approves each one before it goes out', async () => {
+      const shop = await takeaway();
+      await Promise.all([customer(), customer(), customer()]);
+      const at = ukTime(1, 18);
+      const order = await alert(shop, await deal(shop), at);
+      expect(order.status).toBe(AddonOrderStatus.PENDING_APPROVAL);
+      expect((await call('get', '/admin/overview', 'staff').expect(200)).body.queues).toMatchObject({ alertsWaiting: 1, nextAlertAt: at.toISOString() });
+      await service.sendDueAlerts(at);
+      expect(await sentTo(order)).toHaveLength(0);
+
+      const approve = (who: keyof typeof people) => call('post', `/admin/addons/orders/${order._id}/approve`, who);
+      await approve('owner').expect(403);
+      await approve('staff').expect(403);
+      expect((await approve('admin').expect(201)).body.status).toBe(AddonOrderStatus.SCHEDULED);
+      await approve('admin').expect(400);
+      expect((await notes.findOne({ businessId: shop._id, type: 'addon_alert_approved' }).lean())!.body).toMatch(/^It goes out on \w+ \d+ \w+ at 18:00\.$/);
+      await service.sendDueAlerts(at);
+      expect(await sentTo(order)).toHaveLength(3);
+    });
+
+    it('pays back one nobody approved in time, and one an admin stops', async () => {
+      const shop = await takeaway();
+      await Promise.all([customer(), customer(), customer()]);
+      const at = ukTime(1, 13);
+      const [late, stopped] = [await alert(shop, await deal(shop), at), await alert(shop, await deal(shop), at)];
+      await call('post', `/admin/addons/orders/${stopped._id}/cancel`, 'staff', { reason: 'Not a real deal' }).expect(403);
+      await call('post', `/admin/addons/orders/${stopped._id}/cancel`, 'admin', { reason: 'Not a real deal' }).expect(201);
+      await service.sendDueAlerts(new Date(at.getTime() + 2 * 3600_000));
+      expect(await statusOf(late)).toBe(AddonOrderStatus.PENDING_APPROVAL);
+      await expect(service.approve(late._id, new Date(at.getTime() + 4 * 3600_000))).rejects.toThrow(/too late/);
+      await service.sendDueAlerts(new Date(at.getTime() + 4 * 3600_000));
+      expect(await orders.findById(late._id).lean()).toMatchObject({ status: AddonOrderStatus.CANCELLED, cancelReason: 'We didn’t get to check it in time' });
+      expect(await payments.countDocuments({ businessId: shop._id, status: PaymentStatus.REFUNDED })).toBe(2);
+      expect([await sentTo(late), await sentTo(stopped)]).toEqual([[], []]);
+    });
+
+    it('stops one that is going out: nobody else gets it, and the owner is paid back', async () => {
+      const shop = await takeaway();
+      await Promise.all(Array.from({ length: 45 }, () => customer()));
+      const at = ukTime(1, 18);
+      const order = await alert(shop, await deal(shop), at);
+      await service.approve(order._id);
+      // The admin presses stop while the first people are being sent to
+      const claim = deals.claim.bind(deals);
+      let sent = 0;
+      const spy = jest.spyOn(deals, 'claim').mockImplementation(async (...args) => {
+        if (++sent === 5) await call('post', `/admin/addons/orders/${order._id}/cancel`, 'admin', { reason: 'The deal was wrong' }).expect(201);
+        return claim(...args);
+      });
+      await service.sendAlert(order._id, at);
+      spy.mockRestore();
+      expect(await sentTo(order)).toHaveLength(20);
+      const after = await orders.findById(order._id).lean();
+      expect(after).toMatchObject({ status: AddonOrderStatus.CANCELLED, sentEmail: 20, cancelReason: 'The deal was wrong' });
+      expect(after!.refundedAt).toBeInstanceOf(Date);
+      expect(await notes.findOne({ businessId: shop._id, type: 'addon_cancelled' }).lean()).toMatchObject({ title: 'Your quiet-day alert was stopped', body: 'The deal was wrong. We’ve refunded you in full.' });
+      await service.sendDueAlerts(new Date(at.getTime() + 10 * 60_000));
+      expect(await sentTo(order)).toHaveLength(20);
+    });
+  });
+
+  describe('what an alert led to', () => {
+    it('shows the owner sent, opened, and order and call clicks', async () => {
+      const shop = await takeaway();
+      const offer = await deal(shop);
+      await Promise.all([customer(), customer(), customer()]);
+      const at = ukTime(1, 18);
+      const order = await alert(shop, offer, at);
+      await service.sendAlert(order._id, at);
+      const other = await takeaway();
+      const event = (eventName: string, sessionId?: string, businessId = String(shop._id), alertId = String(order._id)) =>
+        request(http).post('/api/events').set('User-Agent', 'Mozilla/5.0 (Linux; Android 14)').set('X-Forwarded-For', `10.9.0.${++ip % 250}`).send({ eventName, sessionId, businessId, offerId: String(offer._id), metadata: { alertId } }).expect(201);
+      // The same visit twice, and one without a visit id
+      await event('alert_open', 's-one');
+      await event('alert_open', 's-one');
+      await event('alert_open');
+      await event('order_click', 's-one');
+      await event('call_click', 's-one');
+      // Another takeaway's page, another alert, and something that isn't a result
+      await event('order_click', 's-two', String(other._id));
+      await event('order_click', 's-two', String(shop._id), String(new Types.ObjectId()));
+      await event('offer_detail_view', 's-one');
+      expect(await events.countDocuments({ eventName: 'alert_open' })).toBe(3);
+
+      const page = await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200);
+      expect(page.body.orders).toMatchObject([{ status: 'done', audience: 3, sentEmail: 3, results: { opened: 2, orderClicks: 1, callClicks: 1 } }]);
+      const list = await call('get', '/admin/addons/orders', 'admin').query({ kind: 'alert', businessId: String(shop._id) }).expect(200);
+      expect(list.body.items).toMatchObject([{ results: { opened: 2, orderClicks: 1, callClicks: 1 } }]);
+      expect((await call('get', '/admin/addons/orders', 'admin').query({ kind: 'work', businessId: String(shop._id) }).expect(200)).body.items).toHaveLength(0);
+      // Never more people than it was sent to
+      await Promise.all(['a', 'b', 'c', 'd'].map((id) => event('alert_open', `s-${id}`)));
+      expect((await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200)).body.orders[0].results.opened).toBe(3);
+    });
+  });
+
+  describe('a test takeaway', () => {
+    it('can book, send and see results while the alert is off sale, without a customer or a payment', async () => {
+      const shop = await takeaway();
+      const offer = await deal(shop);
+      const at = ukTime(1, 18);
+      // Customers nearby who agreed: a test is not for them
+      await Promise.all([customer(), customer(), customer()]);
+      const near = { localDealsPoint: { type: 'Point' as const, coordinates: [-1.57, 53.82] }, localDealsArea: 'LS6', localDealsPerWeek: 2 };
+      stripeMode.mockResolvedValue(null);
+      await setAlert({ active: false, approvalRequired: true, testBusinessIds: [String(shop._id)] }).expect(200);
+      const book = () => call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.QUIET_DAY_ALERT, offerId: String(offer._id), sendAt: at.toISOString() });
+      // Its own people need to say yes too
+      expect((await book().expect(400)).body.code).toBe('too_few');
+      await users.updateMany({ _id: { $in: [people.owner._id, people.staff._id] } }, { $set: { localDeals: true, ...near } });
+
+      const page = await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200);
+      expect(page.body.products.map((p: { key: string }) => p.key)).toContain(AddonKey.QUIET_DAY_ALERT);
+      expect(page.body.alert).toMatchObject({ test: true, enough: true, reach: 2, approval: true, fromHour: 11, untilHour: 21 });
+      const res = await book().expect(201);
+      expect(res.body.mode).toBe('test');
+      const order = { _id: new Types.ObjectId(res.body.orderId as string) };
+      expect(await orders.findById(order._id).lean()).toMatchObject({ test: true, status: AddonOrderStatus.PENDING_APPROVAL });
+      expect(await payments.countDocuments({ businessId: shop._id })).toBe(0);
+      await call('post', `/admin/addons/orders/${order._id}/approve`, 'admin').expect(201);
+      await service.sendDueAlerts(at);
+      expect(await sentTo(order)).toEqual(['owner@addons.test', 'staff@addons.test']);
+      expect((await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200)).body.orders).toMatchObject([{ status: 'done', test: true, sentEmail: 2, results: { opened: 0, orderClicks: 0, callClicks: 0 } }]);
+
+      // Stopping one refunds nothing, because nothing was paid
+      const second = await book().expect(201);
+      await call('post', `/admin/addons/orders/${second.body.orderId}/cancel`, 'admin', { reason: 'Only trying it' }).expect(201);
+      expect((await orders.findById(second.body.orderId).lean())!.refundDueAt).toBeUndefined();
+      expect((await notes.findOne({ businessId: shop._id, type: 'addon_cancelled' }).lean())!.body).toBe('Only trying it. It was a test, so nothing was charged.');
+
+      // Nobody else can
+      const other = await takeaway();
+      await call('post', `/businesses/${other._id}/addons/orders`, 'owner', { productKey: AddonKey.QUIET_DAY_ALERT, offerId: String((await deal(other))._id), sendAt: at.toISOString() }).expect(400);
+      stripeMode.mockResolvedValue('live');
+      await setAlert({ active: true, approvalRequired: false, testBusinessIds: [] }).expect(200);
+      await users.updateMany({ _id: { $in: [people.owner._id, people.staff._id] } }, { $set: { localDeals: false } });
     });
   });
 

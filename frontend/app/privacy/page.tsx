@@ -25,11 +25,13 @@ export default function PrivacyPage() {
           <Link href="/cookies" className="text-primary underline underline-offset-2">cookies page</Link>.
         </p>
         <p>
-          <strong className="text-ink">Deals from takeaways near you.</strong> These are off unless you turn them on. Takeaways
-          pay us to send them, and you get at most two a week. To send them we keep a point near your postcode, rounded to
-          about 1 km, when you agreed, and when we last sent you one. A takeaway sees only how many people its deal
-          reached, never who you are or where you live. Turn them off on your account page or from the link in any of these
-          emails, and we delete that point.
+          <strong className="text-ink">Alerts about deals near you.</strong> These are off unless you say yes, and saying yes
+          is separate from following a takeaway. Takeaways pay us to send them, always marked &ldquo;Promoted&rdquo;, between
+          11am and 9pm, and you never get more a week than the number you agreed to. To send them we keep your postcode
+          district, a point near your postcode rounded to about 1 km, and when we last sent you one. As a record of your
+          choice we keep when you said yes and the words you said yes to. A takeaway sees only totals: how many people its
+          deal reached, how many opened it, and how many tapped to order or call, never who you are or where you live. Turn
+          them off on your account page, or from any alert or email, and we delete that point.
         </p>
         <p>
           <strong className="text-ink">The Android app.</strong> If you turn on notifications, your phone gets a random

@@ -17,15 +17,23 @@ export interface PushMessage {
   appData?: Record<string, string>;
   /** The Android app's notification channel; "Takeaways you follow" unless given. */
   appChannel?: AppPushChannel;
+  /** For messages with their own consent: a link that turns them off without signing in, shown as a button. */
+  offUrl?: string;
 }
+
+/**
+ * The phones a message may go to: "takeaways you follow" is that alert's own switch. A paid deal is agreed to on the
+ * account, apart from following, so it goes to any phone that takes our alerts at all.
+ */
+const takesAlerts = (channel: AppPushChannel) => (channel === 'followed_takeaways' ? { followAlerts: true } : { $or: [{ followAlerts: true }, { nearbyAlerts: true }] });
 
 /**
  * Web push (the installable app's and the browser's notifications) with VAPID keys from VAPID_PUBLIC_KEY and
  * VAPID_PRIVATE_KEY. Without them push is off: the public key comes back null and the site never asks.
  * Generate a pair with `npx web-push generate-vapid-keys`. iOS delivers these from iOS 16.4 to home-screen apps.
  *
- * Messages to a person also go to the Android app on each phone they're signed in on with "takeaways you follow"
- * alerts on (FcmService, off without FIREBASE_SERVICE_ACCOUNT).
+ * Messages to a person also go to the Android app on each phone they're signed in on with alerts on (FcmService, off
+ * without FIREBASE_SERVICE_ACCOUNT).
  */
 @Injectable()
 export class PushService {
@@ -102,14 +110,15 @@ export class PushService {
 
   private async sendToApp(userId: string | Types.ObjectId, message: PushMessage): Promise<string[]> {
     if (!this.fcm.enabled) return [];
+    const channel = message.appChannel ?? 'followed_takeaways';
     try {
-      const ids = await this.appDevices.distinct('installationId', { userId: new Types.ObjectId(String(userId)), followAlerts: true });
+      const ids = await this.appDevices.distinct('installationId', { userId: new Types.ObjectId(String(userId)), ...takesAlerts(channel) });
       return await this.fcm.send(ids, {
         title: message.title,
         body: message.body,
-        channel: message.appChannel ?? 'followed_takeaways',
+        channel,
         tag: message.tag,
-        data: { ...message.appData, url: message.url },
+        data: { ...message.appData, url: message.url, ...(message.offUrl ? { offUrl: message.offUrl } : {}) },
       });
     } catch (err) {
       this.logger.warn(`App push to user ${String(userId)} failed: ${(err as Error).message}`);

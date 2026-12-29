@@ -3,42 +3,75 @@
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { takeAction } from '@/lib/pending-action';
-import { announceFollow, pushPromptWillShow } from '@/lib/push';
+import { takeDealsYes, turnOnDeals, type DealsYes } from '@/lib/deal-alerts';
+import { takeAction, type PendingAction } from '@/lib/pending-action';
+import { announceDealsOn, announceFollow, pushPromptWillShow } from '@/lib/push';
+import type { User } from '@/lib/types';
 import { CheckIcon } from './icons';
 
+interface Message {
+  text: string;
+  ok: boolean;
+}
+
+/** Null when the push prompt says it instead ("You’re following …"). */
+async function finishAction(action: PendingAction, user: User): Promise<Message | null> {
+  try {
+    if (action.kind === 'follow') {
+      if (!user.followedBusinesses?.includes(action.businessId)) {
+        await api('/users/me/follow', { method: 'POST', body: JSON.stringify({ businessId: action.businessId }) });
+      }
+      if (await pushPromptWillShow()) {
+        announceFollow(action.label);
+        return null;
+      }
+      return { text: `You’re following ${action.label ?? 'this takeaway'}. We’ll tell you when they post a new offer.`, ok: true };
+    }
+    if (!user.savedOffers?.includes(action.offerId)) {
+      await api('/users/me/save-offer', { method: 'POST', body: JSON.stringify({ offerId: action.offerId }) });
+    }
+    return { text: `Saved${action.label ? ` “${action.label}”` : ''}. Find it in Saved.`, ok: true };
+  } catch (err) {
+    return { text: errorMessage(err, 'We couldn’t finish that. Please tap it again.'), ok: false };
+  }
+}
+
+/** The yes to deals nearby they ticked on the sign-in form. Null when the push prompt says it instead. */
+async function finishDeals(yes: DealsYes, user: User): Promise<Message | null> {
+  if (user.localDeals) return null;
+  const postcode = yes.postcode ?? user.postcode;
+  try {
+    if (!postcode) throw new Error('No postcode');
+    await turnOnDeals({ ...yes, postcode });
+    if (await pushPromptWillShow()) {
+      announceDealsOn();
+      return null;
+    }
+    return { text: `You’ll get alerts about deals near ${postcode}. Turn them off in your account.`, ok: true };
+  } catch {
+    return { text: 'We couldn’t turn on alerts about deals near you. You can do it in your account.', ok: false };
+  }
+}
+
 /**
- * Finishes what a visitor tapped before signing in (follow a takeaway, save an offer) as soon as they are signed in,
- * on whichever page they land, and says so. The follow and save endpoints toggle, so it only acts when the account
- * isn't following or saving it already.
+ * Finishes what a visitor did before signing in (follow a takeaway, save an offer, say yes to deals nearby) as soon as
+ * they are signed in, on whichever page they land, and says so. The follow and save endpoints toggle, so it only acts
+ * when the account isn't following or saving it already.
  */
 export default function PendingActions() {
   const { user, refresh } = useAuth();
-  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
 
   useEffect(() => {
     if (!user) return;
     const action = takeAction();
-    if (!action) return;
+    const deals = takeDealsYes();
+    if (!action && !deals) return;
     void (async () => {
-      try {
-        if (action.kind === 'follow') {
-          if (!user.followedBusinesses?.includes(action.businessId)) {
-            await api('/users/me/follow', { method: 'POST', body: JSON.stringify({ businessId: action.businessId }) });
-          }
-          // The push prompt says "You’re following …" itself, so only one card shows
-          if (await pushPromptWillShow()) announceFollow(action.label);
-          else setMessage({ text: `You’re following ${action.label ?? 'this takeaway'}. We’ll tell you when they post a new offer.`, ok: true });
-        } else {
-          if (!user.savedOffers?.includes(action.offerId)) {
-            await api('/users/me/save-offer', { method: 'POST', body: JSON.stringify({ offerId: action.offerId }) });
-          }
-          setMessage({ text: `Saved${action.label ? ` “${action.label}”` : ''}. Find it in Saved.`, ok: true });
-        }
-        await refresh();
-      } catch (err) {
-        setMessage({ text: errorMessage(err, 'We couldn’t finish that. Please tap it again.'), ok: false });
-      }
+      const said = [action && (await finishAction(action, user)), deals && (await finishDeals(deals, user))].filter((m) => !!m);
+      // One card at a time: the push prompt says the rest itself
+      if (said.length) setMessage({ text: said.map((m) => m.text).join(' '), ok: said.every((m) => m.ok) });
+      await refresh().catch(() => {});
     })();
   }, [user, refresh]);
 

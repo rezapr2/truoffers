@@ -97,5 +97,11 @@ class ApiParsingTest {
         assertEquals(NotificationTarget(null, "bella-napoli-leeds"), NotificationTarget.from("nope", "bella-napoli-leeds"))
         assertNull(NotificationTarget.from("../../etc", "Bad Slug!"))
         assertNull(NotificationTarget.from(null, null))
+        // A paid alert's id comes along with its offer, and only with one
+        val id = "6750a1b2c3d4e5f601234567"
+        val alert = "6750a1b2c3d4e5f60123abcd"
+        assertEquals(NotificationTarget(id, "bella-napoli-leeds", alert), NotificationTarget.from(id, "bella-napoli-leeds", alert))
+        assertNull(NotificationTarget.from(id, null, "<script>")?.alertId)
+        assertNull(NotificationTarget.from(null, "bella-napoli-leeds", alert)?.alertId)
     }
 }

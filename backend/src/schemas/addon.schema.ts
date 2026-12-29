@@ -21,7 +21,8 @@ export type AddonKind = (typeof ADDON_KINDS)[number];
 
 export enum AddonOrderStatus {
   PENDING_PAYMENT = 'pending_payment',
-  // Alerts: paid and waiting for their time, then going out
+  // Alerts: paid and waiting for an admin to look, waiting for their time, then going out
+  PENDING_APPROVAL = 'pending_approval',
   SCHEDULED = 'scheduled',
   SENDING = 'sending',
   // Services and enquiries: waiting for the team, then being worked on
@@ -31,7 +32,7 @@ export enum AddonOrderStatus {
   CANCELLED = 'cancelled',
 }
 
-/** What an owner can buy besides a plan or a promotion. Prices are edited in /admin/addons. */
+/** What an owner can buy besides a plan or a promotion. Edited in /admin/addons; the alert in /admin/promotions. */
 @Schema({ timestamps: true })
 export class AddonProduct {
   @Prop({ type: String, enum: Object.values(AddonKey), required: true, unique: true })
@@ -61,6 +62,18 @@ export class AddonProduct {
   // Alerts only: not sold, or sent, to fewer people than this
   @Prop()
   minReach?: number;
+
+  // Alerts only: an admin looks at each one before it goes out
+  @Prop()
+  approvalRequired?: boolean;
+
+  // Alerts only: the most a customer gets in any 7 days, from all takeaways together
+  @Prop()
+  perWeek?: number;
+
+  // Alerts only: takeaways that can try it while it is off sale. Theirs only ever go to their own team and to staff
+  @Prop({ type: [{ type: SchemaTypes.ObjectId, ref: 'Business' }], default: undefined })
+  testBusinessIds?: Types.ObjectId[];
 
   @Prop({ default: true })
   active: boolean;
@@ -114,6 +127,11 @@ export class AddonOrder {
 
   // ---- Alerts ----
   @Prop({ type: Date }) sendAt?: Date;
+  // Only people in this postcode district, e.g. LS6; everyone within the takeaway's search radius when empty
+  @Prop() area?: string;
+  // Booked by a takeaway on the product's test list
+  @Prop() test?: boolean;
+  @Prop({ type: Date }) approvedAt?: Date;
   // How many people could get it when sending began, and how many did
   @Prop() audience?: number;
   @Prop({ default: 0 }) sentPush: number;

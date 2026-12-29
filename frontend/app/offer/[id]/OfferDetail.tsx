@@ -9,6 +9,7 @@ import { ukDayMonth } from '@/lib/dates';
 import { offerDescription, offerTitle } from '@/lib/offer-wording';
 import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Business, Offer } from '@/lib/types';
+import AlertVisitNote from '@/components/AlertVisitNote';
 import Countdown from '@/components/Countdown';
 import FollowButton from '@/components/FollowButton';
 import ReportOffer from '@/components/ReportOffer';
@@ -147,6 +148,7 @@ export default function OfferDetail({ offer, url, nearby }: { offer: Offer; /** 
 
   return (
     <div className="mx-auto max-w-5xl px-5 md:px-10 py-10">
+      <AlertVisitNote offerId={offer._id} businessId={business._id} takeaway={business.name} />
       <div className="relative overflow-hidden bg-sun-soft rounded-3xl px-7 py-10 md:px-12 mb-6">
         {offer.imageUrl && (
           // eslint-disable-next-line @next/next/no-img-element

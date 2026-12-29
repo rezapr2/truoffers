@@ -18,7 +18,7 @@ import {
 } from '@/components/icons';
 import TrendChart from '@/components/TrendChart';
 import { useApi } from '@/lib/hooks';
-import { age, date, money } from '@/lib/format';
+import { age, date, dateTime, money } from '@/lib/format';
 import { AdminPage } from './_components/admin-ui';
 
 interface Overview {
@@ -36,6 +36,8 @@ interface Overview {
     oldestTicketAgeHours?: number | null;
     addonsWaiting?: number;
     oldestAddonAgeHours?: number | null;
+    alertsWaiting?: number;
+    nextAlertAt?: string | null;
   };
   demand: {
     users: number;
@@ -78,7 +80,7 @@ export default function AdminOverviewPage() {
     <AdminPage title="Overview" subtitle="The site at a glance. Every figure opens the list behind it." actions={<DateChip />}>
       <section className="mb-10">
         <SectionTitle>Queues</SectionTitle>
-        <div className="grid grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8 gap-4">
           <QueueCard href="/admin/claims" label="Claims to review" count={queues.claimsWaiting} oldest={queues.oldestClaimAgeHours} />
           <QueueCard href="/admin/claims?tab=changes" label="Profile changes" count={queues.pendingProfileChanges} hint="Locked fields" />
           <QueueCard href="/admin/offers?status=pending" label="Offers to review" count={queues.offersWaiting} oldest={queues.oldestOfferAgeHours} />
@@ -86,6 +88,7 @@ export default function AdminOverviewPage() {
           <QueueCard href="/admin/businesses?flag=suspension_review" label="Suspension reviews" count={queues.suspensionReviews} />
           <QueueCard href="/admin/support" label="Support requests" count={queues.supportOpen ?? 0} oldest={queues.oldestTicketAgeHours ?? null} />
           <QueueCard href="/admin/addons" label="Add-on orders" count={queues.addonsWaiting ?? 0} oldest={queues.oldestAddonAgeHours ?? null} />
+          <QueueCard href="/admin/promotions?tab=alerts" label="Alerts to approve" count={queues.alertsWaiting ?? 0} hint={queues.nextAlertAt ? `First is due ${dateTime(queues.nextAlertAt)}` : undefined} />
         </div>
         {queues.claimsInfoRequested > 0 && (
           <p className="text-sm text-muted font-semibold mt-3">

@@ -65,6 +65,10 @@ interface TruOffersApi {
     @GET("auth/me")
     suspend fun me(): UserDto
 
+    /** Needs no sign-in: it is also asked on the sign-in screen. */
+    @GET("users/local-deals")
+    suspend fun dealsQuestion(): DealsQuestionDto
+
     // ---- The signed-in customer ----
 
     @PATCH("users/me")

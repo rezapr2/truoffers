@@ -52,6 +52,8 @@ export const EVENT_NAMES = [
   'ai_offer_writer',
   // The "Google reviews" link on a takeaway's card or page
   'google_reviews_click',
+  // A deal opened from a paid alert. It, and the order and call clicks that follow, carry the alert's id (src/addons)
+  'alert_open',
 ] as const;
 
 // Crawlers, link previews and headless browsers don't count (spec T5.4: bot traffic filtered).

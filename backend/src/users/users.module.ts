@@ -15,9 +15,11 @@ import { PhoneVerificationService } from '../platform/phone-verification.service
 import { readTextOptOutToken } from '../platform/text-opt-out';
 import { normaliseUkPhone } from '../common/business-identity';
 import { BusinessStatus, PUBLIC_OFFER_STATUSES } from '../common/enums';
-import { localDealsPoint } from '../common/local-deals';
+import { localDealsPoint, postcodeDistrict } from '../common/local-deals';
 import { PUBLIC_OFFER_PROJECTION } from '../common/public-offer';
 import { AnalyticsModule, AnalyticsService } from '../analytics/analytics.module';
+import { AddonProduct, AddonProductSchema } from '../schemas/addon.schema';
+import { LocalDealsConsentService } from './local-deals-consent.service';
 
 class FollowDto {
   @IsMongoId() businessId: string;
@@ -47,6 +49,8 @@ class UpdateMeDto {
   @IsOptional() @IsBoolean() marketingSms?: boolean;
   // Deals that takeaways nearby pay to send (src/addons)
   @IsOptional() @IsBoolean() localDeals?: boolean;
+  // The question as it was shown (GET users/local-deals), sent with a yes
+  @IsOptional() @IsString() @MaxLength(500) localDealsWording?: string;
 }
 
 class UnsubscribeDto {
@@ -71,6 +75,7 @@ export class UsersService {
     @InjectModel(Offer.name) private offerModel: Model<OfferDocument>,
     private readonly analytics: AnalyticsService,
     private readonly phoneVerification: PhoneVerificationService,
+    private readonly dealsConsent: LocalDealsConsentService,
   ) {}
 
   /** Text alerts, step one: send a code to the mobile that should get them. */
@@ -147,7 +152,12 @@ export class UsersService {
       // The postcode was taken off: nowhere is local any more
       user.localDeals = false;
     }
-    if (user.localDeals !== before.localDeals) user.localDealsConsentAt = new Date();
+    if (user.localDeals && !before.localDeals) {
+      const { wording, perWeek } = await this.dealsConsent.agreed(dto.localDealsWording);
+      user.set({ localDealsConsentAt: new Date(), localDealsWording: wording, localDealsPerWeek: perWeek, localDealsEndedAt: undefined });
+    }
+    if (!user.localDeals && before.localDeals) user.localDealsEndedAt = new Date();
+    if (user.localDeals) user.localDealsArea = postcodeDistrict(user.postcode) ?? undefined;
     if (!user.localDeals) user.localDealsPoint = undefined;
     else if (!user.localDealsPoint || user.postcode !== before.postcode) {
       const point = await localDealsPoint(user.postcode!);
@@ -174,10 +184,12 @@ export class UsersService {
       email: { marketingEmails: false, marketingConsentAt: new Date() },
       sms: { marketingSms: false, marketingConsentAt: new Date() },
       alerts_sms: { offerAlertsSms: false },
-      deals: { localDeals: false, localDealsConsentAt: new Date() },
+      deals: { localDeals: false },
     }[channel];
     const result = await this.userModel.updateOne({ _id: userId }, { $set: off, ...(channel === 'deals' ? { $unset: { localDealsPoint: 1 } } : {}) });
     if (!result.matchedCount) throw new NotFoundException('Account not found');
+    // The day they first turned it off: the same link can be opened again
+    if (channel === 'deals') await this.userModel.updateOne({ _id: userId, localDealsConsentAt: { $exists: true }, localDealsEndedAt: { $exists: false } }, { $set: { localDealsEndedAt: new Date() } });
     return { unsubscribed: true, channel };
   }
 
@@ -249,6 +261,7 @@ export class UsersController {
   constructor(
     private readonly service: UsersService,
     private readonly adminUsers: AdminUsersService,
+    private readonly dealsConsent: LocalDealsConsentService,
   ) {}
 
   @Post('me/alert-phone')
@@ -269,6 +282,13 @@ export class UsersController {
   @Post('me/save-offer')
   toggleSave(@CurrentUser('userId') userId: string, @Body() dto: SaveOfferDto) {
     return this.service.toggleSaveOffer(userId, dto.offerId);
+  }
+
+  // Asked at sign-up too, before there is an account
+  @Public()
+  @Get('local-deals')
+  localDealsQuestion() {
+    return this.dealsConsent.question();
   }
 
   @Patch('me')
@@ -310,9 +330,10 @@ export class UsersController {
       { name: User.name, schema: UserSchema },
       { name: Business.name, schema: BusinessSchema },
       { name: Offer.name, schema: OfferSchema },
+      { name: AddonProduct.name, schema: AddonProductSchema },
     ]),
   ],
   controllers: [UsersController],
-  providers: [UsersService],
+  providers: [UsersService, LocalDealsConsentService],
 })
 export class UsersModule {}

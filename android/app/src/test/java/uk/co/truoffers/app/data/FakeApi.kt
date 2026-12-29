@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import okhttp3.ResponseBody
 import uk.co.truoffers.app.data.remote.BusinessPageDto
 import uk.co.truoffers.app.data.remote.CategoryDto
+import uk.co.truoffers.app.data.remote.DealsQuestionDto
 import uk.co.truoffers.app.data.remote.DeleteMeBody
 import uk.co.truoffers.app.data.remote.EventBatchBody
 import uk.co.truoffers.app.data.remote.FollowBody
@@ -46,6 +47,7 @@ open class FakeApi : TruOffersApi {
     override suspend fun verifyLogin(body: VerifyLoginBody): SessionDto = unexpected("verifyLogin")
     override suspend fun renewSession(): SessionDto = unexpected("renewSession")
     override suspend fun me(): UserDto = unexpected("me")
+    override suspend fun dealsQuestion(): DealsQuestionDto = unexpected("dealsQuestion")
     override suspend fun updateMe(body: UpdateMeBody): JsonElement = unexpected("updateMe")
     override suspend fun deleteMe(body: DeleteMeBody): JsonElement = unexpected("deleteMe")
     override suspend fun toggleFollow(body: FollowBody): FollowResultDto = unexpected("toggleFollow")
