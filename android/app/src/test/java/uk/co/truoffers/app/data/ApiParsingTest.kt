@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uk.co.truoffers.app.core.HolidayHours
+import uk.co.truoffers.app.core.OpeningTimes
 import uk.co.truoffers.app.data.remote.ApiErrors
 import uk.co.truoffers.app.data.remote.AppJson
 import uk.co.truoffers.app.data.remote.DeleteMeBody
@@ -24,6 +26,7 @@ class ApiParsingTest {
               "someNewField":{"nested":1},
               "business":{"_id":"6750a1b2c3d4e5f601234500","name":"Bella Napoli","slug":"bella-napoli-leeds","town":"Leeds","verificationLevel":2,
                 "reviews":{"provider":"google","rating":4.6,"count":128},"photos":[],"openingHours":{"monday":"17:00-23:00","tuesday":null},
+                "holidayHours":[{"date":"2026-12-25","hours":"Closed"},{"date":"2026-12-26"}],"postcodeArea":"LS1",
                 "categories":[{"_id":"c1","name":"Pizza","slug":"pizza","emoji":"🍕"}],"distanceMiles":0.8,"orderUrl":"https://bellanapoli.test/order"}}],
              "businesses":[],"searchedArea":"LS1","count":1}
         """.trimIndent()
@@ -40,6 +43,8 @@ class ApiParsingTest {
         assertEquals(0.8, takeaway.distanceMiles!!, 0.0)
         assertEquals("pizza", takeaway.mainCuisine?.slug)
         assertEquals(mapOf("monday" to "17:00-23:00"), takeaway.openingHours)
+        // One without hours says nothing; the district stands in for the postcode
+        assertEquals(OpeningTimes(mapOf("monday" to "17:00-23:00"), listOf(HolidayHours("2026-12-25", "Closed")), "LS1"), takeaway.openingTimes)
         assertEquals("https://bellanapoli.test/order", offer.orderLink)
         assertEquals("/offer/6750a1b2c3d4e5f601234567-any-large-pizza-bella-napoli", offer.webPath)
     }
@@ -47,11 +52,13 @@ class ApiParsingTest {
     @Test fun `an offer page has the takeaway populated in businessId and missing fields get defaults`() {
         val json = """
             {"_id":"6750a1b2c3d4e5f601234567","title":"Free delivery","redemptionType":"direct_link","redemptionUrl":"https://shop.test/deal",
-             "businessId":{"_id":"b1","name":"Golden Dragon","slug":"golden-dragon","verificationLevel":0,"categories":["c1"],
+             "businessId":{"_id":"b1","name":"Golden Dragon","slug":"golden-dragon","town":"Rednal","city":"Birmingham","verificationLevel":0,"categories":["c1"],
                "location":{"type":"Point","coordinates":[-1.55,53.8]},"locationAccuracy":"district"},"minOrder":null}
         """.trimIndent()
         val offer = AppJson.decodeFromString(OfferDto.serializer(), json).toOffer()
         assertEquals("Golden Dragon", offer.takeaway?.name)
+        assertEquals("Birmingham", offer.takeaway?.city)
+        assertEquals(emptyList<HolidayHours>(), offer.takeaway?.holidayHours)
         assertFalse(offer.takeaway!!.verified)
         // Bare category ids are skipped, and a district-only position isn't used for directions
         assertTrue(offer.takeaway.cuisines.isEmpty())

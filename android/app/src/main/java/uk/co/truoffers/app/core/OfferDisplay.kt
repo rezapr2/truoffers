@@ -2,6 +2,7 @@ package uk.co.truoffers.app.core
 
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.TextStyle
@@ -80,31 +81,68 @@ fun hourRanges(text: String?): List<IntRange>? {
     return found.ifEmpty { null }
 }
 
-data class OpenStatus(val open: Boolean, val label: String)
+/** Hours on one UK date (YYYY-MM-DD) in place of the usual ones: "12:00–18:00" or "Closed". */
+data class HolidayHours(val date: String, val hours: String)
+
+/** The parts of a listing that say when it is open. The postcode, or its district, tells which bank holidays it has. */
+data class OpeningTimes(
+    val openingHours: Map<String, String> = emptyMap(),
+    val holidayHours: List<HolidayHours> = emptyList(),
+    val postcode: String? = null,
+)
+
+/** [mayDiffer]: a bank holiday the listing has no hours for, so neither open nor closed is known. */
+data class OpenStatus(val open: Boolean, val label: String, val mayDiffer: Boolean = false)
+
+private val MAY_DIFFER = OpenStatus(false, "Hours may differ today", mayDiffer = true)
+
+private class DayHours(val ranges: List<IntRange>?, val mayDiffer: Boolean)
+
+/** The hours on a UK calendar day: its holiday hours when there are any, and otherwise its weekday's. */
+private fun hoursOn(times: OpeningTimes, date: LocalDate): DayHours {
+    val holiday = times.holidayHours.firstOrNull { it.date == date.toString() }
+    if (holiday != null) return DayHours(hourRanges(holiday.hours), mayDiffer = false)
+    return DayHours(hourRanges(times.openingHours[HOURS_DAYS[date.dayOfWeek.value - 1]]), mayDiffer = BankHolidays.on(date, times.postcode) != null)
+}
 
 /**
  * "Open now · closes 23:00", "Closed · opens 17:00" or "Closed", from the listing's opening hours; null when the hours
- * aren't known (better to say nothing than guess).
+ * aren't known (better to say nothing than guess). On a bank holiday the usual hours prove nothing: unless the listing
+ * has hours for that date, it is "Hours may differ today".
  */
-fun openStatus(hours: Map<String, String>?, now: Instant): OpenStatus? {
-    if (hours.isNullOrEmpty()) return null
+fun openStatus(times: OpeningTimes, now: Instant): OpenStatus? {
     val uk = UkTime.now(now)
-    val dayIndex = uk.dayOfWeek.value - 1 // Monday = 0
     val minutes = uk.hour * 60 + uk.minute
-    val today = hourRanges(hours[HOURS_DAYS[dayIndex]])
-    val yesterday = hourRanges(hours[HOURS_DAYS[(dayIndex + 6) % 7]])
-    if (today == null && yesterday == null) return null
+    val today = hoursOn(times, uk.toLocalDate())
+    val yesterday = hoursOn(times, uk.toLocalDate().minusDays(1))
     // Still open from last night (e.g. until 01:00)
-    val lateNight = yesterday.orEmpty().firstOrNull { it.last + 1 > 24 * 60 && minutes < it.last + 1 - 24 * 60 }
-    if (lateNight != null) return OpenStatus(true, "Open now · closes ${hhmm(lateNight.last + 1)}")
+    val lateNight = yesterday.ranges.orEmpty().firstOrNull { it.last + 1 > 24 * 60 && minutes < it.last + 1 - 24 * 60 }
+    if (lateNight != null) return if (yesterday.mayDiffer) MAY_DIFFER else OpenStatus(true, "Open now · closes ${hhmm(lateNight.last + 1)}")
     // Today's hours not listed: unknown, not closed
-    if (today == null) return null
-    val current = today.firstOrNull { minutes >= it.first && minutes <= it.last }
+    if (today.ranges == null) return null
+    if (today.mayDiffer) return MAY_DIFFER
+    val current = today.ranges.firstOrNull { minutes >= it.first && minutes <= it.last }
     if (current != null) {
         return OpenStatus(true, if (current.last + 1 - current.first == 24 * 60) "Open now · 24 hours" else "Open now · closes ${hhmm(current.last + 1)}")
     }
-    val later = today.firstOrNull { it.first > minutes }
+    val later = today.ranges.firstOrNull { it.first > minutes }
     return OpenStatus(false, if (later != null) "Closed · opens ${hhmm(later.first)}" else "Closed")
+}
+
+/** The listing's holiday hours from today on. */
+fun holidayHoursFrom(times: OpeningTimes, now: Instant): List<HolidayHours> {
+    val today = ukDate(now)
+    return times.holidayHours.filter { it.date >= today }
+}
+
+/** Today in the UK, as YYYY-MM-DD. */
+fun ukDate(now: Instant): String = UkTime.now(now).toLocalDate().toString()
+
+/** "Fri 1 Jan · New Year’s Day", or just the day when it isn't a bank holiday there. */
+fun holidayLabel(date: String, postcode: String?): String {
+    val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return date
+    val short = "${SHORT_DAY.getValue(day.dayOfWeek.key())} ${day.dayOfMonth} ${SHORT_MONTHS[day.monthValue - 1]}"
+    return listOfNotNull(short, BankHolidays.on(day, postcode)).joinToString(" · ")
 }
 
 /** Today's opening-hours key in the UK ("monday"). */

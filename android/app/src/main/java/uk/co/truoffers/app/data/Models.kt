@@ -2,7 +2,10 @@ package uk.co.truoffers.app.data
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.json.JsonObject
+import uk.co.truoffers.app.core.HolidayHours
+import uk.co.truoffers.app.core.ListedAddress
 import uk.co.truoffers.app.core.OfferTimingInput
+import uk.co.truoffers.app.core.OpeningTimes
 import uk.co.truoffers.app.core.parseInstant
 import uk.co.truoffers.app.data.remote.AppJson
 import uk.co.truoffers.app.data.remote.BusinessDto
@@ -20,6 +23,8 @@ data class Takeaway(
     val name: String,
     val slug: String,
     val town: String?,
+    /** The city its address ends with, when the town is part of one ("Birmingham" for Rednal). */
+    val city: String?,
     val postcode: String?,
     val postcodeArea: String?,
     val address: String?,
@@ -34,6 +39,7 @@ data class Takeaway(
     val coverUrl: String?,
     val photos: List<String>,
     val openingHours: Map<String, String>,
+    val holidayHours: List<HolidayHours>,
     val cuisines: List<Cuisine>,
     val distanceMiles: Double?,
     /** [lat, lng] when the postcode itself is known (not just the district). */
@@ -50,6 +56,8 @@ data class Takeaway(
 ) {
     val verified get() = verificationLevel >= 2
     val mainCuisine get() = cuisines.firstOrNull()
+    val openingTimes get() = OpeningTimes(openingHours, holidayHours, postcode ?: postcodeArea)
+    val listedAddress get() = ListedAddress(address, town, city, postcode)
     val ratingShown get() = rating != null && rating > 0 && reviewCount > 0
 }
 
@@ -122,6 +130,7 @@ fun BusinessDto.toTakeaway(): Takeaway {
         name = name,
         slug = slug,
         town = town,
+        city = city,
         postcode = postcode,
         postcodeArea = postcodeArea,
         address = address,
@@ -136,6 +145,7 @@ fun BusinessDto.toTakeaway(): Takeaway {
         coverUrl = coverUrl,
         photos = photos,
         openingHours = openingHours.orEmpty().mapNotNull { (k, v) -> v?.let { k to it } }.toMap(),
+        holidayHours = holidayHours.orEmpty().filter { it.date.isNotBlank() && it.hours.isNotBlank() }.map { HolidayHours(it.date, it.hours) },
         cuisines = categories.mapNotNull { element ->
             (element as? JsonObject)?.let { runCatching { AppJson.decodeFromJsonElement(CategoryDto.serializer(), it).toCuisine() }.getOrNull() }
         },

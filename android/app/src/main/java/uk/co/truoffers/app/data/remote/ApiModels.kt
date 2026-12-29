@@ -23,6 +23,10 @@ data class CategoryDto(
 @Serializable
 data class GeoPointDto(val type: String = "Point", val coordinates: List<Double> = emptyList())
 
+/** Hours on one date (YYYY-MM-DD, UK) in place of the usual ones. */
+@Serializable
+data class HolidayHoursDto(val date: String = "", val hours: String = "")
+
 /** A takeaway as offers, search and its own page send it. `categories` are objects or bare ids depending on the endpoint. */
 @Serializable
 data class BusinessDto(
@@ -31,6 +35,8 @@ data class BusinessDto(
     val slug: String = "",
     val description: String? = null,
     val town: String? = null,
+    /** The city its address ends with, when the town is part of one. Only its own page and an offer's send it. */
+    val city: String? = null,
     val postcode: String? = null,
     val postcodeArea: String? = null,
     val address: String? = null,
@@ -45,6 +51,7 @@ data class BusinessDto(
     val coverUrl: String? = null,
     val photos: List<String> = emptyList(),
     val openingHours: Map<String, String?>? = null,
+    val holidayHours: List<HolidayHoursDto>? = null,
     val categories: List<JsonElement> = emptyList(),
     val distanceMiles: Double? = null,
     val location: GeoPointDto? = null,

@@ -62,7 +62,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -75,9 +74,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uk.co.truoffers.app.R
 import uk.co.truoffers.app.core.HOURS_DAYS
+import uk.co.truoffers.app.core.HolidayHours
+import uk.co.truoffers.app.core.aboutTakeaway
 import uk.co.truoffers.app.core.distanceLabel
+import uk.co.truoffers.app.core.fullAddress
+import uk.co.truoffers.app.core.holidayHoursFrom
+import uk.co.truoffers.app.core.holidayLabel
 import uk.co.truoffers.app.core.openStatus
 import uk.co.truoffers.app.core.ratingLabel
+import uk.co.truoffers.app.core.ukDate
 import uk.co.truoffers.app.core.ukDayMonth
 import uk.co.truoffers.app.core.ukWeekdayKey
 import uk.co.truoffers.app.data.Takeaway
@@ -107,6 +112,7 @@ import uk.co.truoffers.app.ui.rememberFollowTakeaway
 import uk.co.truoffers.app.ui.rememberSaveOffer
 import uk.co.truoffers.app.ui.theme.LocalReduceMotion
 import uk.co.truoffers.app.ui.theme.LocalTruColors
+import java.time.Instant
 
 private val SidePadding = 16.dp
 private val CoverHeight = 230.dp
@@ -168,7 +174,7 @@ fun TakeawayScreen(slug: String, navigator: AppNavigator) {
                             },
                             onDirections = {
                                 vm.directions(takeaway)
-                                val destination = takeaway.position?.let { "${it.first},${it.second}" } ?: listOfNotNull(takeaway.name, takeaway.address, takeaway.postcode).joinToString(", ")
+                                val destination = takeaway.position?.let { "${it.first},${it.second}" } ?: "${takeaway.name}, ${fullAddress(takeaway.listedAddress)}"
                                 if (!External.directions(context, destination)) uiScope.launch { snackbar.showSnackbar("We couldn't open maps.") }
                             },
                             onOrder = {
@@ -327,17 +333,22 @@ private fun FollowButton(following: Boolean, onClick: () -> Unit, modifier: Modi
 @Composable
 private fun Info(takeaway: Takeaway) {
     val now = rememberNow()
-    val status = openStatus(takeaway.openingHours, now)
+    val status = openStatus(takeaway.openingTimes, now)
+    val holidays = holidayHoursFrom(takeaway.openingTimes, now)
     var showHours by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
-        takeaway.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Text(
+            takeaway.description ?: aboutTakeaway(takeaway.name, takeaway.cuisines.map { it.name }, takeaway.listedAddress, takeaway.delivery, takeaway.collection),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLowest,
             border = BorderStroke(1.dp, LocalTruColors.current.line),
         ) {
             Column(Modifier.animateContentSize().padding(vertical = 4.dp)) {
-                if (takeaway.openingHours.isNotEmpty()) {
+                if (takeaway.openingHours.isNotEmpty() || holidays.isNotEmpty()) {
                     InfoRow(
                         icon = Icons.Rounded.Schedule,
                         text = status?.label ?: "Opening hours",
@@ -345,9 +356,9 @@ private fun Info(takeaway: Takeaway) {
                         trailing = { Icon(if (showHours) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = if (showHours) "Hide hours" else "Show hours") },
                         onClick = { showHours = !showHours },
                     )
-                    if (showHours) Hours(takeaway.openingHours, ukWeekdayKey(now))
+                    if (showHours) Hours(takeaway, holidays, now)
                 }
-                val address = listOfNotNull(takeaway.address, takeaway.postcode).filter { it.isNotBlank() }.joinToString(", ")
+                val address = fullAddress(takeaway.listedAddress)
                 if (address.isNotEmpty()) InfoRow(Icons.Rounded.Place, address)
                 takeaway.hygieneRating?.let { rating ->
                     val label = when {
@@ -381,34 +392,48 @@ private fun InfoRow(icon: ImageVector, text: String, tint: Color? = null, traili
     }
 }
 
+/** The usual week, with today's holiday hours in place of its own when there are any, then the holiday hours to come. */
 @Composable
-private fun Hours(hours: Map<String, String>, today: String) {
+private fun Hours(takeaway: Takeaway, holidays: List<HolidayHours>, now: Instant) {
+    val today = ukWeekdayKey(now)
+    val holidayToday = holidays.firstOrNull { it.date == ukDate(now) }
     Column(
-        Modifier.padding(start = 68.dp, end = 16.dp, bottom = 12.dp).clip(RoundedCornerShape(12.dp)),
+        Modifier.padding(start = 68.dp, end = 16.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        HOURS_DAYS.forEach { day ->
-            val isToday = day == today
-            Row {
-                Text(
-                    day.replaceFirstChar { it.uppercase() },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    hours[day] ?: "Not listed",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                    textAlign = TextAlign.End,
-                    color = when {
-                        isToday -> MaterialTheme.colorScheme.primary
-                        hours[day] == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                )
+        if (takeaway.openingHours.isNotEmpty()) {
+            HOURS_DAYS.forEach { day ->
+                val isToday = day == today
+                HoursRow(day.replaceFirstChar { it.uppercase() }, holidayToday?.hours?.takeIf { isToday } ?: takeaway.openingHours[day], isToday)
             }
         }
+        if (holidays.isNotEmpty()) {
+            Text("Holiday hours", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp).semantics { heading() })
+            holidays.forEach { HoursRow(holidayLabel(it.date, takeaway.openingTimes.postcode), it.hours, isToday = false) }
+        }
+    }
+}
+
+@Composable
+private fun HoursRow(day: String, hours: String?, isToday: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            day,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+            color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            hours ?: "Not listed",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+            textAlign = TextAlign.End,
+            color = when {
+                isToday -> MaterialTheme.colorScheme.primary
+                hours == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+        )
     }
 }

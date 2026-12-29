@@ -331,9 +331,10 @@ private fun Stats(offer: Offer, now: Instant, modifier: Modifier = Modifier) {
     val tru = LocalTruColors.current
     val green = MaterialTheme.colorScheme.primary
     val t = offer.takeaway
-    val open = t?.let { openStatus(it.openingHours, now) }
+    val open = t?.let { openStatus(it.openingTimes, now) }
     val first = when {
         t != null && t.ratingShown -> Stat(Icons.Rounded.Star, tru.star, ratingLabel(t.rating!!), "${t.reviewCount} ${if (t.reviewCount == 1) "review" else "reviews"}")
+        open?.mayDiffer == true -> Stat(Icons.Rounded.Storefront, green, "May differ", "Hours today")
         open != null -> Stat(Icons.Rounded.Storefront, green, if (open.open) "Open" else "Closed", "Right now")
         else -> Stat(Icons.Rounded.Verified, green, if (t?.verified == true) "Verified" else "Listed", "Takeaway")
     }
@@ -499,7 +500,7 @@ private fun Details(offer: Offer) {
 private fun TakeawayCard(offer: Offer, onOpen: () -> Unit) {
     val t = offer.takeaway ?: return
     val now = rememberNow()
-    val open = openStatus(t.openingHours, now)
+    val open = openStatus(t.openingTimes, now)
     Surface(
         onClick = onOpen,
         shape = RoundedCornerShape(20.dp),
