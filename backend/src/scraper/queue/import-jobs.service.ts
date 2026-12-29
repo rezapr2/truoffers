@@ -22,6 +22,10 @@ function activeKey(type: ImportJobType, normalisedUrl: string) {
   return `${type}|${normalisedUrl}`;
 }
 
+function pushLog(level: LogLevel, message: string, data?: Record<string, unknown>) {
+  return { logs: { $each: [{ at: new Date(), level, message, data }], $slice: -RETENTION.jobLogLines } };
+}
+
 function isDuplicateKey(err: unknown): boolean {
   return (err as { code?: number })?.code === 11000;
 }
@@ -123,13 +127,11 @@ export class ImportJobsService {
   }
 
   async log(id: Types.ObjectId, level: LogLevel, message: string, data?: Record<string, unknown>) {
-    await this.model.updateOne(
-      { _id: id },
-      { $push: { logs: { $each: [{ at: new Date(), level, message, data }], $slice: -RETENTION.jobLogLines } } },
-    );
+    await this.model.updateOne({ _id: id }, { $push: pushLog(level, message, data) });
   }
 
-  async complete(job: ImportJobDocument, output: Record<string, unknown> | undefined, resultCounts: Record<string, number> = {}) {
+  // `line` is the job's last log line, written with the status: whoever sees the job finished also sees why.
+  async complete(job: ImportJobDocument, output: Record<string, unknown> | undefined, resultCounts: Record<string, number> = {}, line?: { level: LogLevel; message: string }) {
     const finishedAt = new Date();
     await this.model.updateOne(
       { _id: job._id },
@@ -143,6 +145,7 @@ export class ImportJobsService {
           'progress.message': 'Completed',
         },
         $unset: { activeKey: 1 },
+        ...(line ? { $push: pushLog(line.level, line.message) } : {}),
       },
     );
   }
@@ -154,6 +157,7 @@ export class ImportJobsService {
           $each: [{ at: new Date(), message: error.message, code: (error as { code?: string }).code, attempt: options.attempt, retryable: options.retryable }],
           $slice: -50,
         },
+        ...pushLog(options.final ? 'error' : 'warn', error.message, { attempt: options.attempt, final: options.final }),
       },
     };
     if (options.final) {
@@ -169,7 +173,6 @@ export class ImportJobsService {
       update.$set = { status: ImportJobStatus.QUEUED, 'progress.message': `Retrying after: ${error.message}` };
     }
     await this.model.updateOne({ _id: job._id }, update);
-    await this.log(job._id, options.final ? 'error' : 'warn', error.message, { attempt: options.attempt, final: options.final });
   }
 
   // Marks every unfinished stage of a run cancelled.

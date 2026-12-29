@@ -132,15 +132,13 @@ export class StageRunner {
 
   private async finish(job: ImportJobDocument, outcome: StageOutcome) {
     if (outcome.held) {
-      await this.jobs.complete(job, undefined, { ...(outcome.resultCounts ?? {}), held: 1 });
-      await this.jobs.log(job._id, 'warn', outcome.held);
+      await this.jobs.complete(job, undefined, { ...(outcome.resultCounts ?? {}), held: 1 }, { level: 'warn', message: outcome.held });
       await this.jobs.clearRunOutputs(job.runId);
       return;
     }
-    await this.jobs.complete(job, outcome.output, outcome.resultCounts);
+    await this.jobs.complete(job, outcome.output, outcome.resultCounts, outcome.next ? undefined : { level: 'info', message: 'Run complete' });
     if (!outcome.next) {
       await this.jobs.clearRunOutputs(job.runId);
-      await this.jobs.log(job._id, 'info', 'Run complete');
       return;
     }
     if ((await this.control.state(String(job.runId))).cancelled) return;
