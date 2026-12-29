@@ -64,7 +64,7 @@ function formOf(b: Business): Form {
     name: b.name,
     description: b.description ?? '',
     address: b.address ?? '',
-    postcode: b.postcode,
+    postcode: b.postcode ?? '',
     town: b.town ?? '',
     phone: b.phone ?? '',
     email: b.email ?? '',

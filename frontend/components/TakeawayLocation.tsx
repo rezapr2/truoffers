@@ -16,6 +16,7 @@ export default function TakeawayLocation({ business }: { business: Business }) {
   // A pin in the middle of the district would send people to the wrong street: then it's the address alone
   const coordinates = business.locationAccuracy === 'postcode' ? business.location?.coordinates : undefined;
   const hasMap = !!coordinates;
+  const { postcode = '' } = business;
   const mapBox = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
 
@@ -39,7 +40,7 @@ export default function TakeawayLocation({ business }: { business: Business }) {
       <div className="p-6 md:px-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 id="location" className="font-display text-lg font-extrabold mb-1">Location</h2>
-          <address className="not-italic text-[15px] font-semibold text-ink-soft">{fullAddress(business).replace(business.postcode, business.postcode.replace(' ', '\u00a0'))}</address>
+          <address className="not-italic text-[15px] font-semibold text-ink-soft">{fullAddress(business).replace(postcode, postcode.replace(' ', '\u00a0'))}</address>
           {coordinates && <p className="text-[12.5px] text-muted mt-1">The pin marks the postcode, so the door may be a little way along.</p>}
         </div>
         <a

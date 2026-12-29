@@ -8,7 +8,8 @@ import type { Business } from './types';
  * Imports only types, so `npm test` can run it as it is.
  */
 
-type Address = Pick<Business, 'address' | 'town' | 'postcode'> & Partial<Pick<Business, 'city'>>;
+// Lists (offers near you, Following) come from the API without the postcode, address and city
+type Address = Partial<Pick<Business, 'address' | 'town' | 'postcode' | 'city'>>;
 
 const SMALL_WORDS = new Set(['and', 'by', 'in', 'le', 'next', 'of', 'on', 'the', 'to', 'under', 'upon', 'with']);
 
@@ -40,7 +41,7 @@ export interface AddressParts {
   area?: string;
   /** The city, or the town when it isn't part of one: "Birmingham", "Redditch" */
   city?: string;
-  postcode: string;
+  postcode?: string;
 }
 
 /**
@@ -61,8 +62,8 @@ export function addressParts({ address, town, city: listedCity, postcode }: Addr
   for (const raw of [...(address ?? '').split(/[,\n]+/), inCity && !area ? inCity : '']) {
     let part = raw.trim().replace(/\s+/g, ' ');
     // "12 Otley Road Leeds LS6 3HN" in one piece
-    const compact = postcode.replace(/\s+/g, '');
-    part = part.replace(new RegExp(`(^|\\s)${[...compact].join('\\s?')}$`, 'i'), '').trim();
+    const compact = postcode?.replace(/\s+/g, '');
+    if (compact) part = part.replace(new RegExp(`(^|\\s)${[...compact].join('\\s?')}$`, 'i'), '').trim();
     for (const place of places) {
       if (words(part) !== words(place) && endsWith(part, place) && /\s\S+\s/.test(part.slice(0, -place.length))) part = part.slice(0, -place.length).trim();
     }

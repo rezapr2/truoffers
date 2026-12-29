@@ -60,7 +60,8 @@ export interface Business {
   ownerId?: string;
   categories: Category[] | string[];
   address?: string;
-  postcode: string;
+  /** Left out of lists, which have only the area: offers near you, Following */
+  postcode?: string;
   postcodeArea?: string;
   town?: string;
   // The city its address ends with, when the town is part of one (GET /businesses/:slug and /offers/:id only)

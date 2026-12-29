@@ -41,6 +41,13 @@ describe('addresses', () => {
     assert.equal(address('', '', 'ZZ1 1AA'), 'ZZ1 1AA');
   });
 
+  // Offers near you and Following: their takeaway cards link to Google reviews by name and address
+  it('manages without a postcode, which lists do not have', () => {
+    assert.equal(fullAddress({ town: 'Digbeth' }), 'Digbeth');
+    assert.equal(address('99 Coventry Street, Digbeth', 'Digbeth', undefined, 'Birmingham'), '99 Coventry Street, Digbeth, Birmingham');
+    assert.equal(fullAddress({}), '');
+  });
+
   it('gives search engines the city apart from the street', () => {
     assert.deepEqual(postalAddress(pizza), {
       '@type': 'PostalAddress',
