@@ -5,10 +5,12 @@ import { useEffect, useState } from 'react';
 import { api, assetUrl, errorMessage, upload } from '@/lib/api';
 import BusinessLogo from '@/components/BusinessLogo';
 import CoverArt from '@/components/CoverArt';
+import HolidayHoursFields from '@/components/HolidayHoursFields';
 import OpeningHoursFields, { editedHours, WEEK } from '@/components/OpeningHoursFields';
 import { useBusiness } from '@/lib/business-context';
 import { useApi } from '@/lib/hooks';
-import type { Business, Category } from '@/lib/types';
+import { holidayHoursFrom } from '@/lib/offer-display';
+import type { Business, Category, HolidayHours } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, SectionTitle, Spinner, Toggle } from '@/components/ui';
 import { TrashIcon, UploadIcon } from '@/components/icons';
 import { DashboardPage } from '../_components/shared';
@@ -43,6 +45,7 @@ type Form = {
   orderUrl: string;
   categories: string[];
   openingHours: Record<string, string>;
+  holidayHours: HolidayHours[];
   logoUrl: string;
   coverUrl: string;
   photos: string[];
@@ -69,6 +72,7 @@ function formOf(b: Business): Form {
     orderUrl: b.orderUrl ?? '',
     categories: (b.categories as (Category | string)[]).map((c) => (typeof c === 'string' ? c : c._id)),
     openingHours: Object.fromEntries(WEEK.map((d) => [d, b.openingHours?.[d] ?? ''])),
+    holidayHours: holidayHoursFrom(b),
     logoUrl: b.logoUrl ?? '',
     coverUrl: b.coverUrl ?? '',
     photos: b.photos ?? [],
@@ -352,6 +356,8 @@ export default function ProfilePage() {
         <Card className="flex flex-col gap-4">
           <SectionTitle>Opening hours</SectionTitle>
           <OpeningHoursFields hours={form.openingHours} source={manage.business.openingHoursSource} onChange={(hours) => set('openingHours', hours)} />
+          <h3 className="font-extrabold mt-2">Holiday hours</h3>
+          <HolidayHoursFields value={form.holidayHours} postcode={form.postcode} onChange={(hours) => set('holidayHours', hours)} />
         </Card>
 
         <Card className="flex flex-col gap-5">

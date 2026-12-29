@@ -17,6 +17,7 @@ import { AuthUser } from '../common/decorators';
 import { ActorContext } from '../common/actor-context';
 import { BusinessAccessService } from '../common/business-access';
 import { recountActiveOffers } from '../common/offer-counts';
+import { addressCity } from '../common/cities';
 import { isCountingDown, lastUsable, stillOn } from '../common/offer-end';
 import { offerItemOf, ORIGINAL_TEXT_MAX, saysUpTo, unitSaid } from '../common/offer-item';
 import { offerSlug, PUBLIC_OFFER_PROJECTION, withImportNotice, withPublicTitle } from '../common/public-offer';
@@ -79,7 +80,7 @@ function assertNotMirrored(offer: Pick<Offer, 'external'>) {
 
 // The business fields public offer cards show: who, where, the logo and a photo, and whether it's open now.
 export const OFFER_CARD_BUSINESS_FIELDS =
-  'name slug town postcode postcodeArea verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours orderUrl phone website status categories';
+  'name slug town postcode postcodeArea verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours holidayHours orderUrl phone website status categories';
 
 // Owners edit content; statuses move only through the actions below.
 const CONTENT_FIELDS = [
@@ -272,8 +273,11 @@ export class OffersService {
           .populate({ path: 'businessId', select: `${OFFER_CARD_BUSINESS_FIELDS} address`, populate: { path: 'categories', select: 'name slug emoji' } })
           .lean()
       : null;
-    const business = offer?.businessId as unknown as { status?: BusinessStatus } | null | undefined;
-    if (offer && business?.status === BusinessStatus.ACTIVE && (!options.ended || stillOn(offer))) return this.publicShape(offer);
+    const business = offer?.businessId as unknown as (Business & { city?: string }) | null | undefined;
+    if (offer && business?.status === BusinessStatus.ACTIVE && (!options.ended || stillOn(offer))) {
+      business.city = addressCity(business);
+      return this.publicShape(offer);
+    }
     return (options.ended && (await this.endedOffer(id))) || this.checkingAvailability(id);
   }
 

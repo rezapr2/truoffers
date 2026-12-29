@@ -10,8 +10,10 @@ import { useAction, useApi, useDebounced } from '@/lib/hooks';
 import { date, dateTime, humanise, money } from '@/lib/format';
 import BusinessLogo from '@/components/BusinessLogo';
 import LogoUpload from '@/components/LogoUpload';
+import HolidayHoursFields from '@/components/HolidayHoursFields';
 import OpeningHoursFields, { editedHours } from '@/components/OpeningHoursFields';
-import type { Category, HoursSource, Plan } from '@/lib/types';
+import { holidayHoursFrom } from '@/lib/offer-display';
+import type { Category, HolidayHours, HoursSource, Plan } from '@/lib/types';
 import { AuditTrail, type AuditEntry } from '../_components/admin-ui';
 
 interface BusinessDetail {
@@ -36,6 +38,7 @@ interface BusinessDetail {
     openingHours?: Record<string, string>;
     openingHoursSource?: HoursSource;
     openingHoursCheckedAt?: string;
+    holidayHours?: HolidayHours[];
     categories: { _id: string; name: string }[];
     verificationLevel: number;
     verifiedAt?: string;
@@ -107,7 +110,7 @@ const LEVELS = [
   { value: 3, label: '3 · Verified + trusted' },
 ];
 
-type EditFields = Partial<Pick<BusinessDetail['business'], 'name' | 'description' | 'address' | 'postcode' | 'town' | 'phone' | 'email' | 'website' | 'orderUrl' | 'logoUrl' | 'delivery' | 'collection' | 'openingHours'>> & { categories?: string[] };
+type EditFields = Partial<Pick<BusinessDetail['business'], 'name' | 'description' | 'address' | 'postcode' | 'town' | 'phone' | 'email' | 'website' | 'orderUrl' | 'logoUrl' | 'delivery' | 'collection' | 'openingHours' | 'holidayHours'>> & { categories?: string[] };
 
 function ProfileForm({
   initial,
@@ -191,6 +194,13 @@ function ProfileForm({
         <legend className="text-sm font-extrabold mb-2">Opening hours</legend>
         <OpeningHoursFields hours={form.openingHours ?? {}} source={hoursSource} onChange={(hours) => set('openingHours', hours)} />
       </fieldset>
+      {/* Not for a new listing: those start with the usual hours */}
+      {form.holidayHours && (
+        <fieldset>
+          <legend className="text-sm font-extrabold mb-2">Holiday hours</legend>
+          <HolidayHoursFields value={form.holidayHours} postcode={form.postcode ?? ''} onChange={(hours) => set('holidayHours', hours)} />
+        </fieldset>
+      )}
       <div>
         <button className={btn.primary} disabled={busy || !form.name || !form.postcode}>
           {submitLabel}
@@ -764,6 +774,7 @@ export function BusinessDrawer({ id, onClose, onChanged, onOpen }: { id: string;
                   delivery: b.delivery,
                   collection: b.collection,
                   openingHours: b.openingHours,
+                  holidayHours: holidayHoursFrom(b),
                   categories: b.categories.map((c) => c._id),
                 }}
                 hoursSource={b.openingHoursSource}

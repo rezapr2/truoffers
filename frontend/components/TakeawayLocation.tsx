@@ -3,7 +3,8 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import { track } from '@/lib/analytics';
-import { directionsUrl, fullAddress } from '@/lib/directions';
+import { directionsUrl } from '@/lib/directions';
+import { fullAddress } from '@/lib/takeaway-wording';
 import type { Business } from '@/lib/types';
 import { PinIcon } from '@/components/icons';
 

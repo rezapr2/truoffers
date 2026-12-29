@@ -1,6 +1,6 @@
 import { load } from 'cheerio';
 import { hoursFromGoogle, isSameTakeaway } from '../../src/opening-hours/google-hours';
-import { DAYS, parseDay, sameWeek, tidyWeek, WeekHours } from '../../src/opening-hours/opening-hours';
+import { DAYS, parseDay, sameWeek, tidyHolidays, tidyWeek, WeekHours } from '../../src/opening-hours/opening-hours';
 import { hoursFromHtml, hoursFromSchema } from '../../src/scraper/extraction/opening-hours';
 
 const everyDay = (value: string, over: WeekHours = {}) => ({ ...Object.fromEntries(DAYS.map((d) => [d, value])), ...over });
@@ -61,6 +61,30 @@ describe('hours someone typed', () => {
     expect(sameWeek({ monday: 'Closed', sunday: 'Closed' }, { sunday: 'Closed', monday: 'Closed', tuesday: '' })).toBe(true);
     expect(sameWeek({}, undefined)).toBe(true);
     expect(sameWeek({ monday: 'Closed' }, {})).toBe(false);
+  });
+});
+
+describe('holiday hours someone typed', () => {
+  it('tidies them up, in date order, without the days that are over', () => {
+    const typed = [
+      { date: '2027-01-01', hours: '5pm-10pm' },
+      { date: '2026-12-25', hours: ' closed ' },
+      { date: '2026-12-24', hours: 'as usual' },
+    ];
+    expect(tidyHolidays(typed, '2026-12-25')).toEqual({
+      hours: [
+        { date: '2026-12-25', hours: 'Closed' },
+        { date: '2027-01-01', hours: '17:00–22:00' },
+      ],
+      invalid: [],
+    });
+  });
+
+  it('names the dates it cannot use', () => {
+    expect(tidyHolidays([{ date: '2026-12-25', hours: '' }], '2026-12-25').invalid).toEqual(['2026-12-25']);
+    expect(tidyHolidays([{ date: '2027-02-30', hours: 'Closed' }], '2026-12-25').invalid).toEqual(['2027-02-30']);
+    const twice = [{ date: '2026-12-25', hours: 'Closed' }, { date: '2026-12-25', hours: '12:00–15:00' }];
+    expect(tidyHolidays(twice, '2026-12-25').invalid).toEqual(['2026-12-25']);
   });
 });
 

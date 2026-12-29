@@ -27,6 +27,14 @@ export class OpeningHours {
   @Prop() sunday?: string;
 }
 
+// What a takeaway does on one date (YYYY-MM-DD, UK) in place of its usual hours: "12:00–18:00" or "Closed"
+@Schema({ _id: false })
+export class HolidayHours {
+  @Prop({ required: true }) date: string;
+  @Prop({ required: true }) hours: string;
+}
+export const HolidayHoursSchema = SchemaFactory.createForClass(HolidayHours);
+
 @Schema({ _id: false })
 export class ReviewsCache {
   @Prop({ default: 'google' })
@@ -266,6 +274,11 @@ export class Business {
   // When the website or Google last confirmed them
   @Prop({ type: Date })
   openingHoursCheckedAt?: Date;
+
+  // Set by the takeaway or an admin only, by date. On a bank holiday without any the site says "Hours may differ today"
+  // rather than go by the usual week (frontend/lib/offer-display.ts).
+  @Prop({ type: [HolidayHoursSchema], default: undefined })
+  holidayHours?: HolidayHours[];
 
   @Prop()
   logoUrl?: string;

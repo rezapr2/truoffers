@@ -228,6 +228,7 @@ export class SearchService {
               coverUrl: b.coverUrl,
               photos: (b.photos ?? []).slice(0, 1),
               openingHours: b.openingHours,
+              holidayHours: b.holidayHours,
               categories: cuisinesOf(b),
               orderUrl: b.orderUrl,
               phone: b.phone,

@@ -38,7 +38,7 @@ export default function RedeemSheet({ offer, open, onClose }: { offer: Offer; op
   const businessId = typeof offer.businessId === 'string' ? offer.businessId : business._id;
   const orderUrl = offer.redemptionUrl || business.orderUrl;
   const timing = offerTiming(offer, now ?? undefined, now && timeLeft(offer, now));
-  const status = openStatus(business.openingHours);
+  const status = openStatus(business);
 
   const redeemed = (channel: string) =>
     void api(`/offers/${offer._id}/redeem`, { method: 'POST', body: JSON.stringify({ sessionId: sessionId(), channel }) }).catch(() => {});

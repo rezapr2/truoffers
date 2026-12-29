@@ -18,8 +18,10 @@ import FollowAlerts from '@/components/FollowAlerts';
 import { useAuth } from '@/lib/auth-context';
 import { directionsUrl, googleReviewsUrl } from '@/lib/directions';
 import GoogleReviewsLink from '@/components/GoogleReviewsLink';
-import { deliveryLabel, mainCuisine, openStatus, ukWeekday } from '@/lib/offer-display';
-import { aboutTakeaway } from '@/lib/takeaway-seo';
+import { bankHoliday } from '@/lib/bank-holidays';
+import { ukDateInputValue } from '@/lib/dates';
+import { deliveryLabel, holidayHoursFrom, mainCuisine, openStatus, shortDay, ukWeekday } from '@/lib/offer-display';
+import { aboutTakeaway, fullAddress } from '@/lib/takeaway-wording';
 import TakeawayNotFound from './not-found';
 import OwnerLink from './OwnerLink';
 import { PhoneIcon, PinIcon } from '@/components/icons';
@@ -41,7 +43,7 @@ export interface ProfileData {
 }
 
 const TABS = ['Offers', 'Menu', 'Reviews', 'Info'] as const;
-const WEEK = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 /**
  * The takeaway's profile. It is rendered on the server with everything in it, the tabs not open included, so search
@@ -87,8 +89,11 @@ export default function TakeawayProfile({
     : '';
   const sections = [...new Set(menu.map((m) => m.section))];
   const cuisine = mainCuisine(business);
-  const status = openStatus(business.openingHours, now);
+  const hasMenu = menu.length > 0 || !!business.menuPdfUrl;
+  const status = openStatus(business, now);
   const today = ukWeekday(now);
+  const holidays = holidayHoursFrom(business, now);
+  const holidayToday = holidays.find((h) => h.date === ukDateInputValue(now));
   const following = !!user?.followedBusinesses?.includes(business._id);
   const chips = [
     business.delivery !== false ? deliveryLabel(business) : null,
@@ -199,7 +204,7 @@ export default function TakeawayProfile({
 
       {/* Tabs */}
       <div className="flex gap-1.5 sm:gap-2 mb-6 overflow-x-auto no-scrollbar">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t !== 'Menu' || hasMenu).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -234,43 +239,40 @@ export default function TakeawayProfile({
         </div>
       </section>
 
-      <section hidden={tab !== 'Menu'}>
-        <h2 className="font-display text-xl font-extrabold tracking-tight mb-4">{business.name} menu</h2>
-        <div className="flex flex-col gap-6">
-          {business.menuPdfUrl && (
-            <a href={assetUrl(business.menuPdfUrl)} target="_blank" rel="noopener noreferrer" className="bg-card border border-line rounded-2xl p-5 font-bold text-primary hover:shadow-lg transition-shadow">
-              Open the full menu (PDF) →
-            </a>
-          )}
-          {sections.map((section) => (
-            <div key={section} className="bg-card border border-line rounded-2xl p-6">
-              <h3 className="font-display text-lg font-extrabold mb-4">{section}</h3>
-              <div className="flex flex-col gap-3">
-                {menu
-                  .filter((m) => m.section === section)
-                  .map((item) => (
-                    <div key={item._id} className="flex justify-between gap-4">
-                      <div>
-                        <div className="font-bold text-[15px]">{item.name}</div>
-                        {item.description && (
-                          <div className="text-[13px] text-muted font-semibold">{item.description}</div>
-                        )}
+      {hasMenu && (
+        <section hidden={tab !== 'Menu'}>
+          <h2 className="font-display text-xl font-extrabold tracking-tight mb-4">{business.name} menu</h2>
+          <div className="flex flex-col gap-6">
+            {business.menuPdfUrl && (
+              <a href={assetUrl(business.menuPdfUrl)} target="_blank" rel="noopener noreferrer" className="bg-card border border-line rounded-2xl p-5 font-bold text-primary hover:shadow-lg transition-shadow">
+                Open the full menu (PDF) →
+              </a>
+            )}
+            {sections.map((section) => (
+              <div key={section} className="bg-card border border-line rounded-2xl p-6">
+                <h3 className="font-display text-lg font-extrabold mb-4">{section}</h3>
+                <div className="flex flex-col gap-3">
+                  {menu
+                    .filter((m) => m.section === section)
+                    .map((item) => (
+                      <div key={item._id} className="flex justify-between gap-4">
+                        <div>
+                          <div className="font-bold text-[15px]">{item.name}</div>
+                          {item.description && (
+                            <div className="text-[13px] text-muted font-semibold">{item.description}</div>
+                          )}
+                        </div>
+                        <div className="font-extrabold text-[15px] whitespace-nowrap">
+                          £{item.price.toFixed(2)}
+                        </div>
                       </div>
-                      <div className="font-extrabold text-[15px] whitespace-nowrap">
-                        £{item.price.toFixed(2)}
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                </div>
               </div>
-            </div>
-          ))}
-          {menu.length === 0 && !business.menuPdfUrl && (
-            <div className="bg-card border border-line rounded-2xl p-8 text-muted font-semibold text-center">
-              Menu not added yet.
-            </div>
-          )}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section hidden={tab !== 'Reviews'} aria-label="Reviews">
         <div className="bg-card border border-line rounded-2xl p-8">
@@ -303,7 +305,7 @@ export default function TakeawayProfile({
           <div>
             <h2 className="font-display text-lg font-extrabold mb-3">About</h2>
             <p className="text-[15px] font-semibold text-ink-soft leading-relaxed">
-              {business.description || aboutTakeaway(business)}
+              {business.description?.trim() || aboutTakeaway(business)}
             </p>
             <div className="flex gap-2 mt-4 flex-wrap">
               {business.delivery !== false && <span className="text-[12px] font-extrabold bg-tint-mint text-verified px-2.5 py-1 rounded-full">{deliveryLabel(business)}</span>}
@@ -312,8 +314,7 @@ export default function TakeawayProfile({
             </div>
             <h2 className="font-display text-lg font-extrabold mt-6 mb-3">Contact</h2>
             <dl className="text-[15px] font-semibold text-ink-soft space-y-1.5">
-              {business.address && <div>{business.address}</div>}
-              <div>{business.town} {business.postcode}</div>
+              <div>{fullAddress(business)}</div>
               {business.phone && <div>{business.phone}</div>}
               {business.website && (
                 <a href={business.website} className="text-primary block" target="_blank" rel="noopener noreferrer">
@@ -331,24 +332,44 @@ export default function TakeawayProfile({
           </div>
           <div>
             <h2 className="font-display text-lg font-extrabold mb-3">Opening hours</h2>
-            {business.openingHours ? (
+            {business.openingHours || holidays.length > 0 ? (
               <>
                 {status && <p className={`text-sm font-extrabold mb-3 ${status.open ? 'text-verified' : 'text-muted-2'}`}>{status.label}</p>}
-                <dl className="text-[15px] font-semibold text-ink-soft flex flex-col gap-0.5">
-                  {WEEK.map((day) => (
-                    <div
-                      key={day}
-                      aria-current={day === today ? 'date' : undefined}
-                      className={`flex justify-between gap-6 rounded-xl px-3 py-1.5 -mx-3 ${day === today ? 'bg-tint-blue text-ink font-extrabold' : ''}`}
-                    >
-                      <dt className="capitalize">
-                        {day}
-                        {day === today && <span className="ml-2 text-[11px] uppercase tracking-wide text-primary">Today</span>}
-                      </dt>
-                      <dd className="text-right">{business.openingHours?.[day] || 'Not listed'}</dd>
-                    </div>
-                  ))}
-                </dl>
+                {business.openingHours && (
+                  <dl className="text-[15px] font-semibold text-ink-soft flex flex-col gap-0.5">
+                    {WEEK.map((day) => {
+                      const key = day.toLowerCase();
+                      const isToday = key === today;
+                      return (
+                        <div
+                          key={day}
+                          aria-current={isToday ? 'date' : undefined}
+                          className={`flex justify-between gap-6 rounded-xl px-3 py-1.5 -mx-3 ${isToday ? 'bg-tint-blue text-ink font-extrabold' : ''}`}
+                        >
+                          <dt>
+                            {day}
+                            {/* The space is for whatever reads the text: search engines and screen readers */}
+                            {isToday && <> <span className="ml-1 text-[11px] uppercase tracking-wide text-primary">Today</span></>}
+                          </dt>
+                          <dd className="text-right">{(isToday && holidayToday?.hours) || business.openingHours?.[key] || 'Not listed'}</dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                )}
+                {holidays.length > 0 && (
+                  <>
+                    <h3 className="text-sm font-extrabold mt-5 mb-2">Holiday hours</h3>
+                    <dl className="text-[15px] font-semibold text-ink-soft flex flex-col gap-0.5">
+                      {holidays.map(({ date, hours }) => (
+                        <div key={date} className="flex justify-between gap-6 py-1.5">
+                          <dt>{[shortDay(date), bankHoliday(date, business.postcode)].filter(Boolean).join(' · ')}</dt>
+                          <dd className="text-right">{hours}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>
+                )}
                 {business.openingHoursSource === 'website' && <p className="text-[12.5px] text-muted mt-3">From the takeaway’s website.</p>}
                 {business.openingHoursSource === 'google' && <p className="text-[12.5px] text-muted mt-3">Hours from Google Maps.</p>}
               </>

@@ -63,6 +63,8 @@ export interface Business {
   postcode: string;
   postcodeArea?: string;
   town?: string;
+  // The city its address ends with, when the town is part of one (GET /businesses/:slug and /offers/:id only)
+  city?: string;
   phone?: string;
   email?: string;
   website?: string;
@@ -77,6 +79,8 @@ export interface Business {
   openingHours?: Record<string, string>;
   // Where the hours came from; absent on ones typed in before this was kept
   openingHoursSource?: HoursSource;
+  // Hours on one date, in place of the usual ones, in date order
+  holidayHours?: HolidayHours[];
   socialLinks?: { facebook?: string; instagram?: string; tiktok?: string; x?: string };
   menuPdfUrl?: string;
   logoUrl?: string;
@@ -104,6 +108,13 @@ export interface Business {
   locationAccuracy?: 'postcode' | 'district';
   myRole?: MemberRole;
   members?: BusinessMember[];
+}
+
+export interface HolidayHours {
+  /** YYYY-MM-DD, in the UK */
+  date: string;
+  /** As in openingHours: "12:00–18:00", "Closed" */
+  hours: string;
 }
 
 export type HoursSource = 'manual' | 'foodbell' | 'website' | 'google';

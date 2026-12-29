@@ -181,7 +181,7 @@ function OffersPageInner() {
       if (by[sort]) list = [...list.filter((o) => o.promoted), ...list.filter((o) => !o.promoted).sort(by[sort])];
     }
     if (openNow) {
-      const open = (o: Offer) => openStatus(offerBusiness(o).openingHours)?.open;
+      const open = (o: Offer) => openStatus(offerBusiness(o))?.open;
       list = list.filter(open);
       flash = flash.filter(open);
     }

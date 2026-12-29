@@ -1,6 +1,7 @@
 import type { Business, Offer } from '@/lib/types';
-import { hhmm, hourRanges, offerPrice } from '@/lib/offer-display';
+import { hhmm, holidayHoursFrom, hourRanges, offerPrice } from '@/lib/offer-display';
 import { offerHref } from '@/lib/offer-url';
+import { postalAddress } from '@/lib/takeaway-wording';
 import JsonLd from './JsonLd';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://truoffers.co.uk';
@@ -25,6 +26,21 @@ function openingHours(hours?: Record<string, string>): string[] | undefined {
   return out.length ? out : undefined;
 }
 
+/** Holiday hours to come, a sitting each. Closed all day is 00:00 to 00:00, as Google asks for it. */
+function holidayOpeningHours(business: Business, now: Date) {
+  const out = holidayHoursFrom(business, now).flatMap(({ date, hours }) => {
+    const ranges = hourRanges(hours);
+    return (ranges?.length === 0 ? [[0, 0]] : (ranges ?? [])).map(([open, close]) => ({
+      '@type': 'OpeningHoursSpecification',
+      validFrom: date,
+      validThrough: date,
+      opens: hhmm(open),
+      closes: close - open === 24 * 60 ? '23:59' : hhmm(close),
+    }));
+  });
+  return out.length ? out : undefined;
+}
+
 /**
  * schema.org structured data per blueprint §17.2 [S5]: a Restaurant (a LocalBusiness) with its address, hours and
  * live offers, rendered as JSON-LD by the server so crawlers see it without running the page's script.
@@ -33,7 +49,7 @@ function openingHours(hours?: Record<string, string>): string[] | undefined {
  * don't allow marking up ratings from other websites. The page still shows them to visitors. Only ratings customers
  * leave on TruOffers itself could go here.
  */
-export default function BusinessJsonLd({ business, offers }: { business: Business; offers: Offer[] }) {
+export default function BusinessJsonLd({ business, offers, now }: { business: Business; offers: Offer[]; now: Date }) {
   const url = `${SITE_URL}/takeaway/${business.slug}`;
   const image = [business.coverUrl, ...(business.photos ?? []), business.logoUrl].map(absolute).filter(Boolean);
   const data: Record<string, unknown> = {
@@ -47,17 +63,12 @@ export default function BusinessJsonLd({ business, offers }: { business: Busines
       ? (business.categories as { name?: string }[]).map((c) => c?.name).filter(Boolean)
       : undefined,
     telephone: business.phone || undefined,
-    address: {
-      '@type': 'PostalAddress',
-      streetAddress: business.address || undefined,
-      addressLocality: business.town || undefined,
-      postalCode: business.postcode,
-      addressCountry: 'GB',
-    },
+    address: postalAddress(business),
     geo: business.location?.coordinates && business.locationAccuracy === 'postcode'
       ? { '@type': 'GeoCoordinates', latitude: business.location.coordinates[1], longitude: business.location.coordinates[0] }
       : undefined,
     openingHours: openingHours(business.openingHours),
+    specialOpeningHoursSpecification: holidayOpeningHours(business, now),
     description: business.description || undefined,
     sameAs: [business.website, ...Object.values(business.socialLinks ?? {})].filter(Boolean),
   };

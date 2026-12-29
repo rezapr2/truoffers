@@ -84,6 +84,11 @@ export class SocialLinksDto {
   @IsOptional() @IsString() @MaxLength(300) x?: string;
 }
 
+export class HolidayHoursDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Pick a date for each of your holiday hours' }) date: string;
+  @IsString() @MaxLength(100) hours: string;
+}
+
 export class UpdateBusinessDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(120) name?: string;
   @IsOptional() @IsString() @MaxLength(1500) description?: string;
@@ -97,6 +102,8 @@ export class UpdateBusinessDto {
   @IsOptional() @IsString() @MaxLength(500) orderUrl?: string;
   @IsOptional() @IsMongoId({ each: true }) @ArrayMaxSize(5) categories?: string[];
   @IsOptional() @IsObject() openingHours?: Record<string, string>;
+  // The whole list each time; empty clears it
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => HolidayHoursDto) holidayHours?: HolidayHoursDto[];
   @IsOptional() @IsString() @Matches(IMAGE_URL_OR_NONE, { message: 'Upload the logo again' }) logoUrl?: string;
   @IsOptional() @IsString() @Matches(IMAGE_URL_OR_NONE, { message: 'Upload the cover photo again' }) coverUrl?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @Matches(IMAGE_URL, { each: true, message: 'Upload the photos again' }) photos?: string[];

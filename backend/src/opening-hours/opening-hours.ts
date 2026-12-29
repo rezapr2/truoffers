@@ -134,3 +134,27 @@ export function tidyWeek(typed: unknown, stored?: unknown): { hours: WeekHours; 
   }
   return { hours, invalid };
 }
+
+/** Hours on one date (YYYY-MM-DD, UK) in place of the usual ones. */
+export interface DateHours {
+  date: string;
+  hours: string;
+}
+
+/**
+ * Holiday hours someone typed, tidied up and in date order, and the dates that can't be used: hours that can't be read,
+ * a date that doesn't exist, or one listed twice. Those before `from` are over and left out.
+ */
+export function tidyHolidays(typed: DateHours[], from: string): { hours: DateHours[]; invalid: string[] } {
+  const hours: DateHours[] = [];
+  const invalid: string[] = [];
+  for (const { date, hours: raw } of [...typed].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (date < from) continue;
+    const parsed = parseDay(raw, 'clock');
+    const day = new Date(`${date}T12:00:00Z`);
+    const exists = !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date);
+    if (!parsed || !exists || hours.some((h) => h.date === date)) invalid.push(date);
+    else hours.push({ date, hours: parsed });
+  }
+  return { hours, invalid };
+}

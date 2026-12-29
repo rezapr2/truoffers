@@ -47,7 +47,7 @@ export default function OfferCard({
   const business = offerBusiness(offer);
   const businessId = typeof offer.businessId === 'string' ? offer.businessId : business._id;
   const distance = distanceLabel(business.distanceMiles);
-  const status = openStatus(business.openingHours);
+  const status = openStatus(business);
   const price = shownPrice(offer);
   const rating = business.reviews?.rating;
   const promotedBadge = offer.promoted ? (

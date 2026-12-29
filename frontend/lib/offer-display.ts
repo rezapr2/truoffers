@@ -1,4 +1,5 @@
-import type { Business, Category, Offer } from './types';
+import type { Business, Category, HolidayHours, Offer } from './types';
+import { bankHoliday } from './bank-holidays';
 import { endsLabel, endTime, ukDate, ukDateInputValue, ukDateTime, ukDayMonth } from './dates';
 import { money } from './format';
 import { offerPrice } from './offer-wording';
@@ -37,26 +38,51 @@ export function hourRanges(text: string | undefined): [number, number][] | null 
   return found.length ? found : null;
 }
 
+/** The parts of a listing that say when it is open. The postcode, or its district, tells which bank holidays it has. */
+export type OpeningTimes = Partial<Pick<Business, 'openingHours' | 'holidayHours' | 'postcode' | 'postcodeArea'>>;
+
+/** A UK calendar day (YYYY-MM-DD) at noon, so its weekday and date are the same in every time zone. */
+const noonOf = (date: string) => new Date(`${date}T12:00:00Z`);
+
+/** The hours on a UK calendar day: its holiday hours when there are any, and otherwise its weekday's. */
+function hoursOn(business: OpeningTimes, date: string): { ranges: [number, number][] | null; mayDiffer: boolean } {
+  const holiday = business.holidayHours?.find((h) => h.date === date);
+  if (holiday) return { ranges: hourRanges(holiday.hours), mayDiffer: false };
+  return { ranges: hourRanges(business.openingHours?.[DAYS[noonOf(date).getUTCDay()]]), mayDiffer: !!bankHoliday(date, business.postcode ?? business.postcodeArea) };
+}
+
+const MAY_DIFFER = { open: false, label: 'Hours may differ today' };
+
 /**
  * "Open now · closes 23:00", "Closed · opens 17:00" or "Closed", from the listing's opening hours; null when the
- * hours aren't known (better to say nothing than guess).
+ * hours aren't known (better to say nothing than guess). On a bank holiday the usual hours prove nothing: unless the
+ * listing has hours for that date, it is "Hours may differ today".
  */
-export function openStatus(hours: Business['openingHours'] | undefined, now = new Date()): { open: boolean; label: string } | null {
-  if (!hours) return null;
-  const { day, minutes } = ukNow(now);
-  const today = hourRanges(hours[DAYS[day]]);
-  const yesterday = hourRanges(hours[DAYS[(day + 6) % 7]]);
-  if (today === null && yesterday === null) return null;
+export function openStatus(business: OpeningTimes, now = new Date()): { open: boolean; label: string } | null {
+  const { minutes } = ukNow(now);
+  const date = ukDateInputValue(now);
+  const { ranges: today, mayDiffer } = hoursOn(business, date);
+  const yesterday = hoursOn(business, new Date(noonOf(date).getTime() - 86_400_000).toISOString().slice(0, 10));
   // Still open from last night (e.g. until 01:00)
-  const lateNight = (yesterday ?? []).find(([, close]) => close > 24 * 60 && minutes < close - 24 * 60);
-  if (lateNight) return { open: true, label: `Open now · closes ${hhmm(lateNight[1])}` };
+  const lateNight = (yesterday.ranges ?? []).find(([, close]) => close > 24 * 60 && minutes < close - 24 * 60);
+  if (lateNight) return yesterday.mayDiffer ? MAY_DIFFER : { open: true, label: `Open now · closes ${hhmm(lateNight[1])}` };
   // Today's hours not listed: unknown, not closed
   if (today === null) return null;
+  if (mayDiffer) return MAY_DIFFER;
   const current = today.find(([open, close]) => minutes >= open && minutes < close);
   if (current) return { open: true, label: current[1] - current[0] === 24 * 60 ? 'Open now · 24 hours' : `Open now · closes ${hhmm(current[1])}` };
   const later = today.find(([open]) => open > minutes);
   return { open: false, label: later ? `Closed · opens ${hhmm(later[0])}` : 'Closed' };
 }
+
+/** The listing's holiday hours from today on. */
+export function holidayHoursFrom(business: OpeningTimes, now = new Date()): HolidayHours[] {
+  const today = ukDateInputValue(now);
+  return (business.holidayHours ?? []).filter((h) => h.date >= today);
+}
+
+/** "Fri 1 Jan", from YYYY-MM-DD. */
+export const shortDay = (date: string) => ukDate(noonOf(date), { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
 
 /** "Mon–Wed", "Tue", "Mon, Wed, Fri", "Weekends", "Weekdays" ("" for every day). */
 export function dayList(days: string[]): string {

@@ -6,6 +6,7 @@ import { offerPrice } from '@/lib/offer-display';
 import { offerHref } from '@/lib/offer-url';
 import { offerDescription, offerTitle } from '@/lib/offer-wording';
 import { serverApiResult } from '@/lib/server-api';
+import { postalAddress } from '@/lib/takeaway-wording';
 import type { Business, CheckingOffer, EndedOffer, Offer } from '@/lib/types';
 import NearbyOffers from './NearbyOffers';
 import OfferDetail from './OfferDetail';
@@ -84,7 +85,7 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
     ...(offer.endsAt ? { validThrough: offer.endsAt } : {}),
     ...(offer.startsAt ? { validFrom: offer.startsAt } : {}),
     offeredBy: business
-      ? { '@type': 'Restaurant', name: business.name, address: { '@type': 'PostalAddress', streetAddress: business.address, addressLocality: business.town, postalCode: business.postcode, addressCountry: 'GB' } }
+      ? { '@type': 'Restaurant', name: business.name, address: postalAddress(business) }
       : undefined,
   };
 

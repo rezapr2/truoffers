@@ -134,7 +134,7 @@ export default function OfferDetail({ offer, url, nearby }: { offer: Offer; /** 
   const validity = validityNow(offer, now);
   const price = shownPrice(offer);
   const longLabel = isLongLabel(offer.displayLabel);
-  const status = openStatus(business.openingHours, now);
+  const status = openStatus(business, now);
   const terms = writtenTerms(offer);
   // A countdown when the end is close; a date otherwise
   const last = lastUsable(offer);

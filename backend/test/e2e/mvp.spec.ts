@@ -253,6 +253,27 @@ describe('MVP: verification, moderation and permissions', () => {
     expect(cleared.openingHoursSource).toBeUndefined();
   });
 
+  it('lets the takeaway and an admin set holiday hours, which the public page gets', async () => {
+    const day = (ahead: number) => new Date(Date.now() + ahead * 86_400_000).toISOString().slice(0, 10);
+    const send = (who: 'owner' | 'admin', holidayHours: unknown) =>
+      request(http).patch(who === 'owner' ? `/api/businesses/${pro._id}` : `/api/admin/businesses/${pro._id}`).set(as(who)).send({ holidayHours });
+    const shown = async () => (await request(http).get('/api/businesses/pro-pizza').expect(200)).body.business;
+
+    await send('owner', [{ date: day(9), hours: '12pm-6pm' }, { date: day(2), hours: 'closed' }, { date: day(-9), hours: 'Closed' }]).expect(200);
+    expect((await shown()).holidayHours).toEqual([{ date: day(2), hours: 'Closed' }, { date: day(9), hours: '12:00–18:00' }]);
+
+    expect((await send('owner', [{ date: day(2), hours: 'late' }]).expect(400)).body.message).toContain(day(2).split('-').reverse().join('/'));
+    await send('owner', [{ date: 'Christmas', hours: 'Closed' }]).expect(400);
+    // Saving something else leaves them alone
+    await request(http).patch(`/api/businesses/${pro._id}`).set(as('owner')).send({ minOrder: 12 }).expect(200);
+    expect((await shown()).holidayHours).toHaveLength(2);
+
+    await send('admin', [{ date: day(2), hours: '17:00-21:00' }]).expect(200);
+    expect((await shown()).holidayHours).toEqual([{ date: day(2), hours: '17:00–21:00' }]);
+    await send('owner', []).expect(200);
+    expect(await shown()).not.toHaveProperty('holidayHours');
+  });
+
   it('lets an admin, not a moderator, tie a listing to a register entry by hand', async () => {
     const fhrs = app.get(FhrsService, { strict: false });
     const entry = { fhrsId: '1748564', name: 'Freyaz', address: '9 Trading Estate, Leeds', postcode: 'LS2 7EY', rating: '1', ratingDate: '2025-09-10T00:00:00', ratingKey: 'fhrs_1_en-gb' };

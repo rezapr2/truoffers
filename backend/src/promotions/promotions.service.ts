@@ -515,7 +515,7 @@ export class PromotionsService implements OnModuleInit {
       .select(PUBLIC_OFFER_PROJECTION)
       .sort({ endsAt: 1 })
       .limit(limit)
-      .populate({ path: 'businessId', select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl orderUrl phone openingHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
+      .populate({ path: 'businessId', select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl orderUrl phone openingHours holidayHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
       .lean();
     return offers.map((o) => withPublicTitle(o, (o.businessId as unknown as { name?: string })?.name));
   }

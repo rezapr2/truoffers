@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { DateTime } from 'luxon';
 import { Model, Types } from 'mongoose';
 import slugify from 'slugify';
 import { Business, BusinessDocument } from '../schemas/business.schema';
@@ -31,7 +32,7 @@ import {
 } from '../common/enums';
 import { AuthUser } from '../common/decorators';
 import { BusinessAccessService, memberRole } from '../common/business-access';
-import { City, cityOf, citySlug } from '../common/cities';
+import { addressCity, City, cityOf, citySlug } from '../common/cities';
 import { Capability, can } from '../common/permissions';
 import { stillOn } from '../common/offer-end';
 import { BUSINESS_INTERNAL_FIELDS, offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC_OFFER_PROJECTION, withPublicTitle } from '../common/public-offer';
@@ -39,8 +40,9 @@ import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '.
 import { shownNear } from '../common/search-radius';
 import { deriveBusinessIdentity } from '../common/business-identity';
 import { checkLink, LinkCheck, normaliseUrl } from '../common/order-link';
-import { sameWeek, tidyWeek, WeekHours } from '../opening-hours/opening-hours';
+import { DateHours, sameWeek, tidyHolidays, tidyWeek, WeekHours } from '../opening-hours/opening-hours';
 import { AuditService } from '../scraper/audit/audit.service';
+import { LONDON } from '../scraper/extraction/london-time';
 import { randomToken, sha256 } from '../platform/crypto';
 import { EmailService, siteUrl } from '../platform/email.service';
 import { NotificationsService } from '../platform/notifications.service';
@@ -97,7 +99,7 @@ export function lockedFields(level: VerificationLevel): string[] {
 const INVITE_DAYS = 7;
 const PROFILE_FIELDS = [
   'name', 'description', 'address', 'postcode', 'town', 'phone', 'email', 'website', 'orderUrl', 'categories',
-  'openingHours', 'logoUrl', 'coverUrl', 'photos', 'delivery', 'collection', 'deliveryRadiusMiles', 'deliveryAreas', 'minOrder', 'socialLinks', 'menuPdfUrl',
+  'openingHours', 'holidayHours', 'logoUrl', 'coverUrl', 'photos', 'delivery', 'collection', 'deliveryRadiusMiles', 'deliveryAreas', 'minOrder', 'socialLinks', 'menuPdfUrl',
 ] as const;
 
 /** Hours typed into a form, in the form the "Open now" status can read; refused when they can't be read. */
@@ -108,6 +110,17 @@ function typedHours(typed: unknown, stored?: unknown): WeekHours | undefined {
     throw new BadRequestException(`Opening hours for ${days}: write them like 17:00–23:00, or Closed`);
   }
   return Object.keys(hours).length ? hours : undefined;
+}
+
+/** Holiday hours typed into a form, in the same form as the week's; refused when they can't be read. */
+function typedHolidays(typed: DateHours[]): DateHours[] | undefined {
+  // Yesterday's still count after midnight, for a takeaway open until 01:00
+  const { hours, invalid } = tidyHolidays(typed, DateTime.now().setZone(LONDON).minus({ days: 1 }).toISODate()!);
+  if (invalid.length) {
+    const dates = [...new Set(invalid)].map((date) => date.split('-').reverse().join('/')).join(', ');
+    throw new BadRequestException(`Holiday hours for ${dates}: list each date once, with hours like 12:00–18:00, or Closed`);
+  }
+  return hours.length ? hours : undefined;
 }
 
 /** "Not verified" with Claim this business, "Claim in review", or "✓ TruOffers verified". */
@@ -395,7 +408,7 @@ export class BusinessesService {
       this.offerModel.countDocuments({ businessId: business._id, status: OfferStatus.POSSIBLY_REMOVED, $or: [{ endsAt: null }, { endsAt: { $gte: now } }] }),
     ]);
     return {
-      business: { ...business, claimState: claimState(business.verificationLevel) },
+      business: { ...business, city: addressCity(business), claimState: claimState(business.verificationLevel) },
       // With the slug, so links to an offer use the address its own page and the sitemap give
       offers: offers.map((o) => withPublicTitle(o, business.name)),
       menu,
@@ -562,6 +575,7 @@ export class BusinessesService {
       if (sameWeek(hours, business.openingHours)) delete incoming.openingHours;
       else incoming.openingHours = hours;
     }
+    if ('holidayHours' in incoming) incoming.holidayHours = typedHolidays(incoming.holidayHours as DateHours[]);
     if (incoming.photos && !staffEdit) {
       const plan = await this.plans.planFor(business._id);
       const max = plan.limits.maxPhotos;

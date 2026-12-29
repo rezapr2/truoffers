@@ -209,7 +209,7 @@ export class UsersService {
       this.offerModel
         .find({ _id: { $in: offerIds }, status: { $in: PUBLIC_OFFER_STATUSES } })
         .select(PUBLIC_OFFER_PROJECTION)
-        .populate({ path: 'businessId', match: { status: BusinessStatus.ACTIVE }, select: 'name slug town verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
+        .populate({ path: 'businessId', match: { status: BusinessStatus.ACTIVE }, select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours holidayHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
         .lean(),
       this.businessModel
         .find({ _id: { $in: businessIds }, status: BusinessStatus.ACTIVE })
@@ -238,7 +238,7 @@ export class UsersService {
       .select(PUBLIC_OFFER_PROJECTION)
       .sort({ createdAt: -1 })
       .limit(60)
-      .populate({ path: 'businessId', select: 'name slug town verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
+      .populate({ path: 'businessId', select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours holidayHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
       .lean();
     return { offers, businesses };
   }

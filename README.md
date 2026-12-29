@@ -249,6 +249,10 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
   admin types in are never overwritten; clearing every day hands them back to the robot. A connected Foodbell
   site's hours beat both. Hours that can't be read for certain ("5 - 11", "till late") are left out, and
   Google's are dropped if it hasn't confirmed them for 30 days, as its terms require (`src/opening-hours`).
+- **Holiday hours** — owners (dashboard, Profile) and admins (business drawer) set hours for single dates, which
+  replace the usual ones that day. On a UK bank holiday without any, the site says "Hours may differ today"
+  instead of "Open now". The bank holidays are worked out per nation in `frontend/lib/bank-holidays.ts`; a one-off
+  one, such as for a coronation, has to be added to its `ONE_OFF` list.
 - **Logos** — owners upload one in the dashboard and admins in the business drawer. A listing matched to
   a website without one gets the website's logo from the import robot: the logo in its structured data or
   header, or the icon it gives phones (no SVG). The image has to be on the website's own domain. Foodhub and

@@ -50,7 +50,8 @@ export default async function TakeawayPage({ params }: { params: Promise<{ slug:
   const { slug } = await params;
   const result = await loadProfile(slug);
   if (result.status === 'missing') notFound();
-  const now = new Date().toISOString();
+  const clock = new Date();
+  const now = clock.toISOString();
   // The API didn't answer the server: the browser asks it again
   if (result.status === 'unavailable') return <TakeawayProfile key={slug} slug={slug} initial={null} now={now} />;
 
@@ -64,7 +65,7 @@ export default async function TakeawayPage({ params }: { params: Promise<{ slug:
 
   return (
     <>
-      <BusinessJsonLd business={business} offers={offers} />
+      <BusinessJsonLd business={business} offers={offers} now={clock} />
       <JsonLd
         data={{
           '@type': 'BreadcrumbList',
