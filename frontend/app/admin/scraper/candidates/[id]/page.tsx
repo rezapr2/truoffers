@@ -284,6 +284,8 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
                                   )}
                                 </div>
                               </>
+                            ) : candidate.excerptsRedactedAt ? (
+                              <span className="font-bold text-muted">Deleted under the retention policy</span>
                             ) : (
                               <span className="text-primary font-bold">No evidence</span>
                             )}

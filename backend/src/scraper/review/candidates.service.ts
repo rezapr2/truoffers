@@ -140,7 +140,8 @@ export class CandidatesService {
     const history = await this.audit.list({ targetType: 'ExtractedOfferCandidate', targetId: String(candidate._id), limit: 20 });
     const { sources: _sources, evidence: _evidence, ...published } = publishedFieldsOf(candidate.toObject() as unknown as PublishableOffer, undefined, candidate.domain);
     return {
-      candidate: candidate.toObject(),
+      // minimize would leave out evidence once retention has emptied it
+      candidate: candidate.toObject({ minimize: false }),
       // As it would be published, for the search title it would get
       published,
       website: site ? { _id: site._id, domain: site.domain, seedUrl: site.seedUrl, authorisationStatus: site.authorisationStatus, adapterId: site.adapterId } : null,
