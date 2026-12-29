@@ -40,4 +40,15 @@ describe("a customer's saved list and hidden takeaways", () => {
     await businesses.updateOne({ _id: hidden._id }, { $set: { status: 'active' } });
     expect(await saved()).toEqual({ offers: [kept.id, gone.id].sort(), businesses: ['hidden', 'shown'] });
   });
+
+  it('gives a followed takeaway its logo and cuisines, the same on Account as on Following', async () => {
+    const pizza = await mongoose.model(Category.name).create({ name: 'Pizza', slug: 'pizza' });
+    const logoUrl = '/api/files/public/2026/12/logo.png';
+    const shop = await businesses.create({ name: 'Bella', slug: 'bella', postcode: 'B1 1AA', status: 'active', logoUrl, categories: [pizza._id] });
+    const user = await users.create({ name: 'Sam', email: 'sam@example.com', followedBusinesses: [shop.id] });
+
+    const account = (await service.saved(user.id)).businesses;
+    expect(account).toMatchObject([{ slug: 'bella', logoUrl, categories: [{ name: 'Pizza', slug: 'pizza' }] }]);
+    expect(account).toEqual((await service.following(user.id)).businesses);
+  });
 });

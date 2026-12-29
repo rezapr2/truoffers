@@ -204,20 +204,25 @@ export class UsersService {
     const user = await this.userModel.findById(userId).lean();
     if (!user) throw new NotFoundException('User not found');
     const offerIds = user.savedOffers.filter((id) => Types.ObjectId.isValid(id));
-    const businessIds = user.followedBusinesses.filter((id) => Types.ObjectId.isValid(id));
     const [offers, businesses] = await Promise.all([
       this.offerModel
         .find({ _id: { $in: offerIds }, status: { $in: PUBLIC_OFFER_STATUSES } })
         .select(PUBLIC_OFFER_PROJECTION)
         .populate({ path: 'businessId', match: { status: BusinessStatus.ACTIVE }, select: 'name slug town postcodeArea verificationLevel isFoodbellClient reviews logoUrl coverUrl photos openingHours holidayHours categories', populate: { path: 'categories', select: 'name slug emoji' } })
         .lean(),
-      this.businessModel
-        .find({ _id: { $in: businessIds }, status: BusinessStatus.ACTIVE })
-        .select('name slug town postcodeArea verificationLevel isFoodbellClient reviews activeOfferCount followerCount')
-        .lean(),
+      this.followedTakeaways(user.followedBusinesses),
     ]);
     // The populate leaves businessId empty when the takeaway isn't public
     return { offers: offers.filter((o) => o.businessId), businesses };
+  }
+
+  /** The followed takeaways that are on the site, with what their card shows: on Following and on Account. */
+  private followedTakeaways(ids: string[]) {
+    return this.businessModel
+      .find({ _id: { $in: ids.filter((id) => Types.ObjectId.isValid(id)) }, status: BusinessStatus.ACTIVE })
+      .select('name slug town postcodeArea logoUrl verificationLevel isFoodbellClient reviews activeOfferCount followerCount categories')
+      .populate('categories', 'name slug emoji')
+      .lean();
   }
 
   /**
@@ -227,12 +232,7 @@ export class UsersService {
   async following(userId: string) {
     const user = await this.userModel.findById(userId).select('followedBusinesses').lean();
     if (!user) throw new NotFoundException('User not found');
-    const businessIds = user.followedBusinesses.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
-    const businesses = await this.businessModel
-      .find({ _id: { $in: businessIds }, status: BusinessStatus.ACTIVE })
-      .select('name slug town postcodeArea logoUrl verificationLevel isFoodbellClient reviews activeOfferCount followerCount categories')
-      .populate('categories', 'name slug emoji')
-      .lean();
+    const businesses = await this.followedTakeaways(user.followedBusinesses);
     const offers = await this.offerModel
       .find({ businessId: { $in: businesses.map((b) => b._id) }, status: { $in: PUBLIC_OFFER_STATUSES } })
       .select(PUBLIC_OFFER_PROJECTION)

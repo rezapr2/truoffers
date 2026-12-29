@@ -51,7 +51,8 @@ export default function BusinessCard({ business, cuisinePages = [] }: { business
               </Fragment>
             );
           })}
-          {business.town ? ` · ${business.town} ${business.postcodeArea ?? ''}` : ''}
+          {cuisines.length > 0 && business.town && ' · '}
+          {business.town && `${business.town} ${business.postcodeArea ?? ''}`}
         </div>
         <div className="flex gap-2.5 mt-1.5 text-[13px] font-bold flex-wrap items-center">
           {business.distanceMiles != null && <span className="text-ink-soft whitespace-nowrap">{business.distanceMiles} mi</span>}
