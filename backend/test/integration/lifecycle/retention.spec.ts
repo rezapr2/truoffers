@@ -122,6 +122,21 @@ describe('data retention (docs/data-protection.md)', () => {
     expect(await retention.run(now)).toEqual({ candidatesRedacted: 0, offersRedacted: 0, revisionsRedacted: 0, invitationsDeleted: 0, staleRunOutputsCleared: 0, fingerprintExamplesRedacted: 0, adapterTestResultsRedacted: 0 });
   });
 
+  // One that failed at first and passed a later check could keep the date it was given
+  it('keeps the page text of a candidate still being decided, whatever date it carries', async () => {
+    const past = { excerptsRedactAfter: new Date(now.getTime() - DAY) };
+    const waiting = [CandidateStatus.PENDING_REVIEW, CandidateStatus.AWAITING_MERCHANT_CONFIRMATION, CandidateStatus.NEEDS_REEXTRACTION];
+    for (const status of waiting) await candidate({ status, ...past });
+    const failed = await candidate({ status: CandidateStatus.FAILED_EXTRACTION, ...past });
+
+    expect((await retention.run(now)).candidatesRedacted).toBe(1);
+    expect((await models.candidates.findById(failed._id).lean())!.evidence).toEqual({});
+    for (const kept of await models.candidates.find({ status: { $in: waiting } }).lean()) {
+      expect(kept.evidence.title.text).toBe('Two for Tuesday');
+      expect(kept.sources[0].excerpt).not.toBe('');
+    }
+  });
+
   it('deletes claim invitations and their contact notes a year after the link stopped working', async () => {
     const day = (n: number) => new Date(now.getTime() + n * DAY);
     const invitation = (hint: string, fields: Record<string, unknown>) =>

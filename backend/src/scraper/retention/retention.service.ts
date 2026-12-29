@@ -4,7 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { ActorContext } from '../../common/actor-context';
 import { OfferStatus } from '../../common/enums';
-import { ActorKind, OfferOrigin } from '../../common/scraper.enums';
+import { ActorKind, CandidateStatus, OfferOrigin } from '../../common/scraper.enums';
 import {
   ExtractedOfferCandidate,
   ExtractedOfferCandidateDocument,
@@ -96,7 +96,7 @@ export class RetentionService {
     const cutoff = new Date(now.getTime() - RETENTION.excerptDays * DAY_MS);
 
     const candidates = await this.candidates
-      .find({ excerptsRedactAfter: { $lte: now }, excerptsRedactedAt: { $exists: false } })
+      .find({ status: { $in: [CandidateStatus.REJECTED, CandidateStatus.FAILED_EXTRACTION] }, excerptsRedactAfter: { $lte: now }, excerptsRedactedAt: { $exists: false } })
       .select('_id sources')
       .lean();
     for (const candidate of candidates) {

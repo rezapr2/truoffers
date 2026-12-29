@@ -981,10 +981,21 @@ export class PipelineService {
       existing = closed;
     }
     if (existing) {
+      // Its page text was deleted since: what the website says now takes its place, but not for what an admin has set
+      if (existing.excerptsRedactedAt) {
+        const edited = new Set(existing.edits.map((e) => e.field));
+        const read = new Set(offer.sources.map((s) => s.url));
+        existing.set({
+          sources: existing.sources.filter((s) => !read.has(s.url)),
+          evidence: Object.fromEntries(Object.entries(offer.evidence).filter(([field]) => !edited.has(field))),
+          excerptsRedactedAt: undefined,
+        });
+      }
       const known = new Set(existing.sources.map((s) => s.url));
       existing.sources.push(...offer.sources.filter((s) => !known.has(s.url)));
       existing.sources.splice(0, Math.max(0, existing.sources.length - MAX_SOURCES_PER_OFFER));
       const unnamed = hasUnnamedFreebie(existing.toObject() as unknown as ExtractedOffer);
+      const nextStatus = existing.status === CandidateStatus.AWAITING_MERCHANT_CONFIRMATION ? existing.status : status;
       existing.set({
         originalText: offer.originalText ?? existing.originalText,
         ...(existing.maxDiscount || existing.edits.some((e) => e.field === 'maxDiscount') ? {} : { maxDiscount: offer.maxDiscount }),
@@ -996,13 +1007,9 @@ export class PipelineService {
         // Named by an admin since: the website's own words still don't name it
         flags: [...new Set([...existing.flags, ...flags])].filter((flag) => flag !== FREE_ITEM_UNNAMED || unnamed),
         conflicts: extraction.conflicts,
-        status:
-          existing.status === CandidateStatus.AWAITING_MERCHANT_CONFIRMATION
-            ? existing.status
-            : failed
-              ? CandidateStatus.FAILED_EXTRACTION
-              : CandidateStatus.PENDING_REVIEW,
-        excerptsRedactAfter: failed ? new Date(Date.now() + RETENTION.excerptDays * 24 * 60 * 60 * 1000) : existing.excerptsRedactAfter,
+        status: nextStatus,
+        // Still to be decided, it keeps its page text, even if it failed before
+        excerptsRedactAfter: nextStatus === CandidateStatus.FAILED_EXTRACTION ? new Date(Date.now() + RETENTION.excerptDays * 24 * 60 * 60 * 1000) : undefined,
       });
       await existing.save();
       return 'merged';

@@ -332,6 +332,48 @@ describe('scraping pipeline, end to end', () => {
     expect(after.every((c) => String(c.runRef) === String(second.job.runId))).toBe(true);
   });
 
+  it('gives page text a deletion date only on a find that failed, and reads it again for one that lost it', async () => {
+    const site = await authorise('pizza-palace.test');
+    await waitForRun((await runs.startRun(site)).job.runId, finished);
+    const found = await candidates.find();
+    const [passing, redacted] = found.filter((c) => c.status === CandidateStatus.PENDING_REVIEW && c.evidence.title && c.evidence.offerType);
+    const failing = found.find((c) => c.status === CandidateStatus.FAILED_EXTRACTION)!;
+    const past = new Date(Date.now() - 1000);
+
+    // Both failed 90 days ago; the second has had its text deleted, and an admin had set its offer type
+    await passing.set({ status: CandidateStatus.FAILED_EXTRACTION, excerptsRedactAfter: past }).save();
+    await redacted
+      .set({
+        status: CandidateStatus.FAILED_EXTRACTION,
+        excerptsRedactAfter: past,
+        excerptsRedactedAt: past,
+        evidence: {},
+        sources: redacted.sources.map((s) => ({ url: s.url, pageTitle: s.pageTitle, checkedAt: s.checkedAt, excerpt: '' })),
+        edits: [{ field: 'offerType', editedBy: new Types.ObjectId(), editedAt: past }],
+      })
+      .save();
+    // Scores as failed, but the business has been asked about it
+    await failing.set({ status: CandidateStatus.AWAITING_MERCHANT_CONFIRMATION, excerptsRedactAfter: undefined }).save();
+
+    await waitForRun((await runs.startRun(site)).job.runId, finished);
+    expect(await candidates.countDocuments()).toBe(found.length);
+    const after = async (id: Types.ObjectId) => (await candidates.findById(id).lean())!;
+
+    expect(await after(passing._id)).toMatchObject({ status: CandidateStatus.PENDING_REVIEW, evidence: { title: { text: expect.stringMatching(/./) } } });
+    expect(await after(passing._id)).not.toHaveProperty('excerptsRedactAfter');
+
+    const restored = await after(redacted._id);
+    expect(restored).toMatchObject({ status: CandidateStatus.PENDING_REVIEW, evidence: { title: { text: expect.stringMatching(/./) } } });
+    expect(restored.evidence).not.toHaveProperty('offerType');
+    expect(restored.sources.map((s) => s.url).sort()).toEqual(redacted.sources.map((s) => s.url).sort());
+    expect(restored.sources.every((s) => s.excerpt)).toBe(true);
+    expect(restored).not.toHaveProperty('excerptsRedactAfter');
+    expect(restored).not.toHaveProperty('excerptsRedactedAt');
+
+    expect((await after(failing._id)).status).toBe(CandidateStatus.AWAITING_MERCHANT_CONFIRMATION);
+    expect(await after(failing._id)).not.toHaveProperty('excerptsRedactAfter');
+  });
+
   it('does not start a second run for a website while one is active', async () => {
     const site = await authorise('kebab-king.test');
     await configs.create({ domain: 'kebab-king.test', rateLimitMs: 1_000 });
