@@ -49,7 +49,7 @@ function Yours({ label, businessName, inRow = false, clock = false }: { label: s
  * Where a promotion shows: the offers page drawn small, as on a phone, with the owner's own offer in its spot. The
  * page is the same in every picture (place, cuisines, flash deals, results), so they can be compared at a glance; the
  * Homepage spot has the homepage instead. Drawn rather than a screenshot, so it follows the theme and never shows
- * another takeaway. Keep it in step with app/offers/page.tsx and app/page.tsx.
+ * another takeaway. Keep it in step with app/offers/OffersPage.tsx and app/page.tsx.
  */
 export default function PlacementPreview({ placement, example, className = '' }: { placement: PromotionProduct['key']; example: Example; className?: string }) {
   const { label, businessName, area, cuisine } = example;

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { serverApi } from '@/lib/server-api';
 import { serverLocation } from '@/lib/server-location';
@@ -9,18 +10,26 @@ import DirectoryFilters from './DirectoryFilters';
 import PageLinks from './PageLinks';
 import { directoryHref, searchedPostcode, type DirectoryQuery } from './directory-query';
 
-export const metadata = {
-  title: 'Takeaway directory: independent takeaways near you',
-  description: 'Browse verified takeaways across the UK with live offers, menus and reviews.',
-};
-
 const SORTS = ['nearest', 'rating', 'offers'];
 
-export default async function TakeawaysPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string; page?: string; all?: string; category?: string; verified?: string; offers?: string; sort?: string }>;
-}) {
+type Props = { searchParams: Promise<{ q?: string; page?: string; all?: string; category?: string; verified?: string; offers?: string; sort?: string }> };
+
+const pageNumber = (page?: string) => Math.max(1, parseInt(page ?? '1', 10) || 1);
+
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const { q, category, verified, offers, sort, page } = await searchParams;
+  // A cuisine is a page of its own (proxy.ts keeps the empty ones out of search results). A search, filter or order is
+  // another view of the same takeaways, so its page numbers don't carry over.
+  const view = q || verified || offers || sort;
+  const query: DirectoryQuery = { q: '', category: category ?? '', verified: false, offers: false, sort: '', all: false };
+  return {
+    title: 'Takeaway directory: independent takeaways near you',
+    description: 'Browse verified takeaways across the UK with live offers, menus and reviews.',
+    alternates: { canonical: directoryHref(query, view ? 1 : pageNumber(page)) },
+  };
+}
+
+export default async function TakeawaysPage({ searchParams }: Props) {
   const params = await searchParams;
   const location = await serverLocation();
   // A postcode in the search box: the takeaways shown there, whatever location is saved
@@ -35,7 +44,7 @@ export default async function TakeawaysPage({
     sort: SORTS.includes(params.sort ?? '') && (params.sort !== 'nearest' || location || typedPostcode) ? params.sort! : '',
     all: params.all === '1',
   };
-  const page = Math.max(1, parseInt(params.page ?? '1', 10) || 1);
+  const page = pageNumber(params.page);
 
   // Near the postcode they searched for, else their saved location (header pill), unless they searched by name or
   // asked for all of them. How near is up to each takeaway's search radius (4 miles unless an admin set another). The

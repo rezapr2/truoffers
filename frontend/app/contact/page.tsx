@@ -2,7 +2,11 @@ import Link from 'next/link';
 import ContactForm from '@/components/ContactForm';
 import PageHero from '@/components/PageHero';
 
-export const metadata = { title: 'Contact us', description: 'Ask a question, report a problem with a listing, or get help with your business account.' };
+export const metadata = {
+  title: 'Contact us',
+  description: 'Ask a question, report a problem with a listing, or get help with your business account.',
+  alternates: { canonical: '/contact' },
+};
 
 export default async function ContactPage({ searchParams }: { searchParams: Promise<{ topic?: string | string[]; takeaway?: string | string[] }> }) {
   const { topic, takeaway } = await searchParams;

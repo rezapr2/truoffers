@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache, Suspense } from 'react';
+import Breadcrumbs, { takeawayTrail } from '@/components/Breadcrumbs';
 import { offerPrice } from '@/lib/offer-display';
 import { offerHref } from '@/lib/offer-url';
 import { offerDescription, offerTitle } from '@/lib/offer-wording';
@@ -79,7 +80,8 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
     '@context': 'https://schema.org',
     '@type': 'Offer',
     name: offerTitle(offer, business),
-    description: offerDescription(offer, business, { full: true }),
+    // What "Offer details" says on the page (OfferDetail.tsx)
+    description: offer.originalText?.trim() || offerDescription(offer, business, { full: true }),
     url,
     ...(price !== undefined ? { price: price.toFixed(2), priceCurrency: 'GBP' } : {}),
     ...(offer.endsAt ? { validThrough: offer.endsAt } : {}),
@@ -92,6 +94,10 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
+      <Breadcrumbs
+        trail={[...(business ? takeawayTrail(business) : [{ name: 'Offers', href: '/offers' }]), { name: offer.title, href: offerHref(offer) }]}
+        className="mx-auto w-full max-w-5xl px-5 md:px-10 pt-6 -mb-4"
+      />
       <OfferDetail
         offer={offer}
         url={url}

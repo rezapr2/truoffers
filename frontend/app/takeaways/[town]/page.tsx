@@ -4,6 +4,7 @@ import { cache } from 'react';
 import { serverApi } from '@/lib/server-api';
 import { townHref, townSlug } from '@/lib/town-url';
 import type { Business } from '@/lib/types';
+import Breadcrumbs from '@/components/Breadcrumbs';
 import BusinessCard from '@/components/BusinessCard';
 import HelpBody from '@/components/HelpBody';
 import PageLinks from '../PageLinks';
@@ -59,12 +60,7 @@ export default async function TownPage({ params, searchParams }: Props) {
 
   return (
     <div className="mx-auto max-w-7xl px-5 md:px-10 py-8">
-      <nav className="text-sm font-bold text-muted mb-4">
-        <Link href="/takeaways" className="hover:text-primary">
-          Takeaways
-        </Link>{' '}
-        / {title}
-      </nav>
+      <Breadcrumbs trail={[{ name: 'Takeaways', href: '/takeaways' }, { name: title, href: pageHref(decodeURIComponent(town), 1) }]} className="mb-4" />
       <h1 className="font-display text-3xl md:text-4xl font-extrabold tracking-tight mb-2">
         {area?.icon ? `${area.icon} ` : ''}Takeaways in {title}
       </h1>

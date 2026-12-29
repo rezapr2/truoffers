@@ -24,7 +24,7 @@ async function offerPage(request: NextRequest) {
 
 /**
  * A cuisine's page (`?category=pizza`) is kept out of search results until the cuisine has a live offer. It is a header
- * rather than a tag because /offers is built ahead of time, one page for every cuisine; search engines read both alike.
+ * rather than a tag so one rule covers /offers and /takeaways; search engines read both alike.
  */
 async function cuisinePage(request: NextRequest) {
   const response = NextResponse.next();

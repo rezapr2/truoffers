@@ -1,6 +1,10 @@
 import Link from 'next/link';
 
-export const metadata = { title: 'About us' };
+export const metadata = {
+  title: 'About us',
+  description: 'TruOffers is a search engine for takeaway offers in the UK. Customers find live deals nearby and order direct; takeaways list free and pay no commission.',
+  alternates: { canonical: '/about' },
+};
 
 export default function AboutPage() {
   return (

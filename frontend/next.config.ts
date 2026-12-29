@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   // Emits .next/standalone with a minimal server.js so the production image
   // ships without node_modules. See the Docker stage in ./Dockerfile.
   output: "standalone",
+  // Titles, descriptions and canonical tags go in <head> for everyone. By default Next streams them into <body> on pages
+  // rendered per request, for all but a list of bots that leaves out Googlebot: SEO checkers then report them missing,
+  // and a canonical tag only counts in <head>. The pages wait for the same data anyway.
+  htmlLimitedBots: /.*/,
   // React's <ViewTransition>: pages crossfade and an offer's label morphs from the list into the offer page.
   // Browsers without the View Transitions API just navigate; "reduce motion" turns it off (globals.css).
   experimental: {

@@ -1,4 +1,8 @@
-export const metadata = { title: 'Terms of use' };
+export const metadata = {
+  title: 'Terms of use',
+  description: 'The terms for using TruOffers: who is responsible for the offers, how misleading ones are dealt with, and how business subscriptions renew and end.',
+  alternates: { canonical: '/terms' },
+};
 
 export default function TermsPage() {
   return (

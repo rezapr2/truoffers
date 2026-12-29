@@ -5,6 +5,7 @@ import PageHero from '@/components/PageHero';
 export const metadata = {
   title: 'Help centre',
   description: 'How TruOffers works for customers and takeaways: offers, verification, plans and listings.',
+  alternates: { canonical: '/help' },
 };
 
 interface HelpPage {

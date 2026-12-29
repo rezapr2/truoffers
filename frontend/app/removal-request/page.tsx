@@ -4,6 +4,7 @@ import RemovalRequestForm from './RemovalRequestForm';
 export const metadata = {
   title: 'Request removal of imported offers',
   description: 'Ask TruOffers to remove offers imported from your takeaway’s website and stop importing from it.',
+  alternates: { canonical: '/removal-request' },
 };
 
 export default async function RemovalRequestPage({

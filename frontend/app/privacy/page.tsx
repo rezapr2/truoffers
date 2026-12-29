@@ -1,6 +1,10 @@
 import Link from 'next/link';
 
-export const metadata = { title: 'Privacy policy' };
+export const metadata = {
+  title: 'Privacy policy',
+  description: 'What TruOffers collects when you use the website or the Android app, what it is used for, and how to turn alerts off or have your data deleted.',
+  alternates: { canonical: '/privacy' },
+};
 
 export default function PrivacyPage() {
   return (

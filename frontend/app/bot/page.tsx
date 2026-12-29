@@ -6,6 +6,7 @@ const USER_AGENT = `TruOffersBot/1.0 (+${SITE_URL}/bot)`;
 export const metadata = {
   title: 'TruOffersBot',
   description: 'What TruOffersBot is, which pages it reads, and how to control or stop it.',
+  alternates: { canonical: '/bot' },
 };
 
 function Code({ children }: { children: React.ReactNode }) {

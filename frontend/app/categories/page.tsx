@@ -9,6 +9,7 @@ import CuisineArt from '@/components/CuisineArt';
 export const metadata = {
   title: 'Browse takeaway offers by cuisine',
   description: 'Pizza, Indian, Chinese, fish & chips and more — find live takeaway offers by cuisine.',
+  alternates: { canonical: '/categories' },
 };
 
 // Not in the main nav (cuisines are browsed with the Offers page's filters); kept as a landing page for search engines.

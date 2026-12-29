@@ -52,6 +52,7 @@ function holidayOpeningHours(business: Business, now: Date) {
 export default function BusinessJsonLd({ business, offers, now }: { business: Business; offers: Offer[]; now: Date }) {
   const url = `${SITE_URL}/takeaway/${business.slug}`;
   const image = [business.coverUrl, ...(business.photos ?? []), business.logoUrl].map(absolute).filter(Boolean);
+  const cuisines = ((business.categories ?? []) as { name?: string }[]).map((c) => c?.name).filter(Boolean);
   const data: Record<string, unknown> = {
     '@type': 'Restaurant',
     '@id': `${url}#business`,
@@ -59,9 +60,9 @@ export default function BusinessJsonLd({ business, offers, now }: { business: Bu
     url,
     image: image.length ? image : undefined,
     logo: absolute(business.logoUrl),
-    servesCuisine: Array.isArray(business.categories)
-      ? (business.categories as { name?: string }[]).map((c) => c?.name).filter(Boolean)
-      : undefined,
+    servesCuisine: cuisines.length ? cuisines : undefined,
+    // The PDF the profile's Menu tab links to. Google documents `menu`, not schema.org's newer `hasMenu`
+    menu: absolute(business.menuPdfUrl),
     telephone: business.phone || undefined,
     address: postalAddress(business),
     geo: business.location?.coordinates && business.locationAccuracy === 'postcode'
@@ -87,8 +88,8 @@ export default function BusinessJsonLd({ business, offers, now }: { business: Bu
   if (offers.length > 0) {
     data.makesOffer = offers.map((o) => ({
       '@type': 'Offer',
+      // No description: the offer cards don't show it, and this has to match the page
       name: o.title,
-      description: o.description || undefined,
       url: `${SITE_URL}${offerHref(o)}`,
       availability: 'https://schema.org/InStock',
       price: offerPrice(o)?.toFixed(2),

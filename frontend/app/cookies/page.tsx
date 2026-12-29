@@ -4,6 +4,7 @@ import CookieSettings from './CookieSettings';
 export const metadata: Metadata = {
   title: 'Cookies and storage',
   description: 'What TruOffers stores on your device, why, and how to change your choice.',
+  alternates: { canonical: '/cookies' },
 };
 
 // Everything the site keeps in the browser. Keep this list in step with lib/consent.ts and the code that stores.
