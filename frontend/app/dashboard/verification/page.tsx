@@ -14,7 +14,7 @@ import { DashboardPage } from '../_components/shared';
 const LEVELS = [
   { level: 0, title: 'Unclaimed', text: 'Listed, not managed by the business.' },
   { level: 1, title: 'Claim pending', text: 'Phone line proven. Profile editing and draft offers.' },
-  { level: 2, title: 'TruOffers verified', text: 'Approved by a moderator, or straight away for verified Foodbell customers. Live offers, plans, promotions and a ranking boost.' },
+  { level: 2, title: 'Verified', text: 'Approved by a moderator, or straight away for verified Foodbell customers. Live offers, plans, promotions and a ranking boost.' },
   { level: 3, title: 'Verified plus', text: 'Hygiene rating and Companies House linked (coming later).' },
 ];
 

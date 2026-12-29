@@ -92,7 +92,7 @@ export function VerificationBanner({ manage, compact = false }: { manage: Manage
     }
     if (compact) return null;
     return (
-      <Alert tone="success" title="✓ TruOffers verified">
+      <Alert tone="success" title="✓ Verified">
         Your offers can go live{manage.plan.autoApprove ? ' straight away' : ' after a quick check by our team'}.
         {!manage.plan.autoApprove && ' Upgrade to Standard to publish without waiting.'}
       </Alert>

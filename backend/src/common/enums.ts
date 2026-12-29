@@ -38,7 +38,7 @@ export const OPEN_BUSINESS_STATUSES: BusinessStatus[] = [...CLAIMABLE_BUSINESS_S
 
 /**
  * Spec "Takeaway verification": a takeaway shows exactly one status. 0 and 1 show "Not verified", 2 and 3 show
- * "✓ TruOffers verified". Only a moderator's approval reaches 2.
+ * "✓ Verified". Only a moderator's approval reaches 2.
  */
 export enum VerificationLevel {
   UNCLAIMED = 0,

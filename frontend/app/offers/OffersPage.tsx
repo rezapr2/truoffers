@@ -32,7 +32,7 @@ const SORTS: { value: Sort; label: string; needsLocation?: boolean }[] = [
 const FILTERS = [
   { key: 'delivery', label: 'Delivery', hint: 'They deliver to you' },
   { key: 'collection', label: 'Collection', hint: 'You pick it up' },
-  { key: 'verifiedOnly', label: 'Verified only', hint: 'Takeaways with the TruOffers verified badge' },
+  { key: 'verifiedOnly', label: 'Verified only', hint: 'Takeaways with the Verified badge' },
   { key: 'openNow', label: 'Open now', hint: 'Open at the moment, by their listed hours' },
 ] as const;
 type FilterKey = (typeof FILTERS)[number]['key'];

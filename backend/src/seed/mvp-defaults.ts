@@ -109,7 +109,7 @@ export const SUPPLIER_PLANS = [
 
 export const STARTER_FAQS = [
   { question: 'Do I need an account to use an offer?', answer: 'No. Tap an offer to see how to redeem it: order online, copy a code, call, or show the screen in the shop. An account is only for following takeaways and getting offer alerts.' },
-  { question: 'What does “✓ TruOffers verified” mean?', answer: 'Our team has checked that the people running the listing own the takeaway: they proved access to the shop’s phone line and sent evidence such as a business document. Listings without the badge show “Not verified”.' },
+  { question: 'What does “✓ Verified” mean?', answer: 'Our team has checked that the people running the listing own the takeaway: they proved access to the shop’s phone line and sent evidence such as a business document. Listings without the badge show “Not verified”.' },
   { question: 'An offer was not honoured. What can I do?', answer: 'Use “Report this offer” on the offer. Our team reviews every report and removes offers that are not honoured. We never share who reported.' },
   { question: 'I own a takeaway. How do I get listed?', answer: 'Search for your takeaway on “Claim your business”. If it is listed, claim it; if not, add it. Either way we send a code to the shop phone, then you upload some evidence and a moderator verifies you, usually within a working day.' },
   { question: 'Does TruOffers take commission on orders?', answer: 'No. Customers order directly from the takeaway. Takeaways pay a flat monthly plan if they want more offers and features, and can promote offers for a fixed price.' },
@@ -137,12 +137,12 @@ export const STARTER_BLOG_POSTS = [
   {
     slug: 'how-truoffers-verifies-takeaways',
     title: 'How TruOffers verifies takeaways',
-    excerpt: 'What the “✓ TruOffers verified” badge means, and the checks a takeaway passes before it gets one.',
+    excerpt: 'What the “✓ Verified” badge means, and the checks a takeaway passes before it gets one.',
     tags: ['For customers', 'For owners'],
     body: [
       'Every offer on TruOffers belongs to a real takeaway, and the badge next to its name tells you whether our team has checked who runs it.',
       '## What the badge means',
-      '“✓ TruOffers verified” means the people managing the listing have proved they run the takeaway. Listings without that proof say “Not verified”. Both can show offers, but only verified takeaways can publish offers without a check from our team.',
+      '“✓ Verified” means the people managing the listing have proved they run the takeaway. Listings without that proof say “Not verified”. Both can show offers, but only verified takeaways can publish offers without a check from our team.',
       '## The checks',
       '- A 6-digit code sent by text or automated call to the shop’s phone number, so the person claiming the listing has access to the shop line.',
       '- At least one more piece of evidence: a recent business document, a check on the takeaway’s own website or business email, its Food Hygiene Rating listing, or a photo of the shop front with a code written on paper.',

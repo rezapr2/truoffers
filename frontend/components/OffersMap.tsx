@@ -52,7 +52,7 @@ export default function OffersMap({ businesses }: { businesses: Business[] }) {
               <div className="font-sans">
                 <div className="font-extrabold text-sm">
                   {b.name}
-                  {b.verificationLevel >= 2 ? ' · ✓ TruOffers verified' : ' · Not verified'}
+                  {b.verificationLevel >= 2 ? ' · ✓ Verified' : ' · Not verified'}
                 </div>
                 <div className="text-xs">
                   {b.reviews?.rating ? `${b.reviews.rating}★ (${b.reviews.count}) · ` : ''}

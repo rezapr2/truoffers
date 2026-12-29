@@ -101,7 +101,7 @@ function ProfileScreen() {
         <div>
           <div className="font-display font-extrabold text-[15px]">Your Takeaway</div>
           <div className="flex items-center gap-1 text-[11.5px] font-extrabold text-verified">
-            <BadgeCheckIcon className="w-3.5 h-3.5" /> TruOffers verified
+            <BadgeCheckIcon className="w-3.5 h-3.5" /> Verified
           </div>
         </div>
         <div className="ml-auto flex items-center gap-1 text-[12px] font-extrabold">

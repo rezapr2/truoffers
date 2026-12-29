@@ -126,7 +126,7 @@ function typedHolidays(typed: DateHours[]): DateHours[] | undefined {
   return hours.length ? hours : undefined;
 }
 
-/** "Not verified" with Claim this business, "Claim in review", or "✓ TruOffers verified". */
+/** "Not verified" with Claim this business, "Claim in review", or "✓ Verified". */
 export function claimState(level: VerificationLevel | undefined) {
   if ((level ?? 0) >= VerificationLevel.VERIFIED) return 'verified';
   return level === VerificationLevel.CLAIM_PENDING ? 'in_review' : 'unclaimed';

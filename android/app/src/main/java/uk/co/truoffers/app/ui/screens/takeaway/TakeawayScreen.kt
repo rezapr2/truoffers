@@ -271,7 +271,7 @@ private fun Header(
             if (sub.isNotEmpty()) Text(sub.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (takeaway.verified || takeaway.isFoodbellPartner) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    if (takeaway.verified) StatusChip("TruOffers verified", ChipTone.POSITIVE)
+                    if (takeaway.verified) StatusChip("Verified", ChipTone.POSITIVE)
                     if (takeaway.isFoodbellPartner) StatusChip("Foodbell partner", ChipTone.SUN)
                 }
             }

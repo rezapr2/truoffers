@@ -72,8 +72,8 @@ export default function RedeemSheet({ offer, open, onClose }: { offer: Offer; op
         <div className="flex flex-col gap-5">
           <div className="flex items-center gap-3">
             <BusinessLogo business={business} size="sm" className="ring-0" />
-            <div className="min-w-0 flex-1 font-extrabold flex items-center gap-2">
-              <span className="truncate">{business.name}</span>
+            <div className="min-w-0 flex-1 font-extrabold flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="max-w-full leading-snug wrap-anywhere">{business.name}</span>
               <VerifiedBadge level={business.verificationLevel} className="text-[11px]" quiet />
             </div>
             {businessId && <FollowButton businessId={businessId} businessName={business.name} />}

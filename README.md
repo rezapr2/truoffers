@@ -107,7 +107,7 @@ Where the two disagree, the MVP spec wins.
   dispute. Edits to the name, address, phone or order link of a verified listing wait for a
   moderator, and verification is renewed every 12 months. Verified Foodbell customers don't need the extra
   evidence or the moderator.
-- **Verification levels 0 to 3** and the public badge ("✓ TruOffers verified" or "Not verified",
+- **Verification levels 0 to 3** and the public badge ("✓ Verified" or "Not verified",
   plus "Claim this business"). "Foodbell partner" is a separate tag, and imported offers look the
   same as owner offers in public.
 - **Unpublished takeaways**: a takeaway is public only once it has confirmed. Listings created by the import

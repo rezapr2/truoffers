@@ -1,7 +1,7 @@
 type Level = number | undefined | null;
 
 /**
- * Spec "Badge rules": every takeaway shows exactly one status, "✓ TruOffers verified" or "Not verified".
+ * Spec "Badge rules": every takeaway shows exactly one status, "✓ Verified" or "Not verified".
  * Badges belong to the takeaway, never to an offer.
  */
 export default function VerifiedBadge({
@@ -17,7 +17,7 @@ export default function VerifiedBadge({
   if ((level ?? 0) >= 2) {
     return (
       <span className={`inline-flex items-center gap-1 text-verified font-bold whitespace-nowrap ${className}`} title="Ownership checked by the TruOffers team">
-        <span aria-hidden="true">✓</span> TruOffers verified
+        <span aria-hidden="true">✓</span> Verified
       </span>
     );
   }

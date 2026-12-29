@@ -146,7 +146,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
       {error && <Alert tone="danger">{error}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
 
-      {claim.status === 'approved' && <Alert tone="success" title="You’re verified">{claim.foodbellCheck && `${FOODBELL_VERIFIED} `}{claim.business.name} shows the TruOffers verified badge. Your offers can go live.</Alert>}
+      {claim.status === 'approved' && <Alert tone="success" title="You’re verified">{claim.foodbellCheck && `${FOODBELL_VERIFIED} `}{claim.business.name} shows the Verified badge. Your offers can go live.</Alert>}
       {claim.status === 'rejected' && (
         <Alert tone="danger" title="This claim was not approved">
           {REASONS[claim.reasonCode ?? ''] ?? 'We could not confirm you run this business'}. {claim.notes}

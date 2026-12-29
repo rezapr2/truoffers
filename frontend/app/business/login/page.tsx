@@ -152,7 +152,7 @@ function SmsStep({ step, onDone }: { step: Extract<Step, { kind: 'two_factor_sms
 
 const PERKS = [
   { Icon: OffersIcon, text: 'Post offers to customers nearby, free' },
-  { Icon: BadgeCheckIcon, text: 'Show the TruOffers verified badge' },
+  { Icon: BadgeCheckIcon, text: 'Show the Verified badge' },
   { Icon: ChartIcon, text: 'See who views, saves and orders' },
 ];
 

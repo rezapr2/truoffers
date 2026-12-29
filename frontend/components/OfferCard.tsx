@@ -122,15 +122,16 @@ export default function OfferCard({
           )}
         </div>
         {!onProfile && (
-          <div className="mt-2.5 flex items-center gap-2 min-w-0">
+          // The name is always shown in full: the badges move to the next line when they don't fit beside it
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
             <Link
               href={business.slug ? `/takeaway/${business.slug}` : '#'}
               onClick={(e) => e.stopPropagation()}
-              className="font-extrabold text-[15.5px] truncate hover:text-primary transition-colors"
+              className="max-w-full font-extrabold text-[15.5px] leading-snug wrap-anywhere hover:text-primary transition-colors"
             >
               {business.name}
             </Link>
-            <VerifiedBadge level={business.verificationLevel} className="text-[11px] flex-none" quiet />
+            <VerifiedBadge level={business.verificationLevel} className="text-[11px]" quiet />
             <FoodbellTag show={business.isFoodbellClient} />
           </div>
         )}
