@@ -48,7 +48,15 @@ export class PhoneVerificationService {
       this.logger.log(`Mock ${channel} code for ${phoneE164}: ${code}`);
       return { mode: 'mock', codeHash: sha256(`${phoneE164}:${code}`), devCode: code };
     }
-    await this.twilio(creds, 'Verifications', { To: phoneE164, Channel: channel });
+    try {
+      await this.twilio(creds, 'Verifications', { To: phoneE164, Channel: channel });
+    } catch (err) {
+      if (!(err instanceof ServiceUnavailableException)) throw err;
+      // The pages offer the call for this code, as they do for `landline`
+      throw channel === 'sms'
+        ? new ServiceUnavailableException({ message: 'We couldn’t send a text to this number. We can call it instead and read out the code.', code: 'text_failed' })
+        : new ServiceUnavailableException('We couldn’t call this number. Please try again in a few minutes, or contact us and we’ll help.');
+    }
     return { mode: 'twilio' };
   }
 
@@ -76,10 +84,13 @@ export class PhoneVerificationService {
       },
       body: new URLSearchParams(form).toString(),
       signal: AbortSignal.timeout(15_000),
+    }).catch((err: Error) => {
+      this.logger.warn(`Twilio ${resource} failed: ${err.message}`);
+      throw new ServiceUnavailableException('We could not reach the phone verification service. Please try again.');
     });
     const payload = (await res.json().catch(() => ({}))) as { message?: string; status?: string; code?: number };
-    if (payload.code === TWILIO_LANDLINE) throw new BadRequestException({ message: 'This number can’t get text messages. Choose the phone call instead.', code: 'landline' });
-    if (res.status === 404) throw new BadRequestException('The code has expired. Send a new one.');
+    if (payload.code === TWILIO_LANDLINE) throw new BadRequestException({ message: 'This number can’t get text messages. We can call it instead and read out the code.', code: 'landline' });
+    if (res.status === 404 && resource === 'VerificationCheck') throw new BadRequestException('The code has expired. Send a new one.');
     if (!res.ok) {
       this.logger.warn(`Twilio ${resource} failed (${res.status}): ${payload.message ?? ''}`);
       if (res.status === 429) throw new BadRequestException('Too many attempts. Please wait a few minutes.');

@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { api, download, errorMessage, upload } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { date, dateTime } from '@/lib/format';
-import { claimHelpHref, FOODBELL_VERIFIED } from '@/lib/onboarding';
+import { claimHelpHref, FOODBELL_VERIFIED, shouldOfferCall } from '@/lib/onboarding';
 import FoodbellVerify from './FoodbellVerify';
 import { Alert, btn, Card, Field, inputClass, StatusPill } from './ui';
 import { CheckIcon, UploadIcon } from './icons';
@@ -77,6 +77,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
   const [claim, setClaim] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [offerCall, setOfferCall] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [devCode, setDevCode] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -93,6 +94,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
   async function run<T>(key: string, fn: () => Promise<T>, after?: (result: T) => void) {
     setBusy(key);
     setError(null);
+    setOfferCall(false);
     setNotice(null);
     try {
       const result = await fn();
@@ -100,6 +102,7 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
       return result;
     } catch (err) {
       setError(errorMessage(err));
+      setOfferCall(key === 'sms' && shouldOfferCall(err));
     } finally {
       setBusy(null);
     }
@@ -143,7 +146,20 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
         <StatusPill className="self-start sm:self-auto" status={claim.status} label={claim.status === 'draft' ? 'In progress' : claim.status === 'pending' ? 'In review' : undefined} />
       </Card>
 
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error && (
+        <Alert
+          tone="danger"
+          action={
+            offerCall && (
+              <button className={btn.small} disabled={cannotSend} onClick={() => sendCode('call')}>
+                Call the shop
+              </button>
+            )
+          }
+        >
+          {error}
+        </Alert>
+      )}
       {notice && <Alert tone="success">{notice}</Alert>}
 
       {claim.status === 'approved' && <Alert tone="success" title="You’re verified">{claim.foodbellCheck && `${FOODBELL_VERIFIED} `}{claim.business.name} shows the Verified badge. Your offers can go live.</Alert>}
@@ -188,19 +204,15 @@ export default function ClaimWorkspace({ claim: initial, onChange }: { claim: Cl
               {landline ? 'We’ll call the number on the listing, ' : 'We’ll send a 6-digit code to the number on the listing, '}
               <strong>{claim.phoneCheck.phoneHint}</strong>
               {landline ? ', and read out a 6-digit code.' : '.'} It works for 10 minutes and you have 3 tries.
-              {landline && ' This is a landline, and many landlines can’t get texts.'}
+              {landline && ' Many landlines and 03 or 08 numbers can’t get texts, so a call works best.'}
             </p>
             <div className="flex gap-2 flex-wrap">
               {landline ? callButton : textButton}
               {landline ? textButton : callButton}
             </div>
-            <p className="text-sm text-muted">
-              Can’t use this number?{' '}
-              <Link href={claimHelpHref(claim.business)} className={btn.link}>
-                Contact us
-              </Link>{' '}
-              if you’re not at the shop or the number is wrong.
-            </p>
+            <Link href={claimHelpHref(claim.business)} className={`${btn.link} text-sm self-start`}>
+              Can’t use this number? Contact us
+            </Link>
             {devCode && <p className="text-[13px] bg-surface rounded-xl px-4 py-2.5 font-bold">Development mode — your code is <span className="text-primary font-display text-lg">{devCode}</span></p>}
             {claim.phoneCheck.sentAt && (
               <form

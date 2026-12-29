@@ -179,6 +179,29 @@ describe('Blog, support, campaigns and account', () => {
     const mine = await request(http).get('/api/support/tickets/mine').set(as('owner')).expect(200);
     expect(mine.body[0]).toMatchObject({ _id: created.body._id, subject: 'Invoice address', businessId: { name: 'Extras Kitchen' } });
     await request(http).get(`/api/support/tickets/${created.body._id}`).set(as('owner')).expect(200);
+    expect((await request(http).get(`/api/admin/support/${created.body._id}`).set(as('moderator')).expect(200)).body.runsBusiness).toBe(true);
+  });
+
+  it('takes "Can’t use this number?" from an owner without giving them the listing', async () => {
+    const model = app.get<Model<Business>>(getModelToken(Business.name));
+    const listing = await model.create({ name: 'Extras Pizza', slug: 'extras-pizza', postcode: 'M14 5TQ', phone: '0121 496 0101', status: 'active' });
+    const ask = (topic: string) =>
+      request(http)
+        .post('/api/support/tickets')
+        .send({ name: 'Olive Owner', email: 'olive@extras.test', topic, subject: 'Claiming Extras Pizza', message: 'I can’t use the phone number on the listing.', businessId: String(listing._id) })
+        .expect(201);
+    const claim = (await ask('claim')).body;
+
+    // Admin sees which takeaway it is, and that nothing is proven yet
+    const inbox = await request(http).get('/api/admin/support?topic=claim').set(as('moderator')).expect(200);
+    expect(inbox.body.items).toEqual([expect.objectContaining({ _id: claim._id, businessId: expect.objectContaining({ name: 'Extras Pizza', slug: 'extras-pizza' }) })]);
+    const detail = await request(http).get(`/api/admin/support/${claim._id}`).set(as('moderator')).expect(200);
+    expect(detail.body).toMatchObject({ runsBusiness: false, ticket: { businessId: { slug: 'extras-pizza' } } });
+    expect(await model.findById(listing._id).lean()).toMatchObject({ verificationLevel: 0, members: [] });
+
+    // Other requests still can't name a takeaway the sender doesn't run
+    const other = await request(http).get(`/api/admin/support/${(await ask('billing')).body._id}`).set(as('moderator')).expect(200);
+    expect(other.body.ticket.businessId).toBeUndefined();
   });
 
   it('sends marketing campaigns only to people who opted in, with a working unsubscribe link', async () => {

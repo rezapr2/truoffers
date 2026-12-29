@@ -5,7 +5,7 @@ import { Model, Types } from 'mongoose';
 import { escapeRegex } from '../businesses/businesses.service';
 import { isMember } from '../common/business-access';
 import { AuthUser } from '../common/decorators';
-import { STAFF_ROLES } from '../common/enums';
+import { CLAIMABLE_BUSINESS_STATUSES, STAFF_ROLES } from '../common/enums';
 import { decryptSecret, encryptSecret, randomToken, safeEqual } from '../platform/crypto';
 import { EmailService, siteUrl } from '../platform/email.service';
 import { NotificationsService } from '../platform/notifications.service';
@@ -82,9 +82,11 @@ export class SupportService {
     if (!name || !email) throw new BadRequestException('Tell us your name and email so we can reply.');
 
     let businessId: Types.ObjectId | undefined;
-    if (input.businessId && user && Types.ObjectId.isValid(input.businessId)) {
-      const business = await this.businesses.findById(input.businessId).select('members').lean();
-      if (business && isMember(business, user.userId)) businessId = business._id;
+    if (input.businessId && Types.ObjectId.isValid(input.businessId)) {
+      const business = await this.businesses.findById(input.businessId).select('members ownerId status').lean();
+      // Someone asking to claim a listing doesn't run it yet. This only says which one they mean (see `runsBusiness`).
+      const claiming = input.topic === 'claim' && !!business && CLAIMABLE_BUSINESS_STATUSES.includes(business.status);
+      if (business && (claiming || isMember(business, user?.userId))) businessId = business._id;
     }
     const token = randomToken(24);
     const now = new Date();
@@ -183,11 +185,13 @@ export class SupportService {
       ? await this.tickets.findById(id).populate('assignedTo', 'name email').populate('businessId', 'name slug verificationLevel status').populate('messages.userId', 'name').lean()
       : null;
     if (!ticket) throw new NotFoundException('Ticket not found');
-    const [account, others] = await Promise.all([
+    const [business, account, others] = await Promise.all([
+      ticket.businessId ? this.businesses.findById(ticket.businessId).select('members ownerId').lean() : null,
       this.users.findOne({ email: ticket.email }).select('name email role status createdAt').lean(),
       this.tickets.find({ email: ticket.email, _id: { $ne: ticket._id } }).select('number subject status createdAt').sort({ createdAt: -1 }).limit(10).lean(),
     ]);
-    return { ticket, account, others };
+    // Whether the sender runs the takeaway the ticket is about: a claim request can name one that isn't theirs
+    return { ticket, runsBusiness: isMember(business, ticket.userId && String(ticket.userId)), account, others };
   }
 
   async staffReply(id: string, body: string, internal: boolean, staff: AuthUser) {

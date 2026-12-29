@@ -101,9 +101,10 @@ Where the two disagree, the MVP spec wins.
   (drafts only), confirm the account email, then add one more piece of evidence: a document (private storage), a domain email
   or website meta tag, a food hygiene (FHRS) match, or a shop-front photo with a code. A moderator
   reviews it side by side with a checklist and can approve, ask for more information (the claim
-  closes after 14 days) or reject with a reason. For a landline the main button is "Call the shop", because most
-  landlines can't get texts, and "Can't use this number? Contact us" opens the contact form with the takeaway
-  filled in. A second claim on an owned listing freezes it as a
+  closes after 14 days) or reject with a reason. For anything but a mobile the main button is "Call the shop", because
+  most landlines and 03 or 08 numbers can't get texts, and a text that fails offers the call. "Can't use this
+  number? Contact us" opens the contact form with the takeaway and its listing link filled in. The request is in
+  **Support** in the admin panel, marked as not proven to be theirs: it verifies nobody. A second claim on an owned listing freezes it as a
   dispute. Edits to the name, address, phone or order link of a verified listing wait for a
   moderator, and verification is renewed every 12 months. Verified Foodbell customers don't need the extra
   evidence or the moderator.

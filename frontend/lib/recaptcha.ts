@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 declare global {
   interface Window {
-    grecaptcha?: { render: (el: HTMLElement, options: { sitekey: string; callback: (token: string) => void; 'expired-callback'?: () => void }) => number; ready: (cb: () => void) => void };
+    grecaptcha?: { render: (el: HTMLElement, options: { sitekey: string; callback: (token: string) => void; 'expired-callback'?: () => void }) => number; reset: (id: number) => void; ready: (cb: () => void) => void };
   }
 }
 
@@ -25,12 +25,20 @@ export function useRecaptcha(siteKey: string | undefined, active = true) {
   const ref = useRef<HTMLDivElement>(null);
   const [token, setToken] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const widget = useRef<number | null>(null);
   useEffect(() => {
     if (!active || !siteKey || !ref.current || ref.current.childElementCount) return;
     const el = ref.current;
     void loadRecaptcha()
-      .then(() => window.grecaptcha?.render(el, { sitekey: siteKey, callback: setToken, 'expired-callback': () => setToken(null) }))
+      .then(() => {
+        widget.current = window.grecaptcha?.render(el, { sitekey: siteKey, callback: setToken, 'expired-callback': () => setToken(null) }) ?? null;
+      })
       .catch(() => setFailed(true));
   }, [siteKey, active]);
-  return { ref, token, failed, required: !!siteKey };
+  // Google accepts each tick once, so a form that can be sent again needs a new one
+  const reset = useCallback(() => {
+    setToken(null);
+    if (widget.current !== null) window.grecaptcha?.reset(widget.current);
+  }, []);
+  return { ref, token, failed, required: !!siteKey, reset };
 }

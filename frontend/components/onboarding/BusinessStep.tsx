@@ -27,8 +27,18 @@ const EMPTY_FORM = { name: '', postcode: '', town: '', address: '', phone: '', w
 type AddForm = typeof EMPTY_FORM & { hours?: Record<string, string> };
 
 /** Step 1: find the listing to claim, or add a takeaway that isn't listed. */
-export default function BusinessStep({ initialQuery = '', onChoose }: { initialQuery?: string; onChoose: (choice: BusinessChoice) => Promise<void> }) {
-  const [mode, setMode] = useState<'search' | 'add'>('search');
+export default function BusinessStep({
+  initialQuery = '',
+  adding,
+  onAdding,
+  onChoose,
+}: {
+  initialQuery?: string;
+  /** Showing the form for a takeaway that isn't listed. The page's title follows it. */
+  adding: boolean;
+  onAdding: (adding: boolean) => void;
+  onChoose: (choice: BusinessChoice) => Promise<void>;
+}) {
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<Business[] | null>(null);
   const [confirm, setConfirm] = useState<Business | null>(null);
@@ -74,7 +84,7 @@ export default function BusinessStep({ initialQuery = '', onChoose }: { initialQ
     }
   }
 
-  if (mode === 'add') return <AddBusinessForm onBack={() => setMode('search')} onChoose={onChoose} onPickExisting={choose} />;
+  if (adding) return <AddBusinessForm onBack={() => onAdding(false)} onChoose={onChoose} onPickExisting={choose} />;
 
   return (
     <div className="flex flex-col gap-5">
@@ -156,7 +166,7 @@ export default function BusinessStep({ initialQuery = '', onChoose }: { initialQ
           <div className="font-extrabold">Can’t find your takeaway?</div>
           <div className="text-sm text-muted">Add it in two minutes. It stays hidden until we’ve checked it.</div>
         </div>
-        <button onClick={() => setMode('add')} className={`${btn.secondary} flex-none`}>
+        <button onClick={() => onAdding(true)} className={`${btn.secondary} flex-none`}>
           <PlusIcon className="w-4 h-4" /> Add your takeaway
         </button>
       </Card>

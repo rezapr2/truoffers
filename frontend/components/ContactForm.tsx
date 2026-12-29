@@ -26,6 +26,7 @@ export default function ContactForm({
   compact,
   initial,
 }: {
+  /** The takeaway it is about. For a claim it needn't be theirs yet. */
   businessId?: string;
   onSent?: (ticket: { _id: string; number: string; link: string }) => void;
   compact?: boolean;
@@ -34,7 +35,7 @@ export default function ContactForm({
 }) {
   const { user } = useAuth();
   const site = useSite();
-  const { ref: captchaRef, token: captchaToken, failed: captchaFailed, required: captchaRequired } = useRecaptcha(user ? undefined : site?.recaptchaSiteKey);
+  const { ref: captchaRef, token: captchaToken, failed: captchaFailed, required: captchaRequired, reset: resetCaptcha } = useRecaptcha(user ? undefined : site?.recaptchaSiteKey);
   const [form, setForm] = useState({ name: '', email: '', topic: businessId ? 'listing' : 'account', subject: '', message: '', ...initial });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,6 +55,7 @@ export default function ContactForm({
       onSent?.(ticket);
     } catch (err) {
       setError(errorMessage(err));
+      resetCaptcha();
     } finally {
       setBusy(false);
     }
@@ -95,7 +97,7 @@ export default function ContactForm({
         <input className={inputClass} required minLength={3} maxLength={150} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
       </Field>
       <Field label="Message" hint="Include the takeaway or offer name if it’s about one." required>
-        <textarea className={inputClass} required minLength={10} rows={compact ? 4 : 6} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} />
+        <textarea className={inputClass} required minLength={10} rows={compact ? 4 : initial ? 9 : 6} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} />
       </Field>
       {captchaRequired && <div ref={captchaRef} />}
       {captchaFailed && <Alert tone="danger">Could not load the robot check. Please try again later.</Alert>}

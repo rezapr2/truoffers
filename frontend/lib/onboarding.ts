@@ -1,5 +1,7 @@
 'use client';
 
+import { ApiError } from './api';
+
 /** Business sign-up (/claim-your-business): what the API returns for a sign-up in progress. */
 export type OnboardingStep = 'business' | 'phone' | 'account' | 'plan' | 'done';
 
@@ -43,10 +45,20 @@ export interface OnboardingView {
 export const FOODBELL_VERIFIED = 'Since you are already a verified Foodbell user, your verification is complete.';
 
 /** The contact form, filled in for an owner who can't answer the phone number on the listing. */
-export function claimHelpHref(takeaway?: { name: string; postcode?: string } | null): string {
+export function claimHelpHref(takeaway?: { _id?: string; slug?: string; name: string; postcode?: string } | null): string {
+  const params = new URLSearchParams({ topic: 'claim' });
   const name = [takeaway?.name, takeaway?.postcode].filter(Boolean).join(', ');
-  return `/contact?topic=claim${name ? `&takeaway=${encodeURIComponent(name)}` : ''}`;
+  if (name) params.set('takeaway', name);
+  // Not for a takeaway being added: it has no listing yet
+  if (takeaway?._id && takeaway.slug) {
+    params.set('business', takeaway._id);
+    params.set('listing', takeaway.slug);
+  }
+  return `/contact?${params}`;
 }
+
+/** The text with the code didn't go out, but a call to the same number can still work. */
+export const shouldOfferCall = (err: unknown) => err instanceof ApiError && ['landline', 'text_failed'].includes(err.code ?? '');
 
 export const ONBOARDING_STEPS: { key: Exclude<OnboardingStep, 'done'>; label: string }[] = [
   { key: 'business', label: 'Your takeaway' },

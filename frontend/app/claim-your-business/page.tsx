@@ -30,6 +30,8 @@ function OnboardingInner() {
   const [view, setView] = useState<OnboardingView | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [changing, setChanging] = useState(false);
+  // Filling in the form for a takeaway that isn't listed
+  const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [account, setAccount] = useState<{ email: string; devVerifyUrl?: string } | null>(null);
@@ -55,6 +57,7 @@ function OnboardingInner() {
         setView(started);
       }
       setChanging(false);
+      setAdding(false);
       track('claim_start', { businessId: 'businessId' in choice ? choice.businessId : undefined, metadata: { via: 'onboarding', kind: viaFoodbell ? 'foodbell' : 'businessId' in choice ? 'existing' : 'new' } });
     },
     [token],
@@ -121,14 +124,13 @@ function OnboardingInner() {
   if (!loaded) return <Spinner />;
 
   const step = changing || !view ? 'business' : view.step;
-  const claiming = step !== 'business' && view?.business && !view.business.isNew ? view.business.name : null;
-  // A link from a listing or an invitation is about to choose the takeaway
-  const arriving = step === 'business' && !changing && (params.get('business') || params.get('invite'));
+  const chosen = step === 'business' ? null : view?.business;
+  const title = chosen && !chosen.isNew ? `Claim ${chosen.name}` : chosen || (step === 'business' && adding) ? 'Add your takeaway to TruOffers' : 'Claim or add your takeaway';
 
   return (
     <div className="mx-auto w-full max-w-3xl px-5 py-10 md:py-14">
       <h1 className="font-display text-3xl md:text-4xl font-extrabold tracking-tight wrap-anywhere">
-        {claiming ? `Claim ${claiming}` : arriving ? 'Claim your takeaway' : 'Add your takeaway to TruOffers'}
+        {title}
       </h1>
       <p className="text-muted font-semibold mt-1.5 mb-8">Free to join. Verified takeaways get the ✓ badge, live offers and customers nearby.</p>
 
@@ -142,7 +144,7 @@ function OnboardingInner() {
       )}
 
       <div className="bg-card border border-line rounded-3xl p-5 sm:p-7 md:p-8">
-        {step === 'business' && <BusinessStep initialQuery={params.get('name') ?? ''} onChoose={choose} />}
+        {step === 'business' && <BusinessStep initialQuery={params.get('name') ?? ''} adding={adding} onAdding={setAdding} onChoose={choose} />}
         {step === 'phone' && token && view && <PhoneStep token={token} view={view} onView={setView} onChangeBusiness={() => setChanging(true)} />}
         {step === 'account' && token && view && (
           <AccountStep
@@ -171,7 +173,7 @@ function OnboardingInner() {
         </p>
       )}
       {step === 'business' && changing && (
-        <button type="button" onClick={() => setChanging(false)} className={`${btn.link} text-sm mt-5`}>
+        <button type="button" onClick={() => { setChanging(false); setAdding(false); }} className={`${btn.link} text-sm mt-5`}>
           ← Back to the phone check
         </button>
       )}

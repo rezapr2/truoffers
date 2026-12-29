@@ -33,6 +33,8 @@ interface TicketDetail {
     businessId?: { _id: string; name: string; slug: string; verificationLevel: number; status: string };
     assignedTo?: { _id: string; name: string; email: string };
   };
+  /** The sender runs the takeaway the ticket is about. */
+  runsBusiness: boolean;
   account?: { _id: string; name: string; email: string; role: string; status: string; createdAt: string } | null;
   others: { _id: string; number: string; subject: string; status: string; createdAt: string }[];
 }
@@ -163,7 +165,11 @@ function TicketDrawer({ id, onClose, onChanged }: { id: string; onClose: () => v
                   <Link href={`/admin/businesses?open=${t.businessId._id}`} className="text-primary">
                     {t.businessId.name}
                   </Link>{' '}
-                  · level {t.businessId.verificationLevel}
+                  · level {t.businessId.verificationLevel} ·{' '}
+                  <a href={`/takeaway/${t.businessId.slug}`} target="_blank" rel="noopener" className="text-primary">
+                    See the listing
+                  </a>
+                  {!data.runsBusiness && <div className="text-danger font-bold">Not proven to be theirs. Ask for evidence before you change the phone number or who runs it.</div>}
                 </Detail>
               )}
               <Detail label="Other requests">

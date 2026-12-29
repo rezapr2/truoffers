@@ -25,8 +25,14 @@ describe('business identity normalisation', () => {
   it.each([
     ['0121 496 0101', false],
     ['020 7946 0958', false],
+    ['01214960101', false],
+    ['+441214960101', false],
+    ['+44 (0)121 496 0101', false],
     ['0330 123 4567', false],
+    ['0800 123 4567', false],
+    ['0845 123 4567', false],
     ['07400 123456', true],
+    ['+447400123456', true],
     ['+44 7911 123456', true],
     ['07624 123456', true],
   ])('knows whether %s can get a text', (raw, expected) => {

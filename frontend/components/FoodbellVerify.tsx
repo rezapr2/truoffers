@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useApi } from '@/lib/hooks';
+import { shouldOfferCall } from '@/lib/onboarding';
 import type { ClaimView } from './ClaimWorkspace';
 import CodeInput from './CodeInput';
 import { Alert, btn, Card } from './ui';
@@ -21,11 +22,13 @@ export default function FoodbellVerify({ claimId, onVerified }: { claimId: strin
   const [devCode, setDevCode] = useState<string | null>(null);
   const [busy, setBusy] = useState<'sms' | 'call' | 'verify' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [offerCall, setOfferCall] = useState(false);
   if (!data?.available) return null;
 
   async function send(channel: 'sms' | 'call') {
     setBusy(channel);
     setError(null);
+    setOfferCall(false);
     try {
       const res = await api<{ devCode?: string }>(`/claims/${claimId}/foodbell/send`, { method: 'POST', body: JSON.stringify({ channel }) });
       setDevCode(res.devCode ?? null);
@@ -33,6 +36,7 @@ export default function FoodbellVerify({ claimId, onVerified }: { claimId: strin
       setSent(channel);
     } catch (err) {
       setError(errorMessage(err));
+      setOfferCall(channel === 'sms' && shouldOfferCall(err));
     } finally {
       setBusy(null);
     }
@@ -42,6 +46,7 @@ export default function FoodbellVerify({ claimId, onVerified }: { claimId: strin
     e.preventDefault();
     setBusy('verify');
     setError(null);
+    setOfferCall(false);
     try {
       const claim = await api<ClaimView>(`/claims/${claimId}/foodbell/verify`, { method: 'POST', body: JSON.stringify({ code }) });
       if (claim.status === 'approved') track('claim_complete', { businessId: claim.business._id, metadata: { via: 'foodbell' } });
@@ -75,7 +80,20 @@ export default function FoodbellVerify({ claimId, onVerified }: { claimId: strin
           {data.storeName} is a verified Foodbell store. Enter the code we {landline ? 'read out when we call' : 'send to'} the number Foodbell has for you, <strong>{data.phoneHint}</strong>, and your verification is complete. You can skip the steps below.
         </p>
       </div>
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error && (
+        <Alert
+          tone="danger"
+          action={
+            offerCall && (
+              <button type="button" className={btn.small} disabled={!!busy} onClick={() => send('call')}>
+                Call me
+              </button>
+            )
+          }
+        >
+          {error}
+        </Alert>
+      )}
       <div className="flex gap-2 flex-wrap">
         {landline ? [callButton, textButton] : [textButton, callButton]}
       </div>

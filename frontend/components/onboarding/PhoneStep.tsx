@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, errorMessage } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth-context';
-import { claimHelpHref, type OnboardingView } from '@/lib/onboarding';
+import { claimHelpHref, shouldOfferCall, type OnboardingView } from '@/lib/onboarding';
 import { useRecaptcha } from '@/lib/recaptcha';
 import { useSite } from '@/lib/site';
 import CodeInput from '../CodeInput';
@@ -29,12 +29,13 @@ export default function PhoneStep({
 }) {
   const { user } = useAuth();
   const site = useSite();
-  const { ref: captchaRef, token: captchaToken, failed: captchaFailed, required: captchaRequired } = useRecaptcha(user ? undefined : site?.recaptchaSiteKey);
+  const { ref: captchaRef, token: captchaToken, failed: captchaFailed, required: captchaRequired, reset: resetCaptcha } = useRecaptcha(user ? undefined : site?.recaptchaSiteKey);
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState<string | null>(null);
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [offerCall, setOfferCall] = useState(false);
   const check = view.phoneCheck;
   const business = view.business;
   const [useShop, setUseShop] = useState(view.codeTo === 'shop');
@@ -53,6 +54,7 @@ export default function PhoneStep({
   async function send(channel: 'sms' | 'call') {
     setBusy(channel);
     setError(null);
+    setOfferCall(false);
     try {
       const res = await api<{ devCode?: string }>(`/onboarding/${token}/phone/send`, {
         method: 'POST',
@@ -64,8 +66,10 @@ export default function PhoneStep({
       onView(await api<OnboardingView>(`/onboarding/${token}`));
     } catch (err) {
       setError(errorMessage(err));
+      setOfferCall(channel === 'sms' && shouldOfferCall(err));
     } finally {
       setBusy(null);
+      resetCaptcha();
     }
   }
 
@@ -73,6 +77,7 @@ export default function PhoneStep({
     e.preventDefault();
     setBusy('verify');
     setError(null);
+    setOfferCall(false);
     try {
       const next = await api<OnboardingView>(`/onboarding/${token}/phone/verify`, { method: 'POST', body: JSON.stringify({ code }) });
       track('claim_start', { businessId: business?._id, metadata: { step: 'phone_verified', via: 'onboarding' } });
@@ -86,7 +91,7 @@ export default function PhoneStep({
     }
   }
 
-  const needsCaptcha = captchaRequired && !captchaToken && !sent;
+  const needsCaptcha = captchaRequired && !captchaToken;
   const cannotSend = !!busy || wait > 0 || check.sendsLeft < 1 || needsCaptcha;
   const callAgain = sent && check.channel === 'call';
   const textButton = (
@@ -95,10 +100,11 @@ export default function PhoneStep({
       {busy === 'sms' ? 'Sending…' : landline ? 'Try a text instead' : sent ? 'Text me a new code' : 'Text me a code'}
     </button>
   );
+  const whom = foodbell ? 'me' : 'the shop';
   const callButton = (
     <button type="button" className={landline ? btn.primary : btn.secondary} disabled={cannotSend} onClick={() => send('call')}>
       {landline && <PhoneIcon className="w-4 h-4" />}
-      {busy === 'call' ? 'Calling…' : `Call ${foodbell ? 'me' : 'the shop'}${landline ? (callAgain ? ' again' : '') : ' instead'}`}
+      {busy === 'call' ? 'Calling…' : `Call ${whom}${landline ? (callAgain ? ' again' : '') : ' instead'}`}
     </button>
   );
 
@@ -137,10 +143,23 @@ export default function PhoneStep({
         <Alert tone="warning">Someone already runs this listing. If you prove the phone line, our team reviews who runs it and both of you are told.</Alert>
       )}
 
-      {error && <Alert tone="danger">{error}</Alert>}
+      {error && (
+        <Alert
+          tone="danger"
+          action={
+            offerCall && (
+              <button type="button" className={btn.small} disabled={cannotSend} onClick={() => send('call')}>
+                <PhoneIcon className="w-4 h-4" /> Call {whom}
+              </button>
+            )
+          }
+        >
+          {error}
+        </Alert>
+      )}
       {devCode && <Alert tone="info">Development only: the code is {devCode}</Alert>}
 
-      {!sent && captchaRequired && <div ref={captchaRef} />}
+      {captchaRequired && <div ref={captchaRef} />}
       {captchaFailed && <Alert tone="warning">The robot check didn’t load. Refresh the page and try again.</Alert>}
 
       <div className="flex gap-3 flex-wrap">
@@ -149,7 +168,11 @@ export default function PhoneStep({
         {wait > 0 && <span className="self-center text-[13px] text-muted">You can ask again in {wait}s</span>}
       </div>
 
-      {landline && <p className="text-[13px] text-muted -mt-2">This is a landline, and many landlines can’t get texts.</p>}
+      {landline && <p className="text-[13px] text-muted -mt-2">Many landlines and 03 or 08 numbers can’t get texts, so a call works best.</p>}
+
+      <Link href={claimHelpHref(business)} className={`${btn.link} text-sm self-start`}>
+        Can’t use this number? Contact us
+      </Link>
 
       {view.foodbell && (useShop || check.phoneHint) && (
         <button
@@ -184,14 +207,6 @@ export default function PhoneStep({
           </div>
         </form>
       )}
-
-      <p className="text-sm text-muted">
-        Can’t use this number?{' '}
-        <Link href={claimHelpHref(business)} className={btn.link}>
-          Contact us
-        </Link>{' '}
-        if you’re not at the shop or the number is wrong.
-      </p>
     </div>
   );
 }
