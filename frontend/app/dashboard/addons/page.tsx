@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { Alert, btn, Card, EmptyState, Feedback, Field, inputClass, Modal, SectionTitle, Spinner, StatusPill, Tag } from '@/components/ui';
-import { addonStatus, type AddonOrder, type AddonPrice, type AddonProduct, type AddonsOverview, type AlertReach, type OrderingNeed } from '@/lib/addons';
+import { addonStatus, isContent, priceLabel, type AddonOrder, type AddonProduct, type AddonsOverview, type AlertReach, type OrderingNeed } from '@/lib/addons';
 import { api } from '@/lib/api';
 import { useBusiness } from '@/lib/business-context';
 import { ukDateInputValue, ukDateTime, ukTimeInputValue } from '@/lib/dates';
@@ -19,7 +19,6 @@ interface Ordered {
 
 type Order = (body: Record<string, unknown>, done: string) => Promise<boolean>;
 
-const priceLabel = (price: AddonPrice) => (price.inclusive ? `${money(price.total)} including VAT` : `${money(price.amount)}${price.vat ? ' + VAT' : ''}`);
 const PER: Record<string, string> = { alert: 'each', 'one-off': 'one-off', month: 'a month' };
 const hour = (h: number) => `${h > 12 ? h - 12 : h}${h < 12 ? 'am' : 'pm'}`;
 
@@ -27,8 +26,6 @@ const hour = (h: number) => `${h > 12 ? h - 12 : h}${h < 12 ? 'am' : 'pm'}`;
 const BRIEFS: Partial<Record<AddonProduct['key'], { label: string; placeholder: string }>> = {
   ordering_website: { label: 'Anything we should know? (optional)', placeholder: 'For example, how you take orders now' },
   done_for_you: { label: 'What should we add?', placeholder: 'Where to find your menu and photos, and the offers you’d like to start with' },
-  social_post: { label: 'What should the post be about?', placeholder: 'For example, our new burger, or 20% off on Tuesdays' },
-  promo_video: { label: 'What should the video show?', placeholder: 'For example, our wood-fired pizzas and the Tuesday deal' },
 };
 
 /** Where the form starts: straight away, unless it's too late or too early to send now; and today at 5pm, or tomorrow once that's gone. */
@@ -211,11 +208,9 @@ function AddonCard({ product, need, locked, onOrder }: { product: AddonProduct; 
 /** The few details the team needs, then payment (or, for an enquiry, just the request). */
 function OrderModal({ product, data, order, busy, error, onClose }: { product: AddonProduct; data: AddonsOverview; order: Order; busy: boolean; error: string | null; onClose: () => void }) {
   const [brief, setBrief] = useState('');
-  const [offerId, setOfferId] = useState('');
   const [phone, setPhone] = useState(data.business.phone ?? '');
   const enquiry = product.kind === 'enquiry';
   const ask = BRIEFS[product.key];
-  const aboutDeal = product.key === 'social_post' || product.key === 'promo_video';
 
   return (
     <Modal
@@ -230,10 +225,10 @@ function OrderModal({ product, data, order, busy, error, onClose }: { product: A
           <button
             type="button"
             className={btn.primary}
-            disabled={busy || (!enquiry && !brief.trim() && !offerId)}
+            disabled={busy || (!enquiry && !brief.trim())}
             onClick={async () => {
               const ok = await order(
-                { productKey: product.key, brief: brief || undefined, contactPhone: phone || undefined, offerId: offerId || undefined },
+                { productKey: product.key, brief: brief || undefined, contactPhone: phone || undefined },
                 enquiry ? 'Thank you. Our team will call you about your ordering website.' : 'Thank you. Our team will start on it and be in touch if they need anything.',
               );
               if (ok) onClose();
@@ -249,18 +244,6 @@ function OrderModal({ product, data, order, busy, error, onClose }: { product: A
           {product.description}
           {enquiry && ` It costs ${priceLabel(product.price)} ${PER[product.per] ?? product.per}. You pay nothing now: we call you to talk it through first.`}
         </p>
-        {aboutDeal && data.offers.length > 0 && (
-          <Field label="About one of your deals? (optional)">
-            <select className={inputClass} value={offerId} onChange={(e) => setOfferId(e.target.value)}>
-              <option value="">No, something else</option>
-              {data.offers.map((o) => (
-                <option key={o._id} value={o._id}>
-                  {o.title}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
         {ask && (
           <Field label={ask.label}>
             <textarea className={`${inputClass} min-h-28`} maxLength={1000} placeholder={ask.placeholder} value={brief} onChange={(e) => setBrief(e.target.value)} />
@@ -332,7 +315,11 @@ function OrderRow({ item, onCancel, busy }: { item: AddonOrder; onCancel: () => 
       details={[date(item.createdAt)]}
       status={<StatusPill status={status} label={label} />}
       action={
-        item.status === 'done' && item.resultUrl ? (
+        isContent(item.productKey) ? (
+          <Link href={`/dashboard/addons/orders/${item._id}`} className={item.review === 'waiting' ? btn.smallPrimary : btn.small}>
+            {item.review === 'waiting' ? 'Check it' : 'Open'}
+          </Link>
+        ) : item.status === 'done' && item.resultUrl ? (
           <a href={item.resultUrl} target="_blank" rel="noopener noreferrer" className={btn.small}>
             Open
           </a>
@@ -349,6 +336,7 @@ function OrderRow({ item, onCancel, busy }: { item: AddonOrder; onCancel: () => 
 function Addons() {
   const { business } = useBusiness();
   const params = useSearchParams();
+  const router = useRouter();
   const { data, error, reload } = useApi<AddonsOverview>(business ? `/businesses/${business._id}/addons` : null);
   const action = useAction();
   const [ordering, setOrdering] = useState<AddonProduct | null>(null);
@@ -412,6 +400,7 @@ function Addons() {
                   need={p.key === 'ordering_website' ? data.ordering : null}
                   locked={!data.business.verified}
                   onOrder={() => {
+                    if (isContent(p.key)) return router.push(`/dashboard/addons/content?product=${p.key}`);
                     action.setError(null);
                     setOrdering(p);
                   }}

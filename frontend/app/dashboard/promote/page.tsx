@@ -10,6 +10,7 @@ import { ukDate, ukDateInputValue } from '@/lib/dates';
 import { date, humanise, money } from '@/lib/format';
 import type { Boost, BoostPlace, Category, Offer, PromotionBooking, PromotionProduct } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, SectionTitle, Spinner, StatusPill, Toggle } from '@/components/ui';
+import ContentProducts from '../_components/ContentProducts';
 import PlacementPreview from '../_components/PlacementPreview';
 import { DashboardPage, List, ListRow, OwnerOnly } from '../_components/shared';
 
@@ -313,6 +314,10 @@ function PromoteInner() {
               </Card>
             )
           )}
+
+          <ContentProducts offerId={offerId || undefined} title="Get content made for you">
+            Our team makes it from your photos, about the offer you choose. Post it on your own pages, or send it to your customers.
+          </ContentProducts>
 
           <section>
             <SectionTitle>Your promotions</SectionTitle>

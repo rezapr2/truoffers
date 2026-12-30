@@ -11,12 +11,14 @@ import { systemResolver } from '../scraper/safety/pinned-lookup';
 import { networkPolicyFromEnv } from '../scraper/safety/fixture-hosts';
 import { SafeFetchService } from '../scraper/safety/safe-fetch.service';
 import { HOST_RESOLVER, NETWORK_POLICY } from '../scraper/scraper.tokens';
-import { AddonKey, AddonOrder, AddonOrderSchema, AddonOrderStatus, AddonProduct, AddonProductSchema } from '../schemas/addon.schema';
+import { AddonFile, AddonFileSchema, AddonKey, AddonOrder, AddonOrderSchema, AddonOrderStatus, AddonProduct, AddonProductSchema } from '../schemas/addon.schema';
 import { AnalyticsEvent, AnalyticsEventSchema } from '../schemas/analytics-event.schema';
 import { Offer, OfferSchema } from '../schemas/offer.schema';
 import { Payment, PaymentSchema } from '../schemas/payment.schema';
 import { AddonsAdminService } from './addons-admin.service';
 import { AddonsService } from './addons.service';
+import { AddonFilesController, AdminContentController, BusinessContentController, ContentOrdersController } from './content-orders.controller';
+import { ContentOrdersService, MAX_PHOTOS } from './content-orders.service';
 import { LocalDealsService } from './local-deals.service';
 import { OrderLinksService } from './order-links.service';
 
@@ -27,6 +29,10 @@ class OrderDto {
   @IsOptional() @Matches(OUTWARD_CODE, { message: 'Choose an area to send it to' }) area?: string;
   @IsOptional() @IsString() @MaxLength(1000) brief?: string;
   @IsOptional() @IsString() @MaxLength(30) contactPhone?: string;
+  // The rest is for posts and videos
+  @IsOptional() @IsMongoId() logoId?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_PHOTOS) @IsMongoId({ each: true }) photoIds?: string[];
+  @IsOptional() @IsBoolean() rights?: boolean;
 }
 
 class ReachQuery {
@@ -39,7 +45,9 @@ class AddonProductDto {
   @IsOptional() @IsString() @MaxLength(300) description?: string;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.5) @Max(10_000) price?: number;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) cost?: number | null;
-  // The rest is for the alert
+  // Posts and videos
+  @IsOptional() @IsInt() @Min(1) @Max(60) deliveryDays?: number;
+  // The rest is for the alert; the test takeaways are for posts and videos too
   @IsOptional() @IsInt() @Min(1) @Max(10_000) minReach?: number;
   @IsOptional() @IsBoolean() approvalRequired?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(MAX_DEALS_PER_WEEK) perWeek?: number;
@@ -98,6 +106,11 @@ export class AddonOrdersController {
   cancel(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.service.withdraw(id, user);
   }
+
+  @Post(':id/pay')
+  pay(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.service.resumePayment(id, user);
+  }
 }
 
 @Controller('admin/addons')
@@ -155,7 +168,7 @@ export class AdminAddonsController {
   }
 }
 
-/** Alerts go out at their time, unpaid orders are let go, refunds that failed are tried again, order links are checked. */
+/** Alerts go out at their time, unpaid orders and unused photos are let go, failed refunds are tried again, order links are checked. */
 @Injectable()
 export class AddonsJobs {
   private readonly logger = new Logger(AddonsJobs.name);
@@ -164,6 +177,7 @@ export class AddonsJobs {
     private readonly addons: AddonsService,
     private readonly deals: LocalDealsService,
     private readonly links: OrderLinksService,
+    private readonly content: ContentOrdersService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
@@ -177,6 +191,7 @@ export class AddonsJobs {
     if (process.env.NODE_ENV === 'test') return;
     await this.addons.releaseUnpaid();
     await this.addons.retryRefunds();
+    await this.content.removeUnused();
     await this.deals.locateMissing();
   }
 
@@ -194,15 +209,17 @@ export class AddonsJobs {
     MongooseModule.forFeature([
       { name: AddonProduct.name, schema: AddonProductSchema },
       { name: AddonOrder.name, schema: AddonOrderSchema },
+      { name: AddonFile.name, schema: AddonFileSchema },
       { name: Offer.name, schema: OfferSchema },
       { name: Payment.name, schema: PaymentSchema },
       { name: AnalyticsEvent.name, schema: AnalyticsEventSchema },
     ]),
   ],
-  controllers: [BusinessAddonsController, AddonOrdersController, AdminAddonsController],
+  controllers: [BusinessAddonsController, BusinessContentController, AddonOrdersController, ContentOrdersController, AdminAddonsController, AdminContentController, AddonFilesController],
   providers: [
     AddonsService,
     AddonsAdminService,
+    ContentOrdersService,
     LocalDealsService,
     OrderLinksService,
     AddonsJobs,

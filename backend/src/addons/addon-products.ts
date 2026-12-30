@@ -3,7 +3,7 @@ import { AddonKey, AddonProduct } from '../schemas/addon.schema';
 
 /**
  * What a fresh database starts with. Prices, costs and what is on sale are edited in /admin/addons after that, and the
- * alert in /admin/promotions, where it stays off sale until an admin switches it on.
+ * alert in /admin/promotions. The alert, the post and the video stay off sale until an admin switches them on.
  */
 export const DEFAULT_ADDON_PRODUCTS: AddonProduct[] = [
   {
@@ -39,24 +39,33 @@ export const DEFAULT_ADDON_PRODUCTS: AddonProduct[] = [
     active: true,
     sortOrder: 2,
   },
+  // Off sale until an admin has set a delivery time and Stripe takes real payments
   {
     key: AddonKey.SOCIAL_POST,
     kind: 'service',
-    name: 'Social media post',
-    description: 'A post about your takeaway or one of your deals, ready to share on Facebook and Instagram.',
+    name: 'Social post',
+    description: 'A post about one of your offers, made from your photos and ready to share on Facebook and Instagram.',
     price: 29,
     per: 'one-off',
-    active: true,
+    testBusinessIds: [],
+    active: false,
     sortOrder: 3,
   },
   {
     key: AddonKey.PROMO_VIDEO,
     kind: 'service',
-    name: 'Promo video',
-    description: 'A short video of your food and your deal, ready to share on TikTok, Instagram and Facebook.',
+    name: 'Short promo video',
+    description: 'A short video of your food and your offer, made from your photos and ready to share on TikTok, Instagram and Facebook.',
     price: 79,
     per: 'one-off',
-    active: true,
+    testBusinessIds: [],
+    active: false,
     sortOrder: 4,
   },
 ];
+
+/** What the post and the video were called, and described as, before they had their own order form (December 2026). */
+export const FIRST_CONTENT_WORDING: Partial<Record<AddonKey, { name: string; description: string }>> = {
+  [AddonKey.SOCIAL_POST]: { name: 'Social media post', description: 'A post about your takeaway or one of your deals, ready to share on Facebook and Instagram.' },
+  [AddonKey.PROMO_VIDEO]: { name: 'Promo video', description: 'A short video of your food and your deal, ready to share on TikTok, Instagram and Facebook.' },
+};

@@ -9,7 +9,7 @@ import { can, useAuth } from '@/lib/auth-context';
 import { dateTime, money, plural } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
 import { ListToolbar, qs, Table, Td, Th } from '../_components/admin-ui';
-import { TakeawayPicker } from './Boosts';
+import TestTakeaways, { type TestTakeaway } from '../_components/TestTakeaways';
 
 /** The quiet-day alert as the Promotions page edits it. It is an add-on (backend src/addons), not a booked promotion. */
 interface AlertProduct {
@@ -19,7 +19,7 @@ interface AlertProduct {
   minReach?: number;
   perWeek?: number;
   approvalRequired?: boolean;
-  testBusinessIds?: { _id: string; name: string; verificationLevel?: number }[];
+  testBusinessIds?: TestTakeaway[];
   active: boolean;
 }
 interface AlertSettings {
@@ -68,7 +68,6 @@ function AlertProductForm({ settings: { product, stripe }, manage, onSaved }: { 
     active: product.active,
   };
   const [form, setForm] = useState(saved);
-  const [adding, setAdding] = useState(false);
   const action = useAction();
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
@@ -121,23 +120,9 @@ function AlertProductForm({ settings: { product, stripe }, manage, onSaved }: { 
               : `${stripe === 'test' ? 'Stripe is on a test key. Connect a live key' : 'Connect Stripe'} in Settings before this goes on sale.`
           }
         />
-        <div>
-          <div className="text-sm font-extrabold">Test takeaways</div>
-          <p className="text-[12.5px] text-muted mt-0.5 mb-2">
-            They can book, send and see results even while this is off sale. {stripe === 'test' ? 'They pay with a Stripe test card.' : 'They pay nothing.'} Only their own team and our staff who turned on deal alerts get anything, never a customer.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {form.testers.map((b) => (
-              <button key={b._id} type="button" className={btn.small} aria-label={`Remove ${b.name}`} onClick={() => set({ testers: form.testers.filter((t) => t._id !== b._id) })}>
-                {b.name} ✕
-              </button>
-            ))}
-            <button type="button" className={btn.small} onClick={() => setAdding(true)}>
-              + Add a takeaway
-            </button>
-          </div>
-          {form.testers.some((b) => (b.verificationLevel ?? 2) < 2) && <p className="text-[12.5px] font-bold text-danger mt-2">A test takeaway has to be verified too.</p>}
-        </div>
+        <TestTakeaways value={form.testers} onChange={(testers) => set({ testers })}>
+          They can book, send and see results even while this is off sale. {stripe === 'test' ? 'They pay with a Stripe test card.' : 'They pay nothing.'} Only their own team and our staff who turned on deal alerts get anything, never a customer.
+        </TestTakeaways>
       </fieldset>
       <Feedback error={action.error} notice={action.notice} className="mt-4" />
       {manage && (
@@ -145,14 +130,6 @@ function AlertProductForm({ settings: { product, stripe }, manage, onSaved }: { 
           Save
         </button>
       )}
-      <Modal open={adding} onClose={() => setAdding(false)} title="Add a test takeaway">
-        <TakeawayPicker
-          onPick={(b) => {
-            if (!form.testers.some((t) => t._id === b._id)) set({ testers: [...form.testers, { _id: b._id, name: b.name }] });
-            setAdding(false);
-          }}
-        />
-      </Modal>
     </Card>
   );
 }

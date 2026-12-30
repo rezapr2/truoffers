@@ -351,7 +351,9 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
       await reload();
       const status = res.decision.status;
       const tab = status === 'active' ? 'live' : status;
-      router.push(`/dashboard/offers?tab=${tab === 'hidden_by_reports' ? 'hidden' : tab}`);
+      // Just posted: My offers suggests a post or video about it
+      const posted = submit && (!offer || ['draft', 'rejected'].includes(offer.status)) && ['active', 'scheduled', 'pending'].includes(status);
+      router.push(`/dashboard/offers?tab=${tab === 'hidden_by_reports' ? 'hidden' : tab}${posted ? `&posted=${res.offer._id}` : ''}`);
     } catch (err) {
       setError(err as Error);
     } finally {

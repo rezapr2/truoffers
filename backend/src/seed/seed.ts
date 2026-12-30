@@ -39,7 +39,7 @@ async function main() {
   const collections = [
     'users', 'businesses', 'offers', 'categories', 'claims', 'claimdocuments', 'menuitems', 'suppliers', 'leads',
     'plans', 'subscriptions', 'payments', 'coupons', 'stripeevents', 'analyticsevents', 'redemptions', 'promotions', 'boosts',
-    'promotionproducts', 'addonproducts', 'addonorders', 'reports', 'reportcases', 'businessstrikes', 'reportblocks', 'notifications', 'emaillogs',
+    'promotionproducts', 'addonproducts', 'addonorders', 'addonfiles', 'reports', 'reportcases', 'businessstrikes', 'reportblocks', 'notifications', 'emaillogs',
     'emailtemplates', 'sitesettings', 'sitecontents', 'helppages', 'areas', 'offertypes', 'businessinvites',
     'businesschangerequests', 'loginevents', 'migrations', 'wallets', 'wallettransactions',
     'blogposts', 'supporttickets', 'campaigns', 'counters',

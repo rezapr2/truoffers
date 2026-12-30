@@ -11,6 +11,7 @@ import type { RevisionValue } from '@/lib/scraper-types';
 import { isMirrored, type Offer, type OfferSource } from '@/lib/types';
 import { Alert, btn, EmptyState, Feedback, Spinner, StatusPill, Tabs } from '@/components/ui';
 import { MoreIcon, PlusIcon } from '@/components/icons';
+import ContentProducts from '../_components/ContentProducts';
 import { DashboardPage, PlanUsage } from '../_components/shared';
 import { flagText, OFFER_TYPE_LABELS, offerSummary, REJECT_REASON_LABELS, REVISION_FIELD_LABELS, revisionText } from '../_components/offer-meta';
 
@@ -243,6 +244,9 @@ function OffersInner() {
   const { data, reload } = useApi<{ offers: Offer[]; counts: Record<string, number> }>(business ? `/businesses/${business._id}/offers/manage?tab=${tab}` : null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The offer they have just posted, here or in the editor
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const posted = submitted ?? params.get('posted');
 
   const refresh = useCallback(async () => {
     await reload();
@@ -267,6 +271,7 @@ function OffersInner() {
       } else if (action === 'submit') {
         const res = await api<{ decision: { status: string } }>(`/offers/${offer._id}/submit`, { method: 'POST' });
         setNotice(res.decision.status === 'active' ? 'Your offer is live.' : res.decision.status === 'draft' ? 'Saved. It goes live once your business is verified.' : 'Sent for review. We’ll let you know when it’s approved.');
+        setSubmitted(res.decision.status === 'draft' ? null : offer._id);
       } else {
         await api(`/offers/${offer._id}/${action}`, { method: 'POST' });
         setNotice(action === 'pause' ? 'Offer paused.' : 'Offer resumed.');
@@ -301,6 +306,11 @@ function OffersInner() {
         <Tabs scroll tabs={TABS} active={tab} counts={data?.counts as Partial<Record<Tab, number>>} onChange={(value) => router.replace(`/dashboard/offers?tab=${value}`)} />
       </div>
       <Feedback error={error} notice={notice} className="mb-4" />
+      {posted && (
+        <ContentProducts offerId={posted} title="Get your new offer seen" className="mb-6">
+          Our team can make something for you to share. You send the photos, we do the rest.
+        </ContentProducts>
+      )}
 
       {!data ? (
         <Spinner />

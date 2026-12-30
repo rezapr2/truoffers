@@ -263,6 +263,14 @@ export const EMAIL_TEMPLATES: TemplateDefinition[] = [
     body: '{{what}} is no longer promoted on {{siteName}}. To stay in front of more customers, you can book your own spot:\n\n{{link}}',
   },
   {
+    key: 'content_ready',
+    name: 'Post or video ready to check',
+    audience: 'business',
+    variables: ['businessName', 'product', 'offerTitle', 'changes', 'link'],
+    subject: 'Your {{product}} is ready to check',
+    body: 'The {{product}} we made for {{businessName}}, about "{{offerTitle}}", is ready. Have a look, then approve it to download it. {{changes}}\n\n{{link}}',
+  },
+  {
     key: 'business_suspended',
     name: 'Business suspended',
     audience: 'business',

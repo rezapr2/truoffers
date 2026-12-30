@@ -14,12 +14,13 @@ import { DEALS_FROM_HOUR, DEALS_UNTIL_HOUR, DEFAULT_DEALS_PER_WEEK, inDealsHours
 import { stillOn } from '../common/offer-end';
 import { NotificationsService } from '../platform/notifications.service';
 import { AuditService } from '../scraper/audit/audit.service';
-import { AddonKey, AddonOrder, AddonOrderDocument, AddonOrderStatus, AddonProduct, AddonProductDocument } from '../schemas/addon.schema';
+import { AddonFileKind, AddonKey, AddonOrder, AddonOrderDocument, AddonOrderStatus, AddonProduct, AddonProductDocument, CONTENT_KEYS } from '../schemas/addon.schema';
 import { AnalyticsEvent, AnalyticsEventDocument } from '../schemas/analytics-event.schema';
 import { BusinessDocument } from '../schemas/business.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Payment, PaymentDocument } from '../schemas/payment.schema';
-import { DEFAULT_ADDON_PRODUCTS } from './addon-products';
+import { DEFAULT_ADDON_PRODUCTS, FIRST_CONTENT_WORDING } from './addon-products';
+import { ContentInput, ContentOrdersService, isContent, MAX_PHOTOS, orderPage, PROMOTABLE_STATUSES, RIGHTS_WORDING, workingDaysAfter } from './content-orders.service';
 import { AlertRules, AlertTarget, LATEST_START_MS, LocalDealsService, offerProblem } from './local-deals.service';
 import { orderingNeed } from './order-links.service';
 
@@ -35,10 +36,12 @@ const CANCELLABLE = [AddonOrderStatus.PENDING_APPROVAL, AddonOrderStatus.SCHEDUL
 
 // Asked for or bought once at a time
 const ONE_AT_A_TIME = [AddonKey.ORDERING_WEBSITE, AddonKey.DONE_FOR_YOU];
+/** Never given away: off sale without Stripe's live key, though test takeaways can still order it. */
+const needsStripe = (product: Pick<AddonProduct, 'kind' | 'key'>) => product.kind === 'alert' || isContent(product.key);
 // Never sent to owners
 const STAFF_ONLY = '-staffNote -stripeCheckoutSessionId -cursor -lockedUntil -refundTriedAt';
 
-export interface OrderInput {
+export interface OrderInput extends ContentInput {
   productKey: AddonKey;
   offerId?: string;
   // ISO time, or left out for "now"
@@ -79,6 +82,7 @@ export class AddonsService implements OnModuleInit {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly deals: LocalDealsService,
+    private readonly contentOrders: ContentOrdersService,
   ) {}
 
   async onModuleInit() {
@@ -88,6 +92,14 @@ export class AddonsService implements OnModuleInit {
       { key: AddonKey.QUIET_DAY_ALERT, approvalRequired: { $exists: false } },
       { $set: { active: false, approvalRequired: true, perWeek: DEFAULT_DEALS_PER_WEEK } },
     );
+    // So were the post and the video, before they had an order form. Once only too; a name or description an admin wrote stays
+    for (const product of await this.products.find({ key: { $in: CONTENT_KEYS }, testBusinessIds: { $exists: false } })) {
+      const [first, now] = [FIRST_CONTENT_WORDING[product.key]!, DEFAULT_ADDON_PRODUCTS.find((p) => p.key === product.key)!];
+      if (product.name === first.name) product.name = now.name;
+      if (product.description === first.description) product.description = now.description;
+      product.set({ active: false, testBusinessIds: [] });
+      await product.save();
+    }
   }
 
   /** All the products, creating the defaults on a fresh database. */
@@ -96,14 +108,15 @@ export class AddonsService implements OnModuleInit {
     return this.products.find().sort({ sortOrder: 1 }).lean();
   }
 
-  /** Whether a takeaway can buy it now. An alert also needs Stripe taking real payments, or every one would be free. */
+  /** Whether a takeaway can buy it now. Alerts, posts and videos also need Stripe taking real payments, or every one would be free. */
   private async onSale(product: AddonProduct): Promise<boolean> {
-    return product.active && (product.kind !== 'alert' || (await this.stripe.mode()) === 'live');
+    if (!product.active || (isContent(product.key) && !product.deliveryDays)) return false;
+    return !needsStripe(product) || (await this.stripe.mode()) === 'live';
   }
 
-  /** On the product's test list: it can book while the product is off sale, and only its team and our staff are sent its alerts. */
+  /** On the product's test list: it can order while the product is off sale. Only its team and our staff are sent its alerts. */
   private isTester(product: AddonProduct | undefined | null, businessId: Types.ObjectId): boolean {
-    return !!product?.testBusinessIds?.some((id) => String(id) === String(businessId));
+    return !!product && needsStripe(product) && !!product.testBusinessIds?.some((id) => String(id) === String(businessId));
   }
 
   private alertProduct() {
@@ -129,13 +142,13 @@ export class AddonsService implements OnModuleInit {
     const need = orderingNeed(business);
     const alert = products.find((p) => p.key === AddonKey.QUIET_DAY_ALERT);
     const test = this.isTester(alert, business._id);
-    const offered = await Promise.all(products.map(async (p) => (p.key === AddonKey.ORDERING_WEBSITE && !need ? false : (p.kind === 'alert' && test) || (await this.onSale(p)))));
+    const offered = await Promise.all(products.map(async (p) => (p.key === AddonKey.ORDERING_WEBSITE && !need ? false : this.isTester(p, business._id) || (await this.onSale(p)))));
     const results = await this.results(orders);
     return {
       products: await Promise.all(
         products
           .filter((_, i) => offered[i])
-          .map(async (p) => ({ key: p.key, kind: p.kind, name: p.name, description: p.description, per: p.per, price: await this.billing.breakdown(p.price) })),
+          .map((p) => this.forSale(p, business._id)),
       ),
       orders: orders.map((o) => ({ ...o, results: results.get(String(o._id)) })),
       offers: live.filter((o) => stillOn(o, now)).map((o) => ({ _id: o._id, title: o.title, displayLabel: o.displayLabel, startsAt: o.startsAt, endsAt: o.endsAt })),
@@ -151,6 +164,46 @@ export class AddonsService implements OnModuleInit {
       ordering: need ? { reason: need, url: need === 'broken_link' ? business.orderUrl : undefined } : null,
       business: { verified: isVerifiedLevel(business.verificationLevel), live: business.status === BusinessStatus.ACTIVE, address: [business.address, business.town, business.postcode].filter(Boolean).join(', '), phone: business.phone },
     };
+  }
+
+  /** A product as owners see it: never what it costs us, or who is testing it. */
+  private async forSale(p: AddonProduct, businessId: Types.ObjectId) {
+    return {
+      key: p.key,
+      kind: p.kind,
+      name: p.name,
+      description: p.description,
+      per: p.per,
+      price: await this.billing.breakdown(p.price),
+      ...(isContent(p.key) ? { deliveryDays: p.deliveryDays, readyBy: p.deliveryDays && workingDaysAfter(new Date(), p.deliveryDays), test: this.isTester(p, businessId) } : {}),
+    };
+  }
+
+  /** The posts and videos a takeaway can order, and what their order form needs. */
+  async content(businessId: string, user: AuthUser) {
+    const business = await this.access.load(businessId, user, 'owner');
+    const products = await this.contentFor(business);
+    const offers = products.length ? await this.offers.find({ businessId: business._id, status: { $in: PROMOTABLE_STATUSES } }).sort({ createdAt: -1 }).limit(100).lean() : [];
+    return {
+      products: await Promise.all(products.map((p) => this.forSale(p, business._id))),
+      offers: offers.filter((o) => stillOn(o)).map((o) => ({ _id: o._id, title: o.title, status: o.status, endsAt: o.endsAt })),
+      logoUrl: business.logoUrl,
+      verified: isVerifiedLevel(business.verificationLevel),
+      rights: RIGHTS_WORDING,
+      maxPhotos: MAX_PHOTOS,
+    };
+  }
+
+  private async contentFor(business: BusinessDocument) {
+    const products = (await this.catalogue()).filter((p) => isContent(p.key));
+    const offered = await Promise.all(products.map(async (p) => this.isTester(p, business._id) || (await this.onSale(p))));
+    return products.filter((_, i) => offered[i]);
+  }
+
+  async uploadPhoto(businessId: string, kind: AddonFileKind.LOGO | AddonFileKind.PHOTO, file: { buffer: Buffer; originalname: string } | undefined, user: AuthUser) {
+    const business = await this.access.load(businessId, user, 'owner', { write: true });
+    if (!isVerifiedLevel(business.verificationLevel) || !(await this.contentFor(business)).length) throw new BadRequestException('That add-on is not available right now');
+    return this.contentOrders.upload(business._id, kind, file, user);
   }
 
   /** Whether to offer the ordering website, for the dashboard's home page (staff see it too). */
@@ -233,7 +286,7 @@ export class AddonsService implements OnModuleInit {
     const business = await this.access.load(businessId, user, 'owner', { write: true });
     await this.catalogue();
     const product = await this.products.findOne({ key: input.productKey }).lean();
-    const test = product?.kind === 'alert' && this.isTester(product, business._id);
+    const test = this.isTester(product, business._id);
     if (!product || !(test || (await this.onSale(product)))) throw new BadRequestException('That add-on is not available right now');
     if (product.kind !== 'enquiry' && !isVerifiedLevel(business.verificationLevel)) {
       throw new ForbiddenException({ message: 'Add-ons are for verified businesses. Finish verification first.', code: 'not_verified' });
@@ -247,7 +300,7 @@ export class AddonsService implements OnModuleInit {
     if (input.offerId && !offer) throw new NotFoundException('Offer not found');
     const contactPhone = input.contactPhone?.trim() || undefined;
     if (contactPhone && !normaliseUkPhone(contactPhone)) throw new BadRequestException('Enter a UK phone number');
-    const details: Partial<AddonOrder> = { offerId: offer?._id, brief: input.brief?.trim() || undefined, contactPhone };
+    const details: Partial<AddonOrder> = { offerId: offer?._id, brief: input.brief?.trim() || undefined, contactPhone, ...(test ? { test } : {}) };
     if (product.kind === 'alert') {
       if (business.status !== BusinessStatus.ACTIVE) throw new ForbiddenException('Your listing is not live, so its deals can’t be sent');
       if (!offer) throw new BadRequestException('Choose the deal to send');
@@ -262,10 +315,13 @@ export class AddonsService implements OnModuleInit {
           : `Fewer than ${reach.minReach} people ${area ? `in ${area}` : 'near you'} can get an alert then, so we won’t charge you for one yet.`;
         throw new BadRequestException({ message, code: 'too_few' });
       }
-      Object.assign(details, { sendAt, area, ...(test ? { test } : {}) });
+      Object.assign(details, { sendAt, area });
     }
+    const orderId = new Types.ObjectId();
+    if (isContent(product.key)) Object.assign(details, { deliveryDays: product.deliveryDays }, await this.contentOrders.prepare(orderId, business._id, offer, input));
 
     const order = await this.orders.create({
+      _id: orderId,
       businessId: business._id,
       productKey: product.key,
       kind: product.kind,
@@ -291,8 +347,8 @@ export class AddonsService implements OnModuleInit {
       description,
       net: product.price,
       metadata: { type: 'addon', orderId: String(order._id), businessId: String(business._id) },
-      successPath: '/dashboard/addons?checkout=success',
-      cancelPath: '/dashboard/addons?checkout=cancelled',
+      successPath: `${orderPage(order)}?checkout=success`,
+      cancelPath: `${orderPage(order)}?checkout=cancelled`,
     });
     if (session) {
       await this.orders.updateOne({ _id: order._id }, { $set: { stripeCheckoutSessionId: session.id } });
@@ -302,6 +358,17 @@ export class AddonsService implements OnModuleInit {
     const payment = await this.billing.recordMockPayment(business._id, null, description, product.price, undefined, undefined, undefined, 'addon');
     await this.confirm(order, payment._id);
     return { mode: 'mock', orderId: order._id };
+  }
+
+  /** Back to the payment page of an order that isn't paid yet. The same one, so it can't be paid twice. */
+  async resumePayment(id: string, user: AuthUser) {
+    const order = Types.ObjectId.isValid(id) ? await this.orders.findById(id) : null;
+    if (!order) throw new NotFoundException('Order not found');
+    await this.access.load(String(order.businessId), user, 'owner', { write: true });
+    const stripe = order.status === AddonOrderStatus.PENDING_PAYMENT && order.stripeCheckoutSessionId ? await this.stripe.client() : null;
+    const session = await stripe?.checkout.sessions.retrieve(order.stripeCheckoutSessionId!).catch(() => null);
+    if (session?.status !== 'open' || !session.url) throw new BadRequestException('This order can’t be paid for any more. Please order again.');
+    return { url: session.url };
   }
 
   /** The Stripe webhook confirmed payment. It counts even after the unpaid order was let go: they have paid. */
@@ -316,18 +383,20 @@ export class AddonsService implements OnModuleInit {
   private async confirm(order: AddonOrderDocument, paymentId?: Types.ObjectId) {
     const approval = order.kind === 'alert' && !!(await this.alertProduct())?.approvalRequired;
     const status = order.kind !== 'alert' ? AddonOrderStatus.NEW : approval ? AddonOrderStatus.PENDING_APPROVAL : AddonOrderStatus.SCHEDULED;
+    const dueAt = order.deliveryDays ? workingDaysAfter(new Date(), order.deliveryDays) : undefined;
     const confirmed = await this.orders.updateOne(
       { _id: order._id, paymentId: { $exists: false } },
-      { $set: { status, ...(paymentId ? { paymentId, paidAt: new Date() } : {}) }, $unset: { cancelledAt: 1, cancelReason: 1 } },
+      { $set: { status, ...(paymentId ? { paymentId, paidAt: new Date() } : {}), ...(dueAt ? { dueAt } : {}) }, $unset: { cancelledAt: 1, cancelReason: 1 } },
     );
     if (!confirmed.modifiedCount) return;
+    if (isContent(order.productKey)) await this.contentOrders.keepFiles(order._id);
     await this.audit.record({ action: 'addon.paid', targetType: 'AddonOrder', targetId: order._id, after: { status } });
     if (order.kind === 'alert') return;
     await this.notifications.notifyBusiness(order.businessId, {
       type: 'addon_ordered',
       title: `We’ve got your order: ${order.name}`,
-      body: 'Our team will be in touch if they need anything from you.',
-      link: '/dashboard/addons',
+      body: `${dueAt ? `It should be ready to check by ${DateTime.fromJSDate(dueAt, { zone: 'Europe/London' }).setLocale('en-GB').toFormat('cccc d LLLL')}. ` : ''}Our team will be in touch if they need anything from you.`,
+      link: orderPage(order),
     }, 'owners');
   }
 
@@ -377,7 +446,7 @@ export class AddonsService implements OnModuleInit {
     // Out of the queue first, so two cancellations can't both refund it
     const order = await this.orders.findOneAndUpdate(
       { _id: id, status: { $in: from } },
-      { $set: { status: AddonOrderStatus.CANCELLED, cancelledAt: now, cancelReason: reason, ...(paid ? { refundDueAt: now } : {}) }, $unset: { lockedUntil: 1 } },
+      { $set: { status: AddonOrderStatus.CANCELLED, cancelledAt: now, cancelReason: reason, ...(paid ? { refundDueAt: now } : {}) }, $unset: { lockedUntil: 1, review: 1 } },
       { new: true },
     );
     if (!order) return false;
@@ -387,7 +456,7 @@ export class AddonsService implements OnModuleInit {
       type: 'addon_cancelled',
       title: order.kind !== 'alert' ? `Your order was cancelled: ${order.name}` : `Your ${order.name.toLowerCase()} ${order.startedAt && !unsent ? 'was stopped' : 'wasn’t sent'}`,
       body: `${reason.replace(/\.?$/, '.')}${paid ? ` ${refunded ? 'We’ve refunded you in full.' : 'We’re refunding you in full.'}` : order.test ? ' It was a test, so nothing was charged.' : ''}`,
-      link: '/dashboard/addons',
+      link: orderPage(order),
     }, 'owners');
     return true;
   }

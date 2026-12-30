@@ -165,7 +165,21 @@ Where the two disagree, the MVP spec wins.
   - *Ordering website*: a request to the team for a Foodbell website, shown to takeaways with no order link or a broken
     one. Nothing is charged here. Claimed takeaways' order links are checked weekly, and one counts as broken after
     failing on two different days (`backend/src/addons/order-links.service.ts`).
-  - *Done-for-you setup*, *social media post* and *promo video*: paid up front, then done by the team by hand.
+  - *Done-for-you setup*: paid up front, then done by the team by hand.
+  - *Social post* and *short promo video*: made by the team from the owner's photos, about one of their offers. They use the
+    same orders, payments and refunds as the other add-ons, and the rest is in `backend/src/addons/content-orders.service.ts`.
+    - Both are **off sale** until an admin switches them on in `/admin/addons` > *Prices*, which needs a delivery time (in
+      working days, shown before payment) and Stripe with a live key. Takeaways on a product's test list can order it before
+      that: nothing is charged, or with a Stripe test key they go through its test checkout.
+    - Owners find them in Promote, in Add-ons and on My offers after posting an offer. They choose the offer, upload photos
+      and a logo, and confirm they have the right to use them. The date and wording of that are kept with the order.
+    - In `/admin/addons` the team uploads the finished file (a picture or an MP4, up to 100 MB). The order stays *In
+      progress* until the owner approves it, and shows whether it is with the owner or they asked for changes. One round of
+      changes is included. Approving makes it *Done* and gives the owner the download.
+    - Whether TruOffers may post it on its own social media is asked separately, is off by default, and can be changed later.
+      The answer is on the order: check it before posting.
+    - Photos and finished files are private. They open with a signed link that lasts one to two days. Photos uploaded
+      without an order are deleted after a day, and those of an unpaid order after a week.
 - **Boosts**: in `/admin/promotions` a super admin puts a takeaway or its offer first on the homepage, the
   offers page, its cuisine, Flash deals, the takeaways page, or all of them, from any day for up to a year:
   a kick-start for a new client, or a sponsorship. Each place can be narrowed (postcode areas, cuisines) or,

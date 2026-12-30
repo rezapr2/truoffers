@@ -6,10 +6,10 @@
  *   STORAGE_DRIVER=s3 npm run storage:copy-to-s3
  *   docker compose exec -e STORAGE_DRIVER=s3 api npm run storage:copy-to-s3:prod
  */
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { S3Client, s3ConfigFromEnv } from '../platform/s3';
-import { MIME, type FileKind } from '../platform/storage.service';
+import { KEY_PATTERN, MIME, type FileKind } from '../platform/storage.service';
 import { loadDotEnv } from '../seed/mvp-defaults';
 
 async function* files(dir: string): AsyncGenerator<string> {
@@ -29,8 +29,8 @@ async function main() {
   let copied = 0;
   for await (const file of files(root)) {
     const key = path.relative(root, file).split(path.sep).join('/');
-    if (!/^(public|private)\/\d{4}\/\d{2}\/[a-f0-9]{32}\.(jpg|png|webp|pdf)$/.test(key)) continue;
-    await client.put(key, await readFile(file), MIME[key.split('.').pop() as FileKind]);
+    if (!KEY_PATTERN.test(key)) continue;
+    await client.putFile(key, file, MIME[key.split('.').pop() as FileKind]);
     copied++;
   }
   console.log(`Copied ${copied} file(s) from ${root} to bucket ${config.bucket}`);

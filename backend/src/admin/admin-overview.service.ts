@@ -71,6 +71,7 @@ export class AdminOverviewService {
       oldestTicket,
       addonsWaiting,
       oldestAddon,
+      oldestChanges,
       alertsWaiting,
       nextAlert,
     ] = await Promise.all([
@@ -104,11 +105,14 @@ export class AdminOverviewService {
       ]),
       this.tickets.countDocuments({ status: 'open' }),
       this.tickets.findOne({ status: 'open' }).sort({ lastCustomerMessageAt: 1 }).select('lastCustomerMessageAt').lean(),
-      this.addonOrders.countDocuments({ status: AddonOrderStatus.NEW }),
+      // To start, and posts and videos the owner wants changed
+      this.addonOrders.countDocuments({ $or: [{ status: AddonOrderStatus.NEW }, { review: 'changes' }] }),
       this.addonOrders.findOne({ status: AddonOrderStatus.NEW }).sort({ createdAt: 1 }).select('createdAt').lean<{ createdAt: Date }>(),
+      this.addonOrders.findOne({ review: 'changes' }).sort({ 'changeRequest.at': 1 }).select('changeRequest').lean(),
       this.addonOrders.countDocuments({ status: AddonOrderStatus.PENDING_APPROVAL }),
       this.addonOrders.findOne({ status: AddonOrderStatus.PENDING_APPROVAL }).sort({ sendAt: 1 }).select('sendAt').lean(),
     ]);
+    const addonsSince = [oldestAddon?.createdAt, oldestChanges?.changeRequest?.at].flatMap((at) => (at ? [new Date(at).getTime()] : []));
     const paying = activeSubs.filter((s) => s.status === SubscriptionStatus.ACTIVE);
     const mrr = paying.reduce((sum, s) => sum + (s.interval === 'annual' ? s.price / 12 : s.price), 0);
     return {
@@ -125,7 +129,7 @@ export class AdminOverviewService {
         supportOpen,
         oldestTicketAgeHours: oldestTicket?.lastCustomerMessageAt ? Math.round((now - new Date(oldestTicket.lastCustomerMessageAt).getTime()) / 3600_000) : null,
         addonsWaiting,
-        oldestAddonAgeHours: oldestAddon ? Math.round((now - new Date(oldestAddon.createdAt).getTime()) / 3600_000) : null,
+        oldestAddonAgeHours: addonsSince.length ? Math.round((now - Math.min(...addonsSince)) / 3600_000) : null,
         // Paid alerts to approve, and when the first is due out
         alertsWaiting,
         nextAlertAt: nextAlert?.sendAt ?? null,

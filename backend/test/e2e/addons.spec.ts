@@ -258,7 +258,7 @@ describe('add-ons', () => {
   describe('a quiet-day alert', () => {
     it('is for owners of verified takeaways, and never shows what things cost us', async () => {
       const shop = await takeaway();
-      await call('patch', `/admin/addons/products/${AddonKey.PROMO_VIDEO}`, 'admin', { cost: 12.5 }).expect(200);
+      await call('patch', `/admin/addons/products/${AddonKey.PROMO_VIDEO}`, 'admin', { cost: 12.5, deliveryDays: 5, active: true }).expect(200);
       const page = await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200);
       expect(page.body.products.map((p: { key: string }) => p.key)).toEqual(expect.arrayContaining([AddonKey.QUIET_DAY_ALERT, AddonKey.PROMO_VIDEO]));
       expect(JSON.stringify(page.body)).not.toContain('"cost"');
@@ -697,7 +697,7 @@ describe('add-ons', () => {
 
     it('is only cancelled and refunded by a super admin', async () => {
       const shop = await takeaway();
-      const res = await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.SOCIAL_POST }).expect(201);
+      const res = await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.DONE_FOR_YOU }).expect(201);
       await call('post', `/admin/addons/orders/${res.body.orderId}/cancel`, 'staff', { reason: 'They changed their mind' }).expect(403);
       const cancelled = await call('post', `/admin/addons/orders/${res.body.orderId}/cancel`, 'admin', { reason: 'They changed their mind' }).expect(201);
       expect(cancelled.body).toMatchObject({ status: 'cancelled', cancelReason: 'They changed their mind' });

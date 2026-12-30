@@ -1,4 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
+import { createReadStream, openAsBlob } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 
 /**
  * A minimal S3 client (PUT, GET, DELETE of one object) for AWS S3 and S3-compatible storage such as
@@ -87,6 +89,9 @@ export function signV4(input: {
   };
 }
 
+// A video over a slow connection
+const LARGE_FILE_MS = 10 * 60_000;
+
 export class S3Client {
   constructor(private readonly config: S3Config) {}
 
@@ -97,25 +102,42 @@ export class S3Client {
     return new URL(`${base.protocol}//${bucket}.${base.host}/${key}`);
   }
 
-  private async request(method: 'GET' | 'PUT' | 'DELETE', key: string, body?: Buffer, contentType?: string) {
+  private async request(method: 'GET' | 'PUT' | 'DELETE', key: string, options: { body?: Uint8Array<ArrayBuffer> | Blob; payloadHash?: string; headers?: Record<string, string>; timeoutMs?: number } = {}) {
     const url = this.url(key);
     const headers = signV4({
       method,
       url,
-      headers: contentType ? { 'content-type': contentType } : {},
-      payloadHash: sha256Hex(body ?? ''),
+      headers: options.headers ?? {},
+      payloadHash: options.payloadHash ?? sha256Hex(''),
       region: this.config.region,
       accessKeyId: this.config.accessKeyId,
       secretAccessKey: this.config.secretAccessKey,
       date: new Date(),
     });
     delete headers.host;
-    return fetch(url, { method, headers, body: body ? new Uint8Array(body) : undefined, signal: AbortSignal.timeout(30_000) });
+    return fetch(url, { method, headers, body: options.body, signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
   }
 
   async put(key: string, body: Buffer, contentType: string): Promise<void> {
-    const res = await this.request('PUT', key, body, contentType);
+    const res = await this.request('PUT', key, { body: new Uint8Array(body), payloadHash: sha256Hex(body), headers: { 'content-type': contentType } });
     if (!res.ok) throw new Error(`Storage upload failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  }
+
+  /** Uploads a file from disk without reading it into memory. */
+  async putFile(key: string, file: string, contentType: string): Promise<void> {
+    const hash = createHash('sha256');
+    await pipeline(createReadStream(file), hash);
+    const res = await this.request('PUT', key, { body: await openAsBlob(file), payloadHash: hash.digest('hex'), headers: { 'content-type': contentType }, timeoutMs: LARGE_FILE_MS });
+    if (!res.ok) throw new Error(`Storage upload failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  }
+
+  /** The object as a stream, or the part of it a Range header asks for; null when it doesn't exist. */
+  async open(key: string, range?: string): Promise<Response | null> {
+    const res = await this.request('GET', key, { headers: range ? { range } : {}, timeoutMs: LARGE_FILE_MS });
+    if (res.ok || res.status === 416) return res;
+    await res.body?.cancel();
+    if (res.status === 404) return null;
+    throw new Error(`Storage read failed (${res.status})`);
   }
 
   /** null when the object doesn't exist. */

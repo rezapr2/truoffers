@@ -3,6 +3,7 @@ import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
 export type AddonProductDocument = HydratedDocument<AddonProduct>;
 export type AddonOrderDocument = HydratedDocument<AddonOrder>;
+export type AddonFileDocument = HydratedDocument<AddonFile>;
 
 export enum AddonKey {
   QUIET_DAY_ALERT = 'quiet_day_alert',
@@ -11,6 +12,9 @@ export enum AddonKey {
   SOCIAL_POST = 'social_post',
   PROMO_VIDEO = 'promo_video',
 }
+
+/** Work that ends in a file: the owner sends photos, we send the file, they approve it (content-orders.service.ts). */
+export const CONTENT_KEYS: AddonKey[] = [AddonKey.SOCIAL_POST, AddonKey.PROMO_VIDEO];
 
 /**
  * alert: paid, and sent by TruOffers at the time the owner picked. service: paid, and done by the team.
@@ -71,7 +75,11 @@ export class AddonProduct {
   @Prop()
   perWeek?: number;
 
-  // Alerts only: takeaways that can try it while it is off sale. Theirs only ever go to their own team and to staff
+  // Posts and videos only: working days until the first version is ready. Owners see it before they pay
+  @Prop()
+  deliveryDays?: number;
+
+  // Alerts, posts and videos: takeaways that can try it while it is off sale. Their alerts only go to their own team and staff
   @Prop({ type: [{ type: SchemaTypes.ObjectId, ref: 'Business' }], default: undefined })
   testBusinessIds?: Types.ObjectId[];
 
@@ -121,6 +129,9 @@ export class AddonOrder {
   @Prop({ type: SchemaTypes.ObjectId, ref: 'User' })
   createdBy?: Types.ObjectId;
 
+  // Booked by a takeaway on the product's test list
+  @Prop() test?: boolean;
+
   @Prop() stripeCheckoutSessionId?: string;
   @Prop({ type: SchemaTypes.ObjectId, ref: 'Payment' }) paymentId?: Types.ObjectId;
   @Prop({ type: Date }) paidAt?: Date;
@@ -129,8 +140,6 @@ export class AddonOrder {
   @Prop({ type: Date }) sendAt?: Date;
   // Only people in this postcode district, e.g. LS6; everyone within the takeaway's search radius when empty
   @Prop() area?: string;
-  // Booked by a takeaway on the product's test list
-  @Prop() test?: boolean;
   @Prop({ type: Date }) approvedAt?: Date;
   // How many people could get it when sending began, and how many did
   @Prop() audience?: number;
@@ -147,6 +156,23 @@ export class AddonOrder {
   // Between staff
   @Prop() staffNote?: string;
 
+  // ---- Posts and videos ----
+  // The owner said they may use the photos: when, and in which words
+  @Prop({ type: Date }) rightsConfirmedAt?: Date;
+  @Prop() rightsWording?: string;
+  // As on the product when it was ordered, and the day it makes since payment
+  @Prop() deliveryDays?: number;
+  @Prop({ type: Date }) dueAt?: Date;
+  // The finished file, as last uploaded
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'AddonFile' }) resultFileId?: Types.ObjectId;
+  // While in progress: the owner has a file to check, or has asked for changes to it
+  @Prop({ type: String, enum: ['waiting', 'changes'] }) review?: 'waiting' | 'changes';
+  // The one round of changes the price includes, once it is used
+  @Prop({ type: { text: String, at: Date, by: SchemaTypes.ObjectId }, _id: false }) changeRequest?: { text: string; at: Date; by: Types.ObjectId };
+  @Prop({ type: Date }) ownerApprovedAt?: Date;
+  // Whether TruOffers may post it on its own social media: their last answer, and the question they answered
+  @Prop({ type: { allowed: Boolean, at: Date, by: SchemaTypes.ObjectId, wording: String }, _id: false }) socialUse?: { allowed: boolean; at: Date; by: Types.ObjectId; wording: string };
+
   @Prop({ type: Date }) startedAt?: Date;
   @Prop({ type: Date }) finishedAt?: Date;
   @Prop({ type: Date }) cancelledAt?: Date;
@@ -162,3 +188,46 @@ export class AddonOrder {
 export const AddonOrderSchema = SchemaFactory.createForClass(AddonOrder);
 AddonOrderSchema.index({ status: 1, sendAt: 1 });
 AddonOrderSchema.index({ createdAt: -1 });
+
+export enum AddonFileKind {
+  // From the owner
+  LOGO = 'logo',
+  PHOTO = 'photo',
+  // From the team
+  RESULT = 'result',
+}
+
+/** A file on a post or video order. Private: only opened with a link we sign for the owner or for staff. */
+@Schema({ timestamps: true })
+export class AddonFile {
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'Business', required: true, index: true })
+  businessId: Types.ObjectId;
+
+  // Set when the order is placed: photos are uploaded before that
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'AddonOrder', index: true })
+  orderId?: Types.ObjectId;
+
+  @Prop({ type: String, enum: Object.values(AddonFileKind), required: true })
+  kind: AddonFileKind;
+
+  @Prop({ required: true })
+  storageKey: string;
+
+  @Prop({ required: true })
+  name: string;
+
+  @Prop({ required: true })
+  size: number;
+
+  // From the team to the owner, with a finished file
+  @Prop() note?: string;
+
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'User' })
+  uploadedBy?: Types.ObjectId;
+
+  // Deleted after this, unless the order it is for gets paid
+  @Prop({ type: Date, index: true })
+  removeAfter?: Date;
+}
+
+export const AddonFileSchema = SchemaFactory.createForClass(AddonFile);
