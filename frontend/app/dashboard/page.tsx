@@ -11,6 +11,7 @@ import { useApi } from '@/lib/hooks';
 import { timeAgo } from '@/lib/format';
 import type { Notification, Offer } from '@/lib/types';
 import OrderingWebsiteCard from './_components/OrderingWebsiteCard';
+import SetupCard from './_components/SetupCard';
 import { DashboardPage, PlanUsage, VerificationBanner } from './_components/shared';
 
 interface Week {
@@ -59,6 +60,7 @@ function Home() {
       <div className="flex flex-col gap-5 mb-8">
         {params.get('checkout') === 'success' && <Alert tone="success" title="Thank you!">Your payment went through. Your plan switches on as soon as Stripe confirms it, usually within a minute.</Alert>}
         <VerificationBanner manage={manage} />
+        <SetupCard />
       </div>
 
       {stats.length > 0 && <StatStrip stats={stats} />}

@@ -100,18 +100,21 @@ export class OfferPublishingService {
    * - A deal mirrored from the business's connected Foodbell site: the same on any plan, as it is already running
    *   there. One a moderator rejected goes back to a moderator.
    * - Otherwise (Free plan, or a flag): the moderator queue.
+   *
+   * `reviewed`: our team wrote it and the owner approved it (src/addons), so the plan's review is done. A flag still counts.
    */
   async decide(
     business: BusinessDocument | Business,
     offer: ModeratedFields & Pick<Offer, 'startsAt'> & Partial<Pick<Offer, 'external' | 'status' | 'moderationFlags'>>,
     plan?: PlanLean,
+    options: { reviewed?: boolean } = {},
   ): Promise<PublishDecision> {
     if (!isVerifiedLevel(business.verificationLevel)) return { status: OfferStatus.DRAFT, flags: [], reason: 'not_verified' };
     if (business.status !== BusinessStatus.ACTIVE) return { status: OfferStatus.DRAFT, flags: [], reason: 'business_not_active' };
     const settings = await this.settings.get();
     const flags = moderationFlags(offer, business, settings.moderation, settings.knownOrderingDomains);
     const effectivePlan = plan ?? (await this.plans.planFor((business as BusinessDocument)._id));
-    if (!effectivePlan.autoApprove) {
+    if (!effectivePlan.autoApprove && !options.reviewed) {
       const mirrored = offer.external?.provider === 'foodbell' && business.foodbell?.status === 'connected';
       if (!mirrored) return { status: OfferStatus.PENDING, flags, reason: 'plan_review' };
       const rejected = offer.status === OfferStatus.REJECTED || (offer.status === OfferStatus.PENDING && offer.moderationFlags?.includes('previously_rejected'));
@@ -125,17 +128,25 @@ export class OfferPublishingService {
     return offer.startsAt && offer.startsAt.getTime() > Date.now() ? OfferStatus.SCHEDULED : OfferStatus.ACTIVE;
   }
 
-  /** Spec T3.5: live offers capped per plan. Imported offers from the business's own website don't count. */
-  async assertWithinLimit(business: BusinessDocument, plan: PlanLean, excludeOfferId?: Types.ObjectId) {
+  /**
+   * Spec T3.5: live offers capped per plan. How many more a business can have, or null when there is no limit.
+   * Imported offers from the business's own website don't count.
+   */
+  async room(businessId: Types.ObjectId, plan: PlanLean, excludeOfferId?: Types.ObjectId): Promise<number | null> {
     const max = plan.limits?.maxLiveOffers ?? 2;
-    if (max < 0) return;
+    if (max < 0) return null;
     const count = await this.offers.countDocuments({
-      businessId: business._id,
+      businessId,
       status: { $in: PLAN_COUNTED_OFFER_STATUSES },
       origin: { $ne: OfferOrigin.SCRAPER },
       ...(excludeOfferId ? { _id: { $ne: excludeOfferId } } : {}),
     });
-    if (count >= max) {
+    return Math.max(0, max - count);
+  }
+
+  async assertWithinLimit(business: BusinessDocument, plan: PlanLean, excludeOfferId?: Types.ObjectId) {
+    const max = plan.limits?.maxLiveOffers ?? 2;
+    if ((await this.room(business._id, plan, excludeOfferId)) === 0) {
       throw new ForbiddenException({
         message: `Your ${plan.name} plan allows ${max} live offer${max === 1 ? '' : 's'}. Pause one, or upgrade to post more.`,
         code: 'plan_limit',

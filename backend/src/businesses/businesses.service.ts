@@ -108,7 +108,7 @@ const PROFILE_FIELDS = [
 ] as const;
 
 /** Hours typed into a form, in the form the "Open now" status can read; refused when they can't be read. */
-function typedHours(typed: unknown, stored?: unknown): WeekHours | undefined {
+export function typedHours(typed: unknown, stored?: unknown): WeekHours | undefined {
   const { hours, invalid } = tidyWeek(typed, stored);
   if (invalid.length) {
     const days = invalid.map((day) => day[0].toUpperCase() + day.slice(1)).join(', ');

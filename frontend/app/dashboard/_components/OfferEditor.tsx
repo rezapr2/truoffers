@@ -212,7 +212,11 @@ function Preview({ form, businessName, level, orderUrl }: { form: FormState; bus
   );
 }
 
-export default function OfferEditor({ offer }: { offer?: Offer }) {
+/**
+ * Posts an offer, or edits one. `draftFor`: our team writing one for an owner to approve (a done-for-you setup). It is only
+ * ever saved as a draft, a new one at `path`, and `onDone` follows instead of My offers.
+ */
+export default function OfferEditor({ offer, draftFor }: { offer?: Offer; draftFor?: { path: string; onDone: (saved: boolean) => void } }) {
   const router = useRouter();
   const { business, manage, reload } = useBusiness();
   const [form, setForm] = useState<FormState>(() => fromOffer(offer));
@@ -238,13 +242,15 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
   // Customers can see it counting down, so the API won't let it end later
   const [openedAt] = useState(() => new Date());
   const countingDown = !!offer?.publishedAt && !!timeLeft(offer, openedAt);
-  const submitLabel = !verified
-    ? 'Save — goes live once verified'
-    : editingLive
-      ? 'Save changes'
-      : manage?.plan.autoApprove
-        ? 'Publish offer'
-        : 'Submit for review';
+  const submitLabel = draftFor
+    ? 'Save offer'
+    : !verified
+      ? 'Save — goes live once verified'
+      : editingLive
+        ? 'Save changes'
+        : manage?.plan.autoApprove
+          ? 'Publish offer'
+          : 'Submit for review';
 
   const stepErrors = useMemo(() => {
     const errors: Record<number, string | null> = { 0: null, 1: null, 2: null, 3: null };
@@ -307,14 +313,16 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
     }
   }
 
-  async function save(submit: boolean) {
+  // `finished`: it has to be complete, and goes live or to a moderator unless it is a draft for the owner to approve
+  async function save(finished: boolean) {
     const firstError = Object.entries(stepErrors).find(([, e]) => e);
-    if (submit && firstError) {
+    if (finished && firstError) {
       setStep(Number(firstError[0]));
       setError(new Error(firstError[1]!));
       return;
     }
-    setBusy(submit ? 'submit' : 'save');
+    const submit = finished && !draftFor;
+    setBusy(finished ? 'submit' : 'save');
     setError(null);
     const body = {
       title: form.title.trim(),
@@ -346,7 +354,8 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
     try {
       const res = offer
         ? await api<{ offer: Offer; decision: { status: string } }>(`/offers/${offer._id}`, { method: 'PATCH', body: JSON.stringify(body) })
-        : await api<{ offer: Offer; decision: { status: string } }>(`/businesses/${business!._id}/offers`, { method: 'POST', body: JSON.stringify(body) });
+        : await api<{ offer: Offer; decision: { status: string } }>(draftFor?.path ?? `/businesses/${business!._id}/offers`, { method: 'POST', body: JSON.stringify(body) });
+      if (draftFor) return draftFor.onDone(true);
       if (!offer) track('offer_created', { businessId: business!._id });
       await reload();
       const status = res.decision.status;
@@ -643,17 +652,24 @@ export default function OfferEditor({ offer }: { offer?: Offer }) {
                 {busy === 'submit' ? 'Saving…' : submitLabel}
               </button>
             )}
-            {(!offer || ['draft', 'rejected'].includes(offer.status)) && (
+            {!draftFor && (!offer || ['draft', 'rejected'].includes(offer.status)) && (
               <button type="button" className={btn.secondary} disabled={!!busy || form.title.trim().length < 4} onClick={() => save(false)}>
                 {busy === 'save' ? 'Saving…' : 'Save draft'}
               </button>
             )}
-            <Link href="/dashboard/offers" className="text-sm font-bold text-muted ml-auto py-3 -my-3">
-              Cancel
-            </Link>
+            {draftFor ? (
+              <button type="button" className="text-sm font-bold text-muted ml-auto py-3 -my-3 cursor-pointer" onClick={() => draftFor.onDone(false)}>
+                Cancel
+              </button>
+            ) : (
+              <Link href="/dashboard/offers" className="text-sm font-bold text-muted ml-auto py-3 -my-3">
+                Cancel
+              </Link>
+            )}
           </div>
-          {!verified && <p className="text-[12.5px] text-muted">Your business isn’t verified yet, so offers are saved as drafts and submitted automatically once a moderator verifies you.</p>}
-          {verified && !manage.plan.autoApprove && <p className="text-[12.5px] text-muted">On the {manage.plan.name} plan every offer is checked by our team before it goes live.</p>}
+          {!draftFor && !verified && <p className="text-[12.5px] text-muted">Your business isn’t verified yet, so offers are saved as drafts and submitted automatically once a moderator verifies you.</p>}
+          {draftFor && <p className="text-[12.5px] text-muted">It stays a draft until the owner approves it.</p>}
+          {!draftFor && verified && !manage.plan.autoApprove && <p className="text-[12.5px] text-muted">On the {manage.plan.name} plan every offer is checked by our team before it goes live.</p>}
         </Card>
       </div>
       <Preview form={form} businessName={business.name} level={business.verificationLevel} orderUrl={business.orderUrl} />

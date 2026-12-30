@@ -15,6 +15,8 @@ export enum AddonKey {
 
 /** Work that ends in a file: the owner sends photos, we send the file, they approve it (content-orders.service.ts). */
 export const CONTENT_KEYS: AddonKey[] = [AddonKey.SOCIAL_POST, AddonKey.PROMO_VIDEO];
+/** Everything the team makes for an owner, who approves it: the posts and videos, and the setup of their page (setup-orders.service.ts). */
+export const SERVICE_KEYS: AddonKey[] = [AddonKey.DONE_FOR_YOU, ...CONTENT_KEYS];
 
 /**
  * alert: paid, and sent by TruOffers at the time the owner picked. service: paid, and done by the team.
@@ -31,9 +33,38 @@ export enum AddonOrderStatus {
   SENDING = 'sending',
   // Services and enquiries: waiting for the team, then being worked on
   NEW = 'new',
+  // Services: the team asked the owner something, or finished and the owner has to look at it
+  WAITING_FOR_OWNER = 'waiting_for_owner',
   IN_PROGRESS = 'in_progress',
+  READY_TO_CHECK = 'ready_to_check',
   DONE = 'done',
   CANCELLED = 'cancelled',
+}
+
+/** Work that isn't finished, whoever has to do the next thing. */
+export const OPEN_WORK = [AddonOrderStatus.NEW, AddonOrderStatus.WAITING_FOR_OWNER, AddonOrderStatus.IN_PROGRESS, AddonOrderStatus.READY_TO_CHECK];
+
+/** What the owner sent that the team hasn't acted on: an answer, changes they want, or their approval of a page (the poster is next). */
+export type OwnerSent = 'reply' | 'changes' | 'approval';
+
+/** What the team asked and the owner answered. Changes they want are in here too, except for posts and videos (changeRequest). */
+export interface OrderMessage {
+  from: 'team' | 'owner';
+  text: string;
+  at: Date;
+}
+
+/** What the team wrote for a takeaway's page (setup-orders.service.ts). Nothing in it is public until the owner approves it. */
+export interface SetupDraft {
+  // Only what is different from the page: these replace what is on it
+  description?: string;
+  openingHours?: Record<string, string>;
+  logoUrl?: string;
+  coverUrl?: string;
+  photos?: string[];
+  menuPdfUrl?: string;
+  // Added to the dishes already on the page
+  menu?: { _id: Types.ObjectId; section: string; name: string; description?: string; price: number }[];
 }
 
 /** What an owner can buy besides a plan or a promotion. Edited in /admin/addons; the alert in /admin/promotions. */
@@ -79,7 +110,7 @@ export class AddonProduct {
   @Prop()
   deliveryDays?: number;
 
-  // Alerts, posts and videos: takeaways that can try it while it is off sale. Their alerts only go to their own team and staff
+  // Alerts and services: takeaways that can try it while it is off sale. Their alerts only go to their own team and staff
   @Prop({ type: [{ type: SchemaTypes.ObjectId, ref: 'Business' }], default: undefined })
   testBusinessIds?: Types.ObjectId[];
 
@@ -151,10 +182,27 @@ export class AddonOrder {
   @Prop({ type: Date }) lockedUntil?: Date;
 
   // ---- Services and enquiries ----
-  // Where the owner finds the finished work, e.g. the video
+  // Where the owner finds the finished work, for orders that don't end in a file or a page
   @Prop() resultUrl?: string;
   // Between staff
   @Prop() staffNote?: string;
+  @Prop({ type: [{ from: String, text: String, at: Date }], _id: false, default: undefined }) messages?: OrderMessage[];
+  @Prop({ type: String, enum: ['reply', 'changes', 'approval'] }) ownerSent?: OwnerSent;
+  @Prop({ type: Date }) ownerSentAt?: Date;
+  @Prop({ type: Date }) ownerApprovedAt?: Date;
+
+  // ---- Done-for-you setup ----
+  @Prop() offersWanted?: string;
+  // Where their menu is online, when they didn't upload it
+  @Prop() menuUrl?: string;
+  // Where the QR poster goes
+  @Prop() deliveryAddress?: string;
+  @Prop({ type: SchemaTypes.Mixed }) setup?: SetupDraft;
+  // Offers the team wrote for it: drafts until the owner approves them
+  @Prop({ type: [{ type: SchemaTypes.ObjectId, ref: 'Offer' }], default: undefined }) offerIds?: Types.ObjectId[];
+  // When the owner was last asked to check it. They approve what they were shown then
+  @Prop({ type: Date }) readyAt?: Date;
+  @Prop({ type: Date }) posterSentAt?: Date;
 
   // ---- Posts and videos ----
   // The owner said they may use the photos: when, and in which words
@@ -165,11 +213,8 @@ export class AddonOrder {
   @Prop({ type: Date }) dueAt?: Date;
   // The finished file, as last uploaded
   @Prop({ type: SchemaTypes.ObjectId, ref: 'AddonFile' }) resultFileId?: Types.ObjectId;
-  // While in progress: the owner has a file to check, or has asked for changes to it
-  @Prop({ type: String, enum: ['waiting', 'changes'] }) review?: 'waiting' | 'changes';
   // The one round of changes the price includes, once it is used
   @Prop({ type: { text: String, at: Date, by: SchemaTypes.ObjectId }, _id: false }) changeRequest?: { text: string; at: Date; by: Types.ObjectId };
-  @Prop({ type: Date }) ownerApprovedAt?: Date;
   // Whether TruOffers may post it on its own social media: their last answer, and the question they answered
   @Prop({ type: { allowed: Boolean, at: Date, by: SchemaTypes.ObjectId, wording: String }, _id: false }) socialUse?: { allowed: boolean; at: Date; by: Types.ObjectId; wording: string };
 
@@ -193,11 +238,12 @@ export enum AddonFileKind {
   // From the owner
   LOGO = 'logo',
   PHOTO = 'photo',
+  MENU = 'menu',
   // From the team
   RESULT = 'result',
 }
 
-/** A file on a post or video order. Private: only opened with a link we sign for the owner or for staff. */
+/** A file on a service's order. Private: only opened with a link we sign for the owner or for staff. */
 @Schema({ timestamps: true })
 export class AddonFile {
   @Prop({ type: SchemaTypes.ObjectId, ref: 'Business', required: true, index: true })
@@ -221,6 +267,9 @@ export class AddonFile {
 
   // From the team to the owner, with a finished file
   @Prop() note?: string;
+
+  // Setups: the copy a takeaway's page can show, once the team has used the file
+  @Prop() publicUrl?: string;
 
   @Prop({ type: SchemaTypes.ObjectId, ref: 'User' })
   uploadedBy?: Types.ObjectId;

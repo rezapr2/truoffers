@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { Alert, btn, Card, EmptyState, Feedback, Field, inputClass, Modal, SectionTitle, Spinner, StatusPill, Tag } from '@/components/ui';
-import { addonStatus, isContent, priceLabel, type AddonOrder, type AddonProduct, type AddonsOverview, type AlertReach, type OrderingNeed } from '@/lib/addons';
+import { addonStatus, isService, OPEN_WORK, orderForm, priceLabel, type AddonOrder, type AddonProduct, type AddonsOverview, type AlertReach, type OrderingNeed } from '@/lib/addons';
 import { api } from '@/lib/api';
 import { useBusiness } from '@/lib/business-context';
 import { ukDateInputValue, ukDateTime, ukTimeInputValue } from '@/lib/dates';
@@ -21,12 +21,6 @@ type Order = (body: Record<string, unknown>, done: string) => Promise<boolean>;
 
 const PER: Record<string, string> = { alert: 'each', 'one-off': 'one-off', month: 'a month' };
 const hour = (h: number) => `${h > 12 ? h - 12 : h}${h < 12 ? 'am' : 'pm'}`;
-
-/** What to ask for when each one is ordered. */
-const BRIEFS: Partial<Record<AddonProduct['key'], { label: string; placeholder: string }>> = {
-  ordering_website: { label: 'Anything we should know? (optional)', placeholder: 'For example, how you take orders now' },
-  done_for_you: { label: 'What should we add?', placeholder: 'Where to find your menu and photos, and the offers you’d like to start with' },
-};
 
 /** Where the form starts: straight away, unless it's too late or too early to send now; and today at 5pm, or tomorrow once that's gone. */
 const TEATIME = '17:00';
@@ -177,7 +171,7 @@ function QuietDayAlert({ product, data, takeaway, order, busy }: { product: Addo
   );
 }
 
-function AddonCard({ product, need, locked, onOrder }: { product: AddonProduct; need: OrderingNeed | null; locked: boolean; onOrder: () => void }) {
+function AddonCard({ product, need, locked, onAsk }: { product: AddonProduct; need: OrderingNeed | null; locked: boolean; onAsk: () => void }) {
   return (
     <Card className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
@@ -197,21 +191,28 @@ function AddonCard({ product, need, locked, onOrder }: { product: AddonProduct; 
         <span className="font-display text-lg font-extrabold">
           {priceLabel(product.price)} <span className="text-sm text-muted font-semibold">{PER[product.per] ?? product.per}</span>
         </span>
-        <button type="button" className={btn.secondary} disabled={locked && product.kind !== 'enquiry'} onClick={onOrder}>
-          {product.kind === 'enquiry' ? 'Ask about it' : 'Order'}
-        </button>
+        {product.kind === 'enquiry' ? (
+          <button type="button" className={btn.secondary} onClick={onAsk}>
+            Ask about it
+          </button>
+        ) : locked ? (
+          <button type="button" className={btn.secondary} disabled>
+            Order
+          </button>
+        ) : (
+          <Link href={orderForm(product.key)} className={btn.secondary}>
+            Order
+          </Link>
+        )}
       </div>
     </Card>
   );
 }
 
-/** The few details the team needs, then payment (or, for an enquiry, just the request). */
-function OrderModal({ product, data, order, busy, error, onClose }: { product: AddonProduct; data: AddonsOverview; order: Order; busy: boolean; error: string | null; onClose: () => void }) {
+/** The few details the team needs to call them back. Nothing is paid here. */
+function EnquiryModal({ product, data, order, busy, error, onClose }: { product: AddonProduct; data: AddonsOverview; order: Order; busy: boolean; error: string | null; onClose: () => void }) {
   const [brief, setBrief] = useState('');
   const [phone, setPhone] = useState(data.business.phone ?? '');
-  const enquiry = product.kind === 'enquiry';
-  const ask = BRIEFS[product.key];
-
   return (
     <Modal
       open
@@ -225,38 +226,30 @@ function OrderModal({ product, data, order, busy, error, onClose }: { product: A
           <button
             type="button"
             className={btn.primary}
-            disabled={busy || (!enquiry && !brief.trim())}
+            disabled={busy}
             onClick={async () => {
               const ok = await order(
                 { productKey: product.key, brief: brief || undefined, contactPhone: phone || undefined },
-                enquiry ? 'Thank you. Our team will call you about your ordering website.' : 'Thank you. Our team will start on it and be in touch if they need anything.',
+                'Thank you. Our team will call you about your ordering website.',
               );
               if (ok) onClose();
             }}
           >
-            {enquiry ? 'Ask us to call' : `Pay ${money(product.price.total)}`}
+            Ask us to call
           </button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted">
-          {product.description}
-          {enquiry && ` It costs ${priceLabel(product.price)} ${PER[product.per] ?? product.per}. You pay nothing now: we call you to talk it through first.`}
+          {product.description} It costs {priceLabel(product.price)} {PER[product.per] ?? product.per}. You pay nothing now: we call you to talk it through first.
         </p>
-        {ask && (
-          <Field label={ask.label}>
-            <textarea className={`${inputClass} min-h-28`} maxLength={1000} placeholder={ask.placeholder} value={brief} onChange={(e) => setBrief(e.target.value)} />
-          </Field>
-        )}
+        <Field label="Anything we should know? (optional)">
+          <textarea className={`${inputClass} min-h-28`} maxLength={1000} placeholder="For example, how you take orders now" value={brief} onChange={(e) => setBrief(e.target.value)} />
+        </Field>
         <Field label="Best number to reach you on">
           <input type="tel" autoComplete="tel" className={inputClass} value={phone} onChange={(e) => setPhone(e.target.value)} />
         </Field>
-        {product.key === 'done_for_you' && (
-          <p className="text-[13px] text-muted">
-            We’ll post your QR poster to {data.business.address}. Somewhere else? Tell us above.
-          </p>
-        )}
         {error && <Alert tone="danger">{error}</Alert>}
       </div>
     </Modal>
@@ -307,6 +300,7 @@ function AlertRow({ item, onCancel, busy }: { item: AddonOrder; onCancel: () => 
 
 function OrderRow({ item, onCancel, busy }: { item: AddonOrder; onCancel: () => void; busy: boolean }) {
   const { status, label } = addonStatus(item);
+  const theirs = item.status === 'ready_to_check' || item.status === 'waiting_for_owner';
   const canCancel = item.status === 'pending_payment' || (item.status === 'new' && item.kind === 'enquiry');
   return (
     <ListRow
@@ -315,9 +309,9 @@ function OrderRow({ item, onCancel, busy }: { item: AddonOrder; onCancel: () => 
       details={[date(item.createdAt)]}
       status={<StatusPill status={status} label={label} />}
       action={
-        isContent(item.productKey) ? (
-          <Link href={`/dashboard/addons/orders/${item._id}`} className={item.review === 'waiting' ? btn.smallPrimary : btn.small}>
-            {item.review === 'waiting' ? 'Check it' : 'Open'}
+        isService(item.productKey) ? (
+          <Link href={`/dashboard/addons/orders/${item._id}`} className={theirs ? btn.smallPrimary : btn.small}>
+            {item.status === 'ready_to_check' ? 'Check it' : theirs ? 'Answer' : 'Open'}
           </Link>
         ) : item.status === 'done' && item.resultUrl ? (
           <a href={item.resultUrl} target="_blank" rel="noopener noreferrer" className={btn.small}>
@@ -336,10 +330,9 @@ function OrderRow({ item, onCancel, busy }: { item: AddonOrder; onCancel: () => 
 function Addons() {
   const { business } = useBusiness();
   const params = useSearchParams();
-  const router = useRouter();
   const { data, error, reload } = useApi<AddonsOverview>(business ? `/businesses/${business._id}/addons` : null);
   const action = useAction();
-  const [ordering, setOrdering] = useState<AddonProduct | null>(null);
+  const [asking, setAsking] = useState<AddonProduct | null>(null);
   const [paid] = useState(params.get('checkout') === 'success');
   if (!business || (!data && !error)) return <Spinner />;
   if (!data) return <Alert tone="danger">{error}</Alert>;
@@ -363,7 +356,8 @@ function Addons() {
   const others = data.products.filter((p) => p.kind !== 'alert');
   const alerts = data.orders.filter((o) => o.kind === 'alert');
   const work = data.orders.filter((o) => o.kind !== 'alert');
-  const openEnquiry = data.orders.some((o) => o.productKey === 'ordering_website' && (o.status === 'new' || o.status === 'in_progress'));
+  // Asked for once at a time
+  const underWay = (key: AddonProduct['key']) => (key === 'ordering_website' || key === 'done_for_you') && data.orders.some((o) => o.productKey === key && OPEN_WORK.includes(o.status));
 
   return (
     <DashboardPage title="Add-ons" subtitle="Extras that bring in more orders, when you want them.">
@@ -374,7 +368,7 @@ function Addons() {
           </Alert>
         )}
         {paid && !action.notice && !action.error && <Alert tone="success" title="Thank you!">Your payment went through. Your order shows below once Stripe confirms it, usually within a minute.</Alert>}
-        {!ordering && <Feedback error={action.error} notice={action.notice} />}
+        {!asking && <Feedback error={action.error} notice={action.notice} />}
 
         {alert && <QuietDayAlert key={business._id} product={alert} data={data} takeaway={business} order={order} busy={!!action.busy} />}
 
@@ -392,17 +386,16 @@ function Addons() {
         {others.length > 0 && (
           <div className="grid @2xl:grid-cols-2 gap-4">
             {others
-              .filter((p) => p.key !== 'ordering_website' || !openEnquiry)
+              .filter((p) => !underWay(p.key))
               .map((p) => (
                 <AddonCard
                   key={p.key}
                   product={p}
                   need={p.key === 'ordering_website' ? data.ordering : null}
                   locked={!data.business.verified}
-                  onOrder={() => {
-                    if (isContent(p.key)) return router.push(`/dashboard/addons/content?product=${p.key}`);
+                  onAsk={() => {
                     action.setError(null);
-                    setOrdering(p);
+                    setAsking(p);
                   }}
                 />
               ))}
@@ -420,7 +413,7 @@ function Addons() {
           </section>
         )}
       </div>
-      {ordering && <OrderModal product={ordering} data={data} order={order} busy={!!action.busy} error={action.error} onClose={() => setOrdering(null)} />}
+      {asking && <EnquiryModal product={asking} data={data} order={order} busy={!!action.busy} error={action.error} onClose={() => setAsking(null)} />}
     </DashboardPage>
   );
 }

@@ -17,7 +17,8 @@ import { Offer, OfferDocument, OfferSchema } from '../schemas/offer.schema';
 import { Public } from '../common/decorators';
 
 // QR codes for print material (menus, window stickers, flyers): each code
-// links to the public profile/offer page with ?src=qr for attribution.
+// links to the public profile/offer page with ?src=qr for attribution, or
+// ?src=poster on the poster of a done-for-you setup (src/addons).
 // Public endpoints — they only encode already-public URLs.
 @Injectable()
 export class QrService {
@@ -40,10 +41,10 @@ export class QrService {
     });
   }
 
-  async businessQr(slug: string, size: number) {
+  async businessQr(slug: string, size: number, source: 'qr' | 'poster' = 'qr') {
     const business = await this.businessModel.findOne({ slug });
     if (!business) throw new NotFoundException('Business not found');
-    return this.render(`${this.siteUrl}/takeaway/${business.slug}?src=qr`, size);
+    return this.render(`${this.siteUrl}/takeaway/${business.slug}?src=${source}`, size);
   }
 
   async offerQr(id: string, size: number) {
@@ -61,8 +62,10 @@ export class QrController {
   @Get('business/:slug.png')
   @Header('Content-Type', 'image/png')
   @Header('Cache-Control', 'public, max-age=86400')
-  async business(@Param('slug') slug: string, @Query('size') size?: string) {
-    const png = await this.service.businessQr(slug, parseInt(size || '512', 10));
+  // Shown on the poster, by a site that can be on another address than this API
+  @Header('Cross-Origin-Resource-Policy', 'cross-origin')
+  async business(@Param('slug') slug: string, @Query('size') size?: string, @Query('src') source?: string) {
+    const png = await this.service.businessQr(slug, parseInt(size || '512', 10), source === 'poster' ? 'poster' : 'qr');
     return new StreamableFile(png);
   }
 

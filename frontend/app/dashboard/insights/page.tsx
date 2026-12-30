@@ -8,7 +8,7 @@ import { useBusiness } from '@/lib/business-context';
 import { useApi } from '@/lib/hooks';
 import TrendChart from '@/components/TrendChart';
 import { Alert, btn, SectionTitle, Spinner, StatStrip, type Stat } from '@/components/ui';
-import { ChartIcon, ClickIcon, DownloadIcon, EyeIcon, FlipIcon, PhoneIcon, StoreIcon, TicketIcon, TruckIcon, UsersIcon } from '@/components/icons';
+import { ChartIcon, ClickIcon, DownloadIcon, EyeIcon, FlipIcon, PhoneIcon, QrIcon, StoreIcon, TicketIcon, TruckIcon, UsersIcon } from '@/components/icons';
 import { DashboardPage } from '../_components/shared';
 
 interface Insights {
@@ -34,8 +34,11 @@ const ICONS: Record<string, Stat['icon']> = {
   calls: PhoneIcon,
   codeCopies: TicketIcon,
   newFollowers: UsersIcon,
+  qrScans: QrIcon,
   foodbellOrders: TruckIcon,
 };
+// About the takeaway's page rather than one offer
+const PAGE_METRICS = ['profileViews', 'newFollowers', 'qrScans'];
 const TINTS: Stat['tint'][] = ['blue', 'mint', 'peach', 'lilac'];
 
 export default function InsightsPage() {
@@ -140,7 +143,7 @@ export default function InsightsPage() {
               <thead className="hidden @4xl:table-header-group bg-surface text-[12px] uppercase tracking-wide text-muted">
                 <tr>
                   <th className="text-left px-4 py-3">Offer</th>
-                  {data.metrics.filter((m) => m.key !== 'profileViews' && m.key !== 'newFollowers').map((m) => (
+                  {data.metrics.filter((m) => !PAGE_METRICS.includes(m.key)).map((m) => (
                     <th key={m.key} className="text-right px-3 py-3">
                       {m.label}
                     </th>
@@ -154,7 +157,7 @@ export default function InsightsPage() {
                       <span className="text-primary font-display mr-2">{o.displayLabel}</span>
                       {o.title}
                     </td>
-                    {data.metrics.filter((m) => m.key !== 'profileViews' && m.key !== 'newFollowers').map((m) => (
+                    {data.metrics.filter((m) => !PAGE_METRICS.includes(m.key)).map((m) => (
                       <td key={m.key} className="@4xl:text-right @4xl:px-3 @4xl:py-3">
                         <span className="block @4xl:hidden text-[12px] leading-snug text-muted">{m.label}</span>
                         <span className="font-bold @4xl:font-normal">{o[m.key] ?? 0}</span>
@@ -167,7 +170,7 @@ export default function InsightsPage() {
           </div>
         </section>
       ) : (
-        data.lockedMetrics.length > 0 && <p className="text-[13px] text-muted mt-6">Also on paid plans: {data.lockedMetrics.map((m) => m.label.toLowerCase()).join(', ')}.</p>
+        data.lockedMetrics.length > 0 && <p className="text-[13px] text-muted mt-6">Also on paid plans: {data.lockedMetrics.map((m) => m.label.toLowerCase().replace(/^qr\b/, 'QR')).join(', ')}.</p>
       )}
     </DashboardPage>
   );

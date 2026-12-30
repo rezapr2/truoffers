@@ -165,17 +165,29 @@ Where the two disagree, the MVP spec wins.
   - *Ordering website*: a request to the team for a Foodbell website, shown to takeaways with no order link or a broken
     one. Nothing is charged here. Claimed takeaways' order links are checked weekly, and one counts as broken after
     failing on two different days (`backend/src/addons/order-links.service.ts`).
-  - *Done-for-you setup*: paid up front, then done by the team by hand.
+  - **Orders for the team** (setups, posts and videos) go through *New*, *Waiting for owner*, *In progress*, *Ready to check*
+    and *Done* in `/admin/addons`. The owner gets an email at each one. The team can ask the owner a question at any time,
+    which they answer on the order with text or files. Stages and emails are in `backend/src/addons/order-stages.service.ts`.
+    All three are **off sale** until an admin switches them on in *Prices*, which needs Stripe with a live key. Takeaways on a
+    product's test list can order before that: nothing is charged, or with a Stripe test key they go through its test checkout.
+  - *Done-for-you setup*: the team fills in the takeaway's page, writes its first offers and posts a printed QR poster
+    (`backend/src/addons/setup-orders.service.ts`).
+    - Takeaways see it on the last step of claiming, and on their dashboard while photos, menu, hours, description or a live
+      offer is missing. Only verified ones can order. They send photos, a menu or a link to one, the offers they want, a
+      delivery address and a phone number.
+    - The team works on it at `/admin/addons/setup/<order id>`. What they write is a draft kept with the order, and the
+      offers are draft offers, up to the plan's limit of live offers. The owner sees them once they are sent, and either
+      approves them, which puts them live, or asks for changes, as often as they like. An offer that can't go live by then
+      stays a draft, and the order says why.
+    - The poster is an A4 page to print from the order. Its QR code opens the takeaway's page with `?src=poster`; scans are
+      counted on the order and in Insights. The order is *Done* once the owner has approved and the poster is marked as posted.
   - *Social post* and *short promo video*: made by the team from the owner's photos, about one of their offers. They use the
     same orders, payments and refunds as the other add-ons, and the rest is in `backend/src/addons/content-orders.service.ts`.
-    - Both are **off sale** until an admin switches them on in `/admin/addons` > *Prices*, which needs a delivery time (in
-      working days, shown before payment) and Stripe with a live key. Takeaways on a product's test list can order it before
-      that: nothing is charged, or with a Stripe test key they go through its test checkout.
+    - They also need a delivery time before they can go on sale, in working days, shown before payment.
     - Owners find them in Promote, in Add-ons and on My offers after posting an offer. They choose the offer, upload photos
       and a logo, and confirm they have the right to use them. The date and wording of that are kept with the order.
-    - In `/admin/addons` the team uploads the finished file (a picture or an MP4, up to 100 MB). The order stays *In
-      progress* until the owner approves it, and shows whether it is with the owner or they asked for changes. One round of
-      changes is included. Approving makes it *Done* and gives the owner the download.
+    - In `/admin/addons` the team uploads the finished file (a picture or an MP4, up to 100 MB), which makes the order *Ready
+      to check*. One round of changes is included. Approving makes it *Done* and gives the owner the download.
     - Whether TruOffers may post it on its own social media is asked separately, is off by default, and can be changed later.
       The answer is on the order: check it before posting.
     - Photos and finished files are private. They open with a signed link that lasts one to two days. Photos uploaded
@@ -270,7 +282,7 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
   solid templates otherwise. Plan-gated (Professional+). "✨ Write it for me" in the offer form.
 - **QR codes** — `GET /api/qr/business/{slug}.png` and `/api/qr/offer/{id}.png` render print-ready
   QR codes linking to the public pages (`?src=qr` for attribution). Download buttons in the
-  dashboard (Promote tab + per-offer).
+  dashboard (Promote tab + per-offer). Opening one counts as a scan in Insights.
 - **Google review sync** — with `GOOGLE_PLACES_API_KEY` set, a nightly cron (and a manual
   `POST /api/businesses/{id}/sync-reviews`) resolves each business's Google Place ID and refreshes
   its rating/review count. Disabled cleanly without the key.

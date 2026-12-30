@@ -4,7 +4,7 @@ import { useState } from 'react';
 import AddonFilePreview from '@/components/AddonFilePreview';
 import { DownloadIcon } from '@/components/icons';
 import { Alert, btn, Detail, Feedback, Field, inputClass, SectionTitle } from '@/components/ui';
-import type { AddonFile, AddonKey } from '@/lib/addons';
+import { OPEN_WORK, type AddonFile, type AddonKey, type AddonOrderStatus, type OwnerSent } from '@/lib/addons';
 import { assetUrl, upload } from '@/lib/api';
 import { dateTime } from '@/lib/format';
 import { useAction } from '@/lib/hooks';
@@ -19,7 +19,7 @@ export interface ContentFields {
 }
 
 interface Props {
-  order: ContentFields & { _id: string; productKey: AddonKey; status: string; review?: 'waiting' | 'changes'; businessId?: { name: string; logoUrl?: string } | null };
+  order: ContentFields & { _id: string; productKey: AddonKey; status: AddonOrderStatus; ownerSent?: OwnerSent; businessId?: { name: string; logoUrl?: string } | null };
   onChanged: () => Promise<void>;
 }
 
@@ -37,7 +37,8 @@ export default function ContentWork({ order, onChanged }: Props) {
   const photos = files.filter((f) => f.kind !== 'result');
   const versions = files.filter((f) => f.kind === 'result');
   const latest = versions.at(-1);
-  const open = order.status === 'new' || order.status === 'in_progress';
+  const open = OPEN_WORK.includes(order.status);
+  const changes = order.ownerSent === 'changes' && order.changeRequest;
   const video = order.productKey === 'promo_video';
   const tooBig = !!file && file.size > MAX_MB * 1024 * 1024;
   const profileLogo = !photos.some((p) => p.kind === 'logo') && order.businessId?.logoUrl;
@@ -53,9 +54,9 @@ export default function ContentWork({ order, onChanged }: Props) {
 
   return (
     <div className="flex flex-col gap-7 mb-7">
-      {order.review === 'changes' && order.changeRequest && (
+      {changes && (
         <Alert tone="warning" title="The owner asked for changes">
-          <span className="whitespace-pre-wrap wrap-anywhere">{order.changeRequest.text}</span>
+          <span className="whitespace-pre-wrap wrap-anywhere">{changes.text}</span>
         </Alert>
       )}
 
@@ -119,9 +120,9 @@ export default function ContentWork({ order, onChanged }: Props) {
             </button>
           </div>
         )}
-        {(order.ownerApprovedAt || order.socialUse || (order.changeRequest && order.review !== 'changes')) && (
+        {(order.ownerApprovedAt || order.socialUse || (order.changeRequest && !changes)) && (
           <dl>
-            {order.changeRequest && order.review !== 'changes' && (
+            {order.changeRequest && !changes && (
               <Detail label="Changes asked for">
                 <span className="whitespace-pre-wrap wrap-anywhere">{order.changeRequest.text}</span>
               </Detail>

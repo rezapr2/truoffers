@@ -1,7 +1,8 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api } from './api';
+import { Alert, Spinner } from '@/components/ui';
+import { api, errorMessage } from './api';
 import type { Business, PlanFlags, PlanLimits, Subscription } from './types';
 
 export interface ManageData {
@@ -118,6 +119,28 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
   }, [businesses, selectedId, manage, loading, select, reload, reloadList]);
 
   return <BusinessContext.Provider value={value}>{children}</BusinessContext.Provider>;
+}
+
+/** One business for a member of staff, for dashboard parts used in the admin panel (the offer editor). */
+export function StaffBusinessProvider({ businessId, children }: { businessId: string; children: React.ReactNode }) {
+  const [manage, setManage] = useState<ManageData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(
+    () =>
+      api<ManageData>(`/businesses/${businessId}/manage`)
+        .then(setManage)
+        .catch((err) => setError(errorMessage(err))),
+    [businessId],
+  );
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  const value = useMemo<BusinessState>(
+    () => ({ businesses: [], business: manage?.business ?? null, manage, loading: !manage, select: () => undefined, reload, reloadList: async () => undefined, isOwner: false }),
+    [manage, reload],
+  );
+  if (error) return <Alert tone="danger">{error}</Alert>;
+  return <BusinessContext.Provider value={value}>{manage ? children : <Spinner />}</BusinessContext.Provider>;
 }
 
 export function useBusiness() {

@@ -1,10 +1,14 @@
 /** Add-ons for takeaways (backend/src/addons). */
 
 import { money } from './format';
+import type { Business, Offer } from './types';
 
 export type AddonKey = 'quiet_day_alert' | 'ordering_website' | 'done_for_you' | 'social_post' | 'promo_video';
 export type AddonKind = 'alert' | 'service' | 'enquiry';
-export type AddonOrderStatus = 'pending_payment' | 'pending_approval' | 'scheduled' | 'sending' | 'new' | 'in_progress' | 'done' | 'cancelled';
+export type AddonOrderStatus = 'pending_payment' | 'pending_approval' | 'scheduled' | 'sending' | 'new' | 'waiting_for_owner' | 'in_progress' | 'ready_to_check' | 'done' | 'cancelled';
+
+/** Work that isn't finished, whoever has to do the next thing. */
+export const OPEN_WORK: AddonOrderStatus[] = ['new', 'waiting_for_owner', 'in_progress', 'ready_to_check'];
 
 export interface AddonPrice {
   amount: number;
@@ -24,19 +28,21 @@ export interface AddonProduct {
   /** Posts and videos: working days until the first version, and the day that makes if it's ordered today */
   deliveryDays?: number;
   readyBy?: string;
-  /** Posts and videos: this takeaway is testing it. Nothing is charged */
+  /** Services: this takeaway is testing it. Nothing is charged */
   test?: boolean;
 }
 
 /** A photo from the owner or a finished file from the team. The links open without signing in and last a day or two. */
 export interface AddonFile {
   _id: string;
-  kind: 'logo' | 'photo' | 'result';
+  kind: 'logo' | 'photo' | 'menu' | 'result';
   name: string;
   mime: string;
   size: number;
   /** From the team, with a finished file */
   note?: string;
+  /** Setups: the copy a page can show, once the team has used it */
+  publicUrl?: string;
   createdAt: string;
   url: string;
   downloadUrl: string;
@@ -53,30 +59,89 @@ export interface ContentForm {
   maxPhotos: number;
 }
 
-/** One post or video order, as its owner sees it (GET /addon-orders/:id). */
-export interface ContentOrder {
+/** What the team asked and the owner answered. */
+export interface OrderMessage {
+  from: 'team' | 'owner';
+  text: string;
+  at: string;
+}
+
+/** What the owner sent that the team hasn't acted on yet. */
+export type OwnerSent = 'reply' | 'changes' | 'approval';
+
+/** One order for our team's work, as its owner sees it (GET /addon-orders/:id). */
+interface OrderDetail {
   _id: string;
   productKey: AddonKey;
   name: string;
   status: AddonOrderStatus;
-  /** While in progress: a file waits for the owner, or for the changes they asked for */
-  review?: 'waiting' | 'changes';
+  ownerSent?: OwnerSent;
+  messages: OrderMessage[];
   test?: boolean;
   price: number;
   createdAt: string;
-  dueAt?: string;
-  offer: { _id: string; title: string } | null;
   brief?: string;
   cancelReason?: string;
   refundDueAt?: string;
   refundedAt?: string;
+  /** From before orders ended in a file or a page */
   resultUrl?: string;
+  ownerApprovedAt?: string;
+}
+
+export interface ContentOrder extends OrderDetail {
+  dueAt?: string;
+  offer: { _id: string; title: string } | null;
   photos: AddonFile[];
   file: AddonFile | null;
   changeRequest?: { text: string; at: string };
-  ownerApprovedAt?: string;
   /** Whether we may post it on our own social media; null until they answer */
   social: { question: string; allowed: boolean | null };
+}
+
+export interface DraftDish {
+  _id?: string;
+  section: string;
+  name: string;
+  description?: string;
+  price: number;
+}
+
+/** What the team wrote for a page: only what is different from now. The dishes are added to those already there. */
+export type PageDraft = Partial<Pick<Business, 'description' | 'openingHours' | 'logoUrl' | 'coverUrl' | 'photos' | 'menuPdfUrl'>> & { menu?: DraftDish[] };
+
+export interface SetupOrder extends OrderDetail {
+  business: { name: string; slug: string };
+  contactPhone?: string;
+  offersWanted?: string;
+  menuUrl?: string;
+  deliveryAddress?: string;
+  files: AddonFile[];
+  /** When it was last sent to be checked: they approve that version */
+  readyAt?: string;
+  posterSentAt?: string;
+  posterScans: number;
+  /** Only while it waits for them */
+  page?: PageDraft;
+  /** `notLive`: why an approved offer isn't on the site */
+  offers: (Offer & { notLive?: string })[];
+}
+export type ServiceOrder = ContentOrder | SetupOrder;
+
+export type SetupGap = 'photos' | 'menu' | 'hours' | 'description' | 'offers';
+
+/** The done-for-you setup for one takeaway (GET /businesses/:id/addons/setup). */
+export interface SetupForm {
+  /** Null while it isn't on sale to them */
+  product: AddonProduct | null;
+  missing: SetupGap[];
+  /** The one we're working on */
+  order: { _id: string; status: AddonOrderStatus } | null;
+  verified: boolean;
+  address: string;
+  phone?: string;
+  maxPhotos: number;
+  maxMenus: number;
 }
 
 export interface AddonOrder {
@@ -102,7 +167,7 @@ export interface AddonOrder {
   /** What an alert that went out led to */
   results?: { opened: number; orderClicks: number; callClicks: number };
   resultUrl?: string;
-  review?: 'waiting' | 'changes';
+  ownerSent?: OwnerSent;
   dueAt?: string;
   cancelReason?: string;
   refundDueAt?: string;
@@ -137,10 +202,24 @@ export interface AddonsOverview {
 
 /** Social posts and promo videos: ordered on a page of their own, with photos, and checked by the owner. */
 export const isContent = (key: AddonKey) => key === 'social_post' || key === 'promo_video';
+export const isSetup = (key: AddonKey) => key === 'done_for_you';
+/** Work our team does and the owner approves: each order has a page of its own. */
+export const isService = (key: AddonKey) => isContent(key) || isSetup(key);
+/** Where a service is ordered. */
+export const orderForm = (key: AddonKey) => (isSetup(key) ? '/dashboard/addons/setup' : `/dashboard/addons/content?product=${key}`);
+
+const GAPS: Record<SetupGap, string> = { photos: 'photos', menu: 'your menu', hours: 'opening hours', description: 'a description', offers: 'a live offer' };
+/** "photos, your menu and opening hours" */
+export function listGaps(missing: SetupGap[]): string {
+  const names = missing.map((gap) => GAPS[gap]);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
+}
 
 export const priceLabel = (price: AddonPrice) => (price.inclusive ? `${money(price.total)} including VAT` : `${money(price.amount)}${price.vat ? ' + VAT' : ''}`);
 
-export function addonStatus(order: Pick<AddonOrder, 'status' | 'review' | 'refundedAt' | 'refundDueAt'>, reader: 'owner' | 'staff' = 'owner'): { status: string; label: string } {
+/** The order's status in words. Staff also see what the owner sent that is waiting for them. */
+export function addonStatus(order: Pick<AddonOrder, 'status' | 'ownerSent' | 'refundedAt' | 'refundDueAt'>, reader: 'owner' | 'staff' = 'owner'): { status: string; label: string } {
+  const staff = reader === 'staff';
   switch (order.status) {
     case 'pending_payment':
       return { status: 'pending_payment', label: 'Not paid' };
@@ -151,10 +230,15 @@ export function addonStatus(order: Pick<AddonOrder, 'status' | 'review' | 'refun
     case 'sending':
       return { status: 'scheduled', label: 'Going out' };
     case 'new':
-      return { status: 'pending', label: 'Waiting to start' };
+      return { status: 'pending', label: staff ? 'New' : 'Waiting to start' };
+    case 'waiting_for_owner':
+      return staff ? { status: 'scheduled', label: 'Waiting for owner' } : { status: 'pending', label: 'Waiting for you' };
+    case 'ready_to_check':
+      return { status: staff ? 'scheduled' : 'pending', label: 'Ready to check' };
     case 'in_progress':
-      if (order.review === 'waiting') return reader === 'owner' ? { status: 'pending', label: 'Ready to check' } : { status: 'scheduled', label: 'With the owner' };
-      if (order.review === 'changes') return reader === 'owner' ? { status: 'scheduled', label: 'Making changes' } : { status: 'pending', label: 'Changes asked for' };
+      if (order.ownerSent === 'changes') return staff ? { status: 'pending', label: 'Changes asked for' } : { status: 'scheduled', label: 'Making changes' };
+      if (order.ownerSent === 'reply' && staff) return { status: 'pending', label: 'Owner replied' };
+      if (order.ownerSent === 'approval') return staff ? { status: 'pending', label: 'Approved, send the poster' } : { status: 'paid', label: 'Approved' };
       return { status: 'scheduled', label: 'In progress' };
     case 'done':
       return { status: 'paid', label: 'Done' };

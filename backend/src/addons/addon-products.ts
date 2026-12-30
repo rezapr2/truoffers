@@ -1,9 +1,9 @@
 import { DEFAULT_DEALS_PER_WEEK } from '../common/local-deals';
-import { AddonKey, AddonProduct } from '../schemas/addon.schema';
+import { AddonKey, AddonOrder, AddonProduct, CONTENT_KEYS, SERVICE_KEYS } from '../schemas/addon.schema';
 
 /**
  * What a fresh database starts with. Prices, costs and what is on sale are edited in /admin/addons after that, and the
- * alert in /admin/promotions. The alert, the post and the video stay off sale until an admin switches them on.
+ * alert in /admin/promotions. The alert, the setup, the post and the video stay off sale until an admin switches them on.
  */
 export const DEFAULT_ADDON_PRODUCTS: AddonProduct[] = [
   {
@@ -33,10 +33,11 @@ export const DEFAULT_ADDON_PRODUCTS: AddonProduct[] = [
     key: AddonKey.DONE_FOR_YOU,
     kind: 'service',
     name: 'Done-for-you setup',
-    description: 'We add your photos, menu and first offers for you, and post a printed QR poster to your shop.',
+    description: 'We add your photos, menu, opening hours and description, write your first offers, and post a printed QR poster to your shop.',
     price: 49,
     per: 'one-off',
-    active: true,
+    testBusinessIds: [],
+    active: false,
     sortOrder: 2,
   },
   // Off sale until an admin has set a delivery time and Stripe takes real payments
@@ -64,8 +65,14 @@ export const DEFAULT_ADDON_PRODUCTS: AddonProduct[] = [
   },
 ];
 
-/** What the post and the video were called, and described as, before they had their own order form (December 2026). */
-export const FIRST_CONTENT_WORDING: Partial<Record<AddonKey, { name: string; description: string }>> = {
+export const isContent = (key: AddonKey | string) => (CONTENT_KEYS as string[]).includes(key);
+export const isService = (key: AddonKey | string) => (SERVICE_KEYS as string[]).includes(key);
+export const isSetup = (key: AddonKey | string) => key === AddonKey.DONE_FOR_YOU;
+export const orderPage = (order: Pick<AddonOrder, 'productKey'> & { _id: unknown }) => (isService(order.productKey) ? `/dashboard/addons/orders/${String(order._id)}` : '/dashboard/addons');
+
+/** What the services were called, and described as, before they had their own order form (December 2026). */
+export const FIRST_WORDING: Partial<Record<AddonKey, { name: string; description: string }>> = {
+  [AddonKey.DONE_FOR_YOU]: { name: 'Done-for-you setup', description: 'We add your photos, menu and first offers for you, and post a printed QR poster to your shop.' },
   [AddonKey.SOCIAL_POST]: { name: 'Social media post', description: 'A post about your takeaway or one of your deals, ready to share on Facebook and Instagram.' },
   [AddonKey.PROMO_VIDEO]: { name: 'Promo video', description: 'A short video of your food and your deal, ready to share on TikTok, Instagram and Facebook.' },
 };

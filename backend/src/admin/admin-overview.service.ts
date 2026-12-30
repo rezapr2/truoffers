@@ -71,7 +71,7 @@ export class AdminOverviewService {
       oldestTicket,
       addonsWaiting,
       oldestAddon,
-      oldestChanges,
+      oldestAnswer,
       alertsWaiting,
       nextAlert,
     ] = await Promise.all([
@@ -105,14 +105,14 @@ export class AdminOverviewService {
       ]),
       this.tickets.countDocuments({ status: 'open' }),
       this.tickets.findOne({ status: 'open' }).sort({ lastCustomerMessageAt: 1 }).select('lastCustomerMessageAt').lean(),
-      // To start, and posts and videos the owner wants changed
-      this.addonOrders.countDocuments({ $or: [{ status: AddonOrderStatus.NEW }, { review: 'changes' }] }),
+      // To start, and those the owner answered, wants changed or approved
+      this.addonOrders.countDocuments({ $or: [{ status: AddonOrderStatus.NEW }, { status: AddonOrderStatus.IN_PROGRESS, ownerSent: { $exists: true } }] }),
       this.addonOrders.findOne({ status: AddonOrderStatus.NEW }).sort({ createdAt: 1 }).select('createdAt').lean<{ createdAt: Date }>(),
-      this.addonOrders.findOne({ review: 'changes' }).sort({ 'changeRequest.at': 1 }).select('changeRequest').lean(),
+      this.addonOrders.findOne({ status: AddonOrderStatus.IN_PROGRESS, ownerSent: { $exists: true } }).sort({ ownerSentAt: 1 }).select('ownerSentAt').lean(),
       this.addonOrders.countDocuments({ status: AddonOrderStatus.PENDING_APPROVAL }),
       this.addonOrders.findOne({ status: AddonOrderStatus.PENDING_APPROVAL }).sort({ sendAt: 1 }).select('sendAt').lean(),
     ]);
-    const addonsSince = [oldestAddon?.createdAt, oldestChanges?.changeRequest?.at].flatMap((at) => (at ? [new Date(at).getTime()] : []));
+    const addonsSince = [oldestAddon?.createdAt, oldestAnswer?.ownerSentAt].flatMap((at) => (at ? [new Date(at).getTime()] : []));
     const paying = activeSubs.filter((s) => s.status === SubscriptionStatus.ACTIVE);
     const mrr = paying.reduce((sum, s) => sum + (s.interval === 'annual' ? s.price / 12 : s.price), 0);
     return {

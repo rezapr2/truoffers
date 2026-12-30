@@ -95,6 +95,8 @@ export const INSIGHT_METRICS: { key: string; label: string; events: string[]; ba
   { key: 'codeCopies', label: 'Code copies', events: ['code_copy'], basic: false },
   { key: 'directions', label: 'Directions', events: ['directions_click'], basic: false },
   { key: 'newFollowers', label: 'New followers', events: ['follow'], basic: false },
+  // A page opened from a QR code; metadata.source says which: 'qr', or 'poster' from a done-for-you setup (src/addons)
+  { key: 'qrScans', label: 'QR scans', events: ['qr_scan'], basic: false },
   // Orders the business's Foodbell site reported as done after a visitor came from TruOffers (src/foodbell).
   // Recorded by the server only: browsers can't send this event.
   { key: 'foodbellOrders', label: 'Foodbell orders', events: ['partner_order'], basic: false },

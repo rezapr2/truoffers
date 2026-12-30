@@ -263,6 +263,14 @@ export const EMAIL_TEMPLATES: TemplateDefinition[] = [
     body: '{{what}} is no longer promoted on {{siteName}}. To stay in front of more customers, you can book your own spot:\n\n{{link}}',
   },
   {
+    key: 'addon_stage',
+    name: 'Add-on order: next step',
+    audience: 'business',
+    variables: ['businessName', 'product', 'headline', 'message', 'link'],
+    subject: 'Your {{product}}: {{headline}}',
+    body: 'About the {{product}} for {{businessName}}:\n\n{{message}}\n\nSee your order:\n\n{{link}}',
+  },
+  {
     key: 'content_ready',
     name: 'Post or video ready to check',
     audience: 'business',

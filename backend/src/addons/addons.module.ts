@@ -3,10 +3,12 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsISO8601, IsMongoId, IsNumber, IsOptional, IsString, IsUrl, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { BillingModule } from '../billing/billing.module';
+import { BusinessesModule } from '../businesses/businesses.module';
 import { AuthUser, CurrentUser } from '../common/decorators';
 import { MAX_DEALS_PER_WEEK } from '../common/local-deals';
 import { Capability, RequireCapability } from '../common/permissions';
 import { OUTWARD_CODE } from '../common/postcode.util';
+import { OffersModule } from '../offers/offers.module';
 import { systemResolver } from '../scraper/safety/pinned-lookup';
 import { networkPolicyFromEnv } from '../scraper/safety/fixture-hosts';
 import { SafeFetchService } from '../scraper/safety/safe-fetch.service';
@@ -15,12 +17,16 @@ import { AddonFile, AddonFileSchema, AddonKey, AddonOrder, AddonOrderSchema, Add
 import { AnalyticsEvent, AnalyticsEventSchema } from '../schemas/analytics-event.schema';
 import { Offer, OfferSchema } from '../schemas/offer.schema';
 import { Payment, PaymentSchema } from '../schemas/payment.schema';
-import { AddonsAdminService } from './addons-admin.service';
+import { AddonFilesService, MAX_MENUS, MAX_PHOTOS } from './addon-files.service';
+import { AddonsAdminService, STAFF_MOVES } from './addons-admin.service';
 import { AddonsService } from './addons.service';
-import { AddonFilesController, AdminContentController, BusinessContentController, ContentOrdersController } from './content-orders.controller';
-import { ContentOrdersService, MAX_PHOTOS } from './content-orders.service';
+import { AddonFilesController, AdminContentController, ContentOrdersController } from './content-orders.controller';
+import { ContentOrdersService } from './content-orders.service';
 import { LocalDealsService } from './local-deals.service';
 import { OrderLinksService } from './order-links.service';
+import { OrderStagesService } from './order-stages.service';
+import { AdminSetupController, BusinessServicesController, ServiceOrdersController, SetupOrdersController } from './setup-orders.controller';
+import { SetupOrdersService } from './setup-orders.service';
 
 class OrderDto {
   @IsEnum(AddonKey) productKey: AddonKey;
@@ -29,9 +35,15 @@ class OrderDto {
   @IsOptional() @Matches(OUTWARD_CODE, { message: 'Choose an area to send it to' }) area?: string;
   @IsOptional() @IsString() @MaxLength(1000) brief?: string;
   @IsOptional() @IsString() @MaxLength(30) contactPhone?: string;
-  // The rest is for posts and videos
-  @IsOptional() @IsMongoId() logoId?: string;
+  // Services
   @IsOptional() @IsArray() @ArrayMaxSize(MAX_PHOTOS) @IsMongoId({ each: true }) photoIds?: string[];
+  // Done-for-you setup
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_MENUS) @IsMongoId({ each: true }) menuIds?: string[];
+  @IsOptional() @IsString() @MaxLength(500) menuUrl?: string;
+  @IsOptional() @IsString() @MaxLength(1000) offersWanted?: string;
+  @IsOptional() @IsString() @MaxLength(300) deliveryAddress?: string;
+  // Posts and videos
+  @IsOptional() @IsMongoId() logoId?: string;
   @IsOptional() @IsBoolean() rights?: boolean;
 }
 
@@ -47,7 +59,7 @@ class AddonProductDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) cost?: number | null;
   // Posts and videos
   @IsOptional() @IsInt() @Min(1) @Max(60) deliveryDays?: number;
-  // The rest is for the alert; the test takeaways are for posts and videos too
+  // The rest is for the alert; the test takeaways are for services too
   @IsOptional() @IsInt() @Min(1) @Max(10_000) minReach?: number;
   @IsOptional() @IsBoolean() approvalRequired?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(MAX_DEALS_PER_WEEK) perWeek?: number;
@@ -63,7 +75,7 @@ class OrdersQuery {
 }
 
 class UpdateOrderDto {
-  @IsOptional() @IsIn([AddonOrderStatus.NEW, AddonOrderStatus.IN_PROGRESS, AddonOrderStatus.DONE]) status?: AddonOrderStatus;
+  @IsOptional() @IsIn(STAFF_MOVES) status?: AddonOrderStatus;
   @IsOptional() @IsString() @MaxLength(1000) staffNote?: string;
   @IsOptional() @ValidateIf((dto: UpdateOrderDto) => dto.resultUrl !== '') @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(500) resultUrl?: string;
 }
@@ -177,7 +189,7 @@ export class AddonsJobs {
     private readonly addons: AddonsService,
     private readonly deals: LocalDealsService,
     private readonly links: OrderLinksService,
-    private readonly content: ContentOrdersService,
+    private readonly files: AddonFilesService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
@@ -191,7 +203,7 @@ export class AddonsJobs {
     if (process.env.NODE_ENV === 'test') return;
     await this.addons.releaseUnpaid();
     await this.addons.retryRefunds();
-    await this.content.removeUnused();
+    await this.files.removeUnused();
     await this.deals.locateMissing();
   }
 
@@ -206,6 +218,8 @@ export class AddonsJobs {
 @Module({
   imports: [
     BillingModule,
+    BusinessesModule,
+    OffersModule,
     MongooseModule.forFeature([
       { name: AddonProduct.name, schema: AddonProductSchema },
       { name: AddonOrder.name, schema: AddonOrderSchema },
@@ -215,11 +229,25 @@ export class AddonsJobs {
       { name: AnalyticsEvent.name, schema: AnalyticsEventSchema },
     ]),
   ],
-  controllers: [BusinessAddonsController, BusinessContentController, AddonOrdersController, ContentOrdersController, AdminAddonsController, AdminContentController, AddonFilesController],
+  controllers: [
+    BusinessAddonsController,
+    BusinessServicesController,
+    AddonOrdersController,
+    ServiceOrdersController,
+    ContentOrdersController,
+    SetupOrdersController,
+    AdminAddonsController,
+    AdminContentController,
+    AdminSetupController,
+    AddonFilesController,
+  ],
   providers: [
     AddonsService,
     AddonsAdminService,
+    AddonFilesService,
+    OrderStagesService,
     ContentOrdersService,
+    SetupOrdersService,
     LocalDealsService,
     OrderLinksService,
     AddonsJobs,

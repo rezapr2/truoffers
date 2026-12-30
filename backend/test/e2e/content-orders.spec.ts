@@ -8,8 +8,9 @@ import path from 'node:path';
 import { Connection, Model, Types } from 'mongoose';
 import type Stripe from 'stripe';
 import request from 'supertest';
+import { AddonFilesService } from '../../src/addons/addon-files.service';
 import { AddonsService } from '../../src/addons/addons.service';
-import { ContentOrdersService, RIGHTS_WORDING, SOCIAL_WORDING } from '../../src/addons/content-orders.service';
+import { RIGHTS_WORDING, SOCIAL_WORDING } from '../../src/addons/content-orders.service';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { StripeService } from '../../src/billing/stripe.service';
@@ -43,7 +44,7 @@ describe('posts and videos', () => {
   let notes: Model<Notification>;
   let emails: Model<EmailLog>;
   let service: AddonsService;
-  let content: ContentOrdersService;
+  let uploads: AddonFilesService;
   let stripe: StripeService;
   let stripeMode: jest.SpyInstance;
   let root: string;
@@ -123,7 +124,7 @@ describe('posts and videos', () => {
     notes = model(Notification.name);
     emails = model(EmailLog.name);
     service = app.get(AddonsService, { strict: false });
-    content = app.get(ContentOrdersService, { strict: false });
+    uploads = app.get(AddonFilesService, { strict: false });
     stripe = app.get(StripeService, { strict: false });
     root = app.get(StorageService, { strict: false }).root;
     const jwt = app.get(JwtService, { strict: false });
@@ -219,14 +220,14 @@ describe('posts and videos', () => {
     expect(await notes.findOne({ businessId: shop._id, type: 'addon_ready' }).lean()).toMatchObject({ title: 'Your short promo video is ready to check', link: `/dashboard/addons/orders/${id}` });
     expect((await emails.findOne({ template: 'content_ready', to: 'owner@content.test' }).lean())!.subject).toBe('Your short promo video is ready to check');
     const first = await detail(id);
-    expect(first).toMatchObject({ status: 'in_progress', review: 'waiting', file: { mime: 'video/mp4', note: 'Here it is' }, social: { question: SOCIAL_WORDING, allowed: null } });
+    expect(first).toMatchObject({ status: 'ready_to_check', file: { mime: 'video/mp4', note: 'Here it is' }, social: { question: SOCIAL_WORDING, allowed: null } });
 
     // One round of changes
     const overview = async () => (await call('get', '/admin/overview', 'staff').expect(200)).body.queues.addonsWaiting as number;
     const waiting = await overview();
     const changes = (text: string, fileId = first.file._id) => call('post', `/addon-orders/${id}/changes`, 'owner', { fileId, text });
     await changes(' ').expect(400);
-    expect((await changes('Make the logo bigger').expect(201)).body).toMatchObject({ review: 'changes', changeRequest: { text: 'Make the logo bigger' } });
+    expect((await changes('Make the logo bigger').expect(201)).body).toMatchObject({ status: 'in_progress', ownerSent: 'changes', changeRequest: { text: 'Make the logo bigger' } });
     expect(await overview()).toBe(waiting + 1);
     // Nothing to approve until the new version is there
     await call('post', `/addon-orders/${id}/approve`, 'owner', { fileId: first.file._id, social: false }).expect(409);
@@ -241,7 +242,13 @@ describe('posts and videos', () => {
     await call('post', `/addon-orders/${id}/approve`, 'rival', { fileId: second.file._id, social: true }).expect(403);
     const done = (await call('post', `/addon-orders/${id}/approve`, 'owner', { fileId: second.file._id, social: true }).expect(201)).body;
     expect(done).toMatchObject({ status: 'done', social: { allowed: true }, ownerApprovedAt: expect.any(String) });
-    expect(done.review).toBeUndefined();
+    expect(done.ownerSent).toBeUndefined();
+    // They heard at every stage, by email too
+    expect((await emails.find({ template: 'addon_stage', to: 'owner@content.test' }).sort({ createdAt: 1 }).lean()).map((e) => e.subject)).toEqual([
+      'Your short promo video: we’ve got your order',
+      'Your short promo video: we’re making your changes',
+      'Your short promo video: all done',
+    ]);
     expect((await orders.findById(id).lean())!.socialUse).toMatchObject({ allowed: true, wording: SOCIAL_WORDING, by: people.owner._id });
 
     const saved = await open(done.file.downloadUrl).expect(200).expect('Content-Type', 'video/mp4').expect('Content-Disposition', `attachment; filename="${shop.slug}-promo-video-v2.mp4"`);
@@ -283,7 +290,7 @@ describe('posts and videos', () => {
       const pending = String((await deal(shop, { status: OfferStatus.PENDING }))._id);
       await order(shop, { offerId: pending, photoIds }).expect(201);
       // A second tap doesn't make a second order
-      expect((await order(shop, { offerId: pending, photoIds }).expect(409)).body.code).toBe('photos_gone');
+      expect((await order(shop, { offerId: pending, photoIds }).expect(409)).body.code).toBe('files_gone');
       expect(await orders.countDocuments({ businessId: shop._id })).toBe(1);
       expect(await payments.find({ businessId: shop._id }).lean()).toMatchObject([{ kind: 'addon', amount: 79 }]);
     });
@@ -315,7 +322,7 @@ describe('posts and videos', () => {
       await service.paid({ id: 'cs_content', metadata: { orderId: body.orderId }, amount_total: 9480, total_details: { amount_tax: 1580 } } as unknown as Stripe.Checkout.Session);
       expect((await files.findById(photoIds[0]).orFail()).removeAfter).toBeUndefined();
       expect(await detail(body.orderId)).toMatchObject({ status: 'new', dueAt: expect.any(String) });
-      expect((await notes.findOne({ businessId: shop._id, type: 'addon_ordered' }).lean())!.body).toMatch(/^It should be ready to check by \w+day \d+ \w+\. /);
+      expect((await notes.findOne({ businessId: shop._id, type: 'addon_stage' }).lean())!.body).toMatch(/^It should be ready to check by \w+day \d+ \w+\. /);
       client.mockRestore();
     });
 
@@ -324,9 +331,9 @@ describe('posts and videos', () => {
       const [unused, used] = [await photo(shop), await photo(shop)];
       await order(shop, { offerId: String((await deal(shop))._id), photoIds: [used] }).expect(201);
       const { storageKey } = await files.findById(unused).orFail();
-      await content.removeUnused();
+      await uploads.removeUnused();
       expect(await onServer(unused)).toBe(true);
-      await content.removeUnused(new Date(Date.now() + 8 * 24 * 3600_000));
+      await uploads.removeUnused(new Date(Date.now() + 8 * 24 * 3600_000));
       expect(await files.findById(unused)).toBeNull();
       expect(existsSync(path.join(root, storageKey))).toBe(false);
       expect(await onServer(used)).toBe(true);
@@ -355,7 +362,34 @@ describe('posts and videos', () => {
     await call('post', `/addon-orders/${body.orderId}/approve`, 'owner', { fileId: file._id, social: false }).expect(409);
     const after = await detail(body.orderId);
     expect(after).toMatchObject({ status: 'cancelled', cancelReason: 'They changed their mind', refundedAt: expect.any(String) });
-    expect(after.review).toBeUndefined();
+    expect(after.ownerSent).toBeUndefined();
+  });
+
+  it('takes a question to the owner, who can answer with more photos', async () => {
+    const shop = await takeaway();
+    const { body } = await order(shop, { offerId: String((await deal(shop))._id), photoIds: [await photo(shop)] }).expect(201);
+    await call('post', `/addon-orders/${body.orderId}/reply`, 'owner', { text: 'Hello?' }).expect(409);
+    await call('post', `/admin/addons/orders/${body.orderId}/ask`, 'owner', { text: 'Got a sharper photo?' }).expect(403);
+    await call('post', `/admin/addons/orders/${body.orderId}/ask`, 'staff', { text: 'Got a sharper photo?' }).expect(201);
+    expect(await detail(body.orderId)).toMatchObject({ status: 'waiting_for_owner', messages: [{ from: 'team', text: 'Got a sharper photo?' }] });
+    expect((await call('post', `/addon-orders/${body.orderId}/reply`, 'owner', { photoIds: [await photo(shop)] }).expect(201)).body).toMatchObject({
+      status: 'in_progress',
+      ownerSent: 'reply',
+      photos: [{ kind: 'photo' }, { kind: 'photo' }],
+      messages: [{ from: 'team' }, { from: 'owner', text: 'Sent 1 file' }],
+    });
+  });
+
+  it('carries on with orders from the first version of these screens', async () => {
+    const shop = await takeaway();
+    const old = (review: string, extra: object = {}) => orders.collection.insertOne({ businessId: shop._id, productKey: AddonKey.PROMO_VIDEO, kind: 'service', name: 'Short promo video', status: 'in_progress', price: 79, review, ...extra } as never);
+    const at = new Date(Date.now() - 3600_000);
+    const [waiting, changes] = [await old('waiting'), await old('changes', { changeRequest: { text: 'Bigger logo', at } })];
+    await service.onModuleInit();
+    const [a, b] = await Promise.all([waiting, changes].map(({ insertedId }) => orders.collection.findOne({ _id: insertedId })));
+    expect(a).toMatchObject({ status: 'ready_to_check' });
+    expect(b).toMatchObject({ status: 'in_progress', ownerSent: 'changes', ownerSentAt: at });
+    for (const order of [a, b]) expect(order).not.toHaveProperty('review');
   });
 
   it('can be closed by staff for an owner who never answers, once there is a file', async () => {

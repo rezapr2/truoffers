@@ -3,139 +3,25 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, use, useEffect, useState } from 'react';
-import AddonFilePreview from '@/components/AddonFilePreview';
-import { DownloadIcon } from '@/components/icons';
-import { Alert, btn, Card, Feedback, Field, inputClass, Modal, SectionTitle, Spinner, StatusPill, Tag, Toggle } from '@/components/ui';
-import { addonStatus, type ContentOrder } from '@/lib/addons';
+import OrderMessages from '@/components/OrderMessages';
+import { Alert, btn, Card, Field, inputClass, SectionTitle, Spinner, StatusPill, Tag } from '@/components/ui';
+import { addonStatus, isSetup, type AddonFile, type ContentOrder, type ServiceOrder, type SetupOrder } from '@/lib/addons';
 import { api, assetUrl } from '@/lib/api';
+import { useBusiness } from '@/lib/business-context';
 import { date, money } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
 import { DashboardPage, OwnerOnly } from '../../../_components/shared';
+import { MAX_MB, MenuUploads, PhotoUploads, useUploads } from '../../_components/uploads';
+import FinishedFile from './FinishedFile';
+import SetupResult from './SetupResult';
 
 const DAY = { weekday: 'long', day: 'numeric', month: 'long' } as const;
-
-/** The finished file, with what the owner can do about it: approve it or ask for changes, and download it after that. */
-function Finished({ order, onChanged }: { order: ContentOrder; onChanged: (order: ContentOrder) => void }) {
-  const action = useAction();
-  const [asking, setAsking] = useState<'approve' | 'changes' | null>(null);
-  const [social, setSocial] = useState(false);
-  const [text, setText] = useState('');
-  const file = order.file!;
-  const waiting = order.review === 'waiting';
-  const done = order.status === 'done';
-  const thing = order.productKey === 'promo_video' ? 'video' : 'post';
-
-  const send = async (path: string, body: object, notice: string) => {
-    const next = await action.run(path, () => api<ContentOrder>(`/addon-orders/${order._id}/${path}`, { method: 'POST', body: JSON.stringify(body) }), notice);
-    if (next) {
-      setAsking(null);
-      onChanged(next);
-    }
-  };
-  const ask = (what: 'approve' | 'changes') => {
-    action.setError(null);
-    setAsking(what);
-  };
-
-  return (
-    <Card className="flex flex-col gap-5 min-w-0">
-      {!asking && <Feedback error={action.error} notice={action.notice} />}
-      <AddonFilePreview file={file} />
-      {file.note && (
-        <div>
-          <div className="text-[12px] font-bold text-muted mb-1">From our team</div>
-          <p className="text-sm whitespace-pre-wrap wrap-anywhere">{file.note}</p>
-        </div>
-      )}
-      {waiting && (
-        <>
-          <div className="flex gap-3 flex-wrap">
-            <button type="button" className={btn.primary} disabled={!!action.busy} onClick={() => ask('approve')}>
-              Approve
-            </button>
-            {!order.changeRequest && (
-              <button type="button" className={btn.secondary} disabled={!!action.busy} onClick={() => ask('changes')}>
-                Ask for changes
-              </button>
-            )}
-          </div>
-          <p className="text-[12.5px] text-muted -mt-2">
-            {order.changeRequest ? (
-              <>
-                You’ve used your round of changes. If something is still wrong, <Link href="/dashboard/support" className={btn.link}>contact us</Link>.
-              </>
-            ) : (
-              'One round of changes is included. You can download it once you approve it.'
-            )}
-          </p>
-        </>
-      )}
-      {done && (
-        <>
-          <a href={assetUrl(file.downloadUrl)} className={`${btn.primary} self-start`}>
-            <DownloadIcon className="w-4 h-4" /> Download
-          </a>
-          <div className="border-t border-line pt-5">
-            <Toggle
-              checked={!!order.social.allowed}
-              disabled={!!action.busy}
-              onChange={(allowed) => void send('social', { allowed }, allowed ? 'Thank you. We may post it too.' : 'Saved. We won’t post it.')}
-              label={order.social.question}
-              hint="Optional. You can change this at any time."
-            />
-          </div>
-        </>
-      )}
-
-      <Modal
-        open={asking === 'approve'}
-        onClose={() => setAsking(null)}
-        title={`Approve this ${thing}?`}
-        footer={
-          <>
-            <button type="button" className={btn.secondary} onClick={() => setAsking(null)}>
-              Not yet
-            </button>
-            <button type="button" className={btn.primary} disabled={!!action.busy} onClick={() => void send('approve', { fileId: file._id, social }, 'Approved. It’s ready to download.')}>
-              Approve
-            </button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-5">
-          <p className="text-sm text-muted">It’s final after this, so check the prices, dates and names first.</p>
-          <Toggle checked={social} onChange={setSocial} label={order.social.question} hint="Optional. We only do it if you say yes, and you can change this later." />
-          {action.error && <Alert tone="danger">{action.error}</Alert>}
-        </div>
-      </Modal>
-      <Modal
-        open={asking === 'changes'}
-        onClose={() => setAsking(null)}
-        title="What should we change?"
-        footer={
-          <>
-            <button type="button" className={btn.secondary} onClick={() => setAsking(null)}>
-              Cancel
-            </button>
-            <button type="button" className={btn.primary} disabled={!!action.busy || text.trim().length < 3} onClick={() => void send('changes', { fileId: file._id, text }, 'Sent. We’ll tell you when the new version is ready.')}>
-              Send
-            </button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-4">
-          <Field label="Your changes" hint="Your order includes one round, so please list everything.">
-            <textarea className={`${inputClass} min-h-32`} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
-          </Field>
-          {action.error && <Alert tone="danger">{action.error}</Alert>}
-        </div>
-      </Modal>
-    </Card>
-  );
-}
+// As the API's MAX_PHOTOS and MAX_MENUS
+const MAX_FILES = { photo: 10, menu: 5 };
+const asSetup = (order: ServiceOrder): order is SetupOrder => isSetup(order.productKey);
 
 /** Not paid yet: carry on at Stripe, or give it up. */
-function Unpaid({ order, justPaid, reload }: { order: ContentOrder; justPaid: boolean; reload: () => Promise<void> }) {
+function Unpaid({ order, justPaid, reload }: { order: ServiceOrder; justPaid: boolean; reload: () => Promise<void> }) {
   const action = useAction();
   if (justPaid) return <Alert tone="success" title="Thank you!">Your payment went through. We’re waiting for Stripe to confirm it, usually within a minute.</Alert>;
   return (
@@ -174,8 +60,10 @@ function Unpaid({ order, justPaid, reload }: { order: ContentOrder; justPaid: bo
   );
 }
 
-function Progress({ order }: { order: ContentOrder }) {
-  const by = order.dueAt ? ` It should be ready to check by ${date(order.dueAt, DAY)}.` : '';
+/** Where the order is, when there is nothing for them to do. */
+function Progress({ order }: { order: ServiceOrder }) {
+  const setup = asSetup(order);
+  const by = !setup && order.dueAt ? ` It should be ready to check by ${date(order.dueAt, DAY)}.` : '';
   if (order.status === 'cancelled') {
     return (
       <Alert tone="warning" title="This order was cancelled">
@@ -183,21 +71,122 @@ function Progress({ order }: { order: ContentOrder }) {
       </Alert>
     );
   }
-  if (order.status === 'new') return <Alert tone="info" title="We’ve got your order">{`${by} We’ll email you.`.trim()}</Alert>;
-  if (order.review === 'changes') {
+  if (order.status === 'new') return <Alert tone="info" title="We’ve got your order">{`${by} We’ll email you at every step.`.trim()}</Alert>;
+  if (order.status !== 'in_progress') return null;
+  if (order.ownerSent === 'changes') {
     return (
       <Alert tone="info" title="We’re making your changes">
-        We’ll email you when the new version is ready. You asked for: “{order.changeRequest?.text}”
+        We’ll email you when the new version is ready.{!setup && order.changeRequest && ` You asked for: “${order.changeRequest.text}”`}
       </Alert>
     );
   }
-  if (order.status === 'in_progress' && !order.review) return <Alert tone="info" title="We’re working on it">{`${by} We’ll email you.`.trim()}</Alert>;
-  return null;
+  if (setup && order.ownerApprovedAt) return null;
+  return <Alert tone="info" title="We’re working on it">{`${by} We’ll email you when it’s ready to check.`.trim()}</Alert>;
+}
+
+/** The team can't go on without something: their question, and the answer. */
+function Answer({ order, businessId, onChanged }: { order: ServiceOrder; businessId: string; onChanged: (order: ServiceOrder) => void }) {
+  const action = useAction();
+  const uploads = useUploads(businessId);
+  const [text, setText] = useState('');
+  const files = uploads.ids('photo').length + uploads.ids('menu').length;
+  const send = async () => {
+    const body = { text: text.trim() || undefined, photoIds: uploads.ids('photo'), menuIds: uploads.ids('menu') };
+    const next = await action.run('reply', () => api<ServiceOrder>(`/addon-orders/${order._id}/reply`, { method: 'POST', body: JSON.stringify(body) }));
+    if (next) onChanged(next);
+  };
+  return (
+    <div className="@container flex flex-col gap-4">
+      <Field label="Your answer">
+        <textarea className={`${inputClass} min-h-28`} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} />
+      </Field>
+      <div>
+        <span className="text-sm font-extrabold block mb-2">Photos, if we asked for them</span>
+        <PhotoUploads uploads={uploads} max={MAX_FILES.photo} />
+        <p className="text-[12.5px] text-muted mt-2">JPEG, PNG or WebP, up to {MAX_MB} MB each.</p>
+      </div>
+      {asSetup(order) && <MenuUploads uploads={uploads} max={MAX_FILES.menu} />}
+      {(uploads.error || action.error) && <Alert tone="danger">{uploads.error ?? action.error}</Alert>}
+      <button type="button" className={`${btn.primary} self-start`} disabled={!!action.busy || !!uploads.uploading || (!text.trim() && !files)} onClick={() => void send()}>
+        {action.busy ? 'Sending…' : 'Send answer'}
+      </button>
+    </div>
+  );
+}
+
+function Messages({ order, onChanged }: { order: ServiceOrder; onChanged: (order: ServiceOrder) => void }) {
+  const { business } = useBusiness();
+  const asked = order.status === 'waiting_for_owner';
+  if (!order.messages.length) return null;
+  return (
+    <Card className="flex flex-col gap-5 min-w-0">
+      <SectionTitle className="mb-0!">{asked ? 'We need something from you' : 'Messages'}</SectionTitle>
+      <OrderMessages messages={order.messages} reader="owner" />
+      {asked && business && <Answer order={order} businessId={business._id} onChanged={onChanged} />}
+    </Card>
+  );
+}
+
+const fileName = (file: AddonFile) => (file.kind === 'logo' ? 'Your logo' : file.name);
+
+/** What they asked for, in their own words, and the files they sent. */
+function Ordered({ order }: { order: ServiceOrder }) {
+  const setup = asSetup(order);
+  const files = setup ? order.files : order.photos;
+  const pictures = files.filter((f) => f.mime.startsWith('image/'));
+  const documents = files.filter((f) => !f.mime.startsWith('image/'));
+  const asked: [string, string | undefined][] = setup
+    ? [
+        ['Offers you’d like', order.offersWanted],
+        ['Your menu', order.menuUrl],
+        ['Notes', order.brief],
+        ['Your poster goes to', order.deliveryAddress],
+        ['Your number', order.contactPhone],
+      ]
+    : [
+        ['Notes', order.brief],
+        ['Changes you asked for', order.ownerSent === 'changes' ? undefined : order.changeRequest?.text],
+      ];
+  return (
+    <Card className="flex flex-col gap-4 text-sm min-w-0">
+      <SectionTitle className="mb-0!">What you ordered</SectionTitle>
+      <div className="text-muted">
+        {date(order.createdAt)} · {order.test ? 'Test, nothing charged' : `${money(order.price)} before VAT`}
+      </div>
+      {asked.map(
+        ([label, value]) =>
+          value && (
+            <div key={label}>
+              <div className="text-[12px] font-bold text-muted mb-0.5">{label}</div>
+              <p className="whitespace-pre-wrap wrap-anywhere">{value}</p>
+            </div>
+          ),
+      )}
+      {pictures.length > 0 && (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(72px,1fr))] gap-2">
+          {pictures.map((p) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={p._id} src={assetUrl(p.url)} alt={fileName(p)} className={`w-full aspect-square rounded-xl bg-surface ${p.kind === 'logo' ? 'object-contain' : 'object-cover'}`} />
+          ))}
+        </div>
+      )}
+      {documents.map((f) => (
+        <a key={f._id} href={assetUrl(f.url)} target="_blank" rel="noopener noreferrer" className={`${btn.link} wrap-anywhere`}>
+          {fileName(f)}
+        </a>
+      ))}
+      {order.resultUrl && (setup || !order.file) && (
+        <a href={order.resultUrl} target="_blank" rel="noopener noreferrer" className={`${btn.small} self-start`}>
+          Open the finished work
+        </a>
+      )}
+    </Card>
+  );
 }
 
 function OrderPage({ id }: { id: string }) {
   const params = useSearchParams();
-  const { data: order, error, reload, setData } = useApi<ContentOrder>(`/addon-orders/${id}`);
+  const { data: order, error, reload, setData } = useApi<ServiceOrder>(`/addon-orders/${id}`);
   const justPaid = params.get('checkout') === 'success';
   const confirming = justPaid && order?.status === 'pending_payment';
 
@@ -211,10 +200,13 @@ function OrderPage({ id }: { id: string }) {
 
   if (!order) return error ? <DashboardPage title="Order"><Alert tone="danger">{error}</Alert></DashboardPage> : <Spinner />;
   const { status, label } = addonStatus(order);
+  const setup = asSetup(order);
+  // The finished work, once there is some to see
+  const result = setup ? order.status === 'ready_to_check' || !!order.ownerApprovedAt : !!order.file;
   return (
     <DashboardPage
       title={order.name}
-      subtitle={order.offer?.title}
+      subtitle={setup ? order.business.name : order.offer?.title}
       actions={
         <span className="flex gap-2">
           {order.test && <Tag tone="info">Test</Tag>}
@@ -224,34 +216,14 @@ function OrderPage({ id }: { id: string }) {
     >
       <div className="flex flex-col gap-6">
         {order.status === 'pending_payment' ? <Unpaid order={order} justPaid={justPaid} reload={reload} /> : <Progress order={order} />}
-        <div className={`grid gap-6 items-start ${order.file ? '@3xl:grid-cols-[minmax(0,1fr)_280px]' : ''}`}>
-          {order.file && <Finished order={order} onChanged={setData} />}
-          <Card className="flex flex-col gap-4 text-sm min-w-0">
-            <SectionTitle className="mb-0!">What you ordered</SectionTitle>
-            <div className="text-muted">
-              {date(order.createdAt)} · {order.test ? 'Test, nothing charged' : `${money(order.price)} before VAT`}
+        <div className={`grid gap-6 items-start ${result || order.messages.length ? '@3xl:grid-cols-[minmax(0,1fr)_280px]' : ''}`}>
+          {(result || order.messages.length > 0) && (
+            <div className="flex flex-col gap-6 min-w-0">
+              <Messages key={order.messages.length} order={order} onChanged={setData} />
+              {result && (setup ? <SetupResult order={order} onChanged={setData} /> : <FinishedFile order={order as ContentOrder} onChanged={setData} />)}
             </div>
-            {order.brief && <p className="whitespace-pre-wrap wrap-anywhere">{order.brief}</p>}
-            {order.changeRequest && order.review !== 'changes' && (
-              <div>
-                <div className="text-[12px] font-bold text-muted mb-1">Changes you asked for</div>
-                <p className="whitespace-pre-wrap wrap-anywhere">{order.changeRequest.text}</p>
-              </div>
-            )}
-            {order.photos.length > 0 && (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(72px,1fr))] gap-2">
-                {order.photos.map((p) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img key={p._id} src={assetUrl(p.url)} alt={p.kind === 'logo' ? 'Your logo' : p.name} className={`w-full aspect-square rounded-xl bg-surface ${p.kind === 'logo' ? 'object-contain' : 'object-cover'}`} />
-                ))}
-              </div>
-            )}
-            {order.resultUrl && !order.file && (
-              <a href={order.resultUrl} target="_blank" rel="noopener noreferrer" className={`${btn.small} self-start`}>
-                Open the finished work
-              </a>
-            )}
-          </Card>
+          )}
+          <Ordered order={order} />
         </div>
         <Link href="/dashboard/addons" className="text-sm font-bold text-primary self-start py-2">
           ← All your orders

@@ -482,3 +482,12 @@ export const SparklesIcon = (p: IconProps) => (
     <path d="M17.5 3v3M16 4.5h3M18 15v4M16 17h4" />
   </Icon>
 );
+
+export const QrIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="4.5" y="4.5" width="5.5" height="5.5" rx="1" />
+    <rect x="14" y="4.5" width="5.5" height="5.5" rx="1" />
+    <rect x="4.5" y="14" width="5.5" height="5.5" rx="1" />
+    <path d="M14 14h2.5v2.5M19.5 14v2.5M14 19.5h2.5M19.5 19.5v0" />
+  </Icon>
+);

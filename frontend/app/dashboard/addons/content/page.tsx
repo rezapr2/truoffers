@@ -1,81 +1,35 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
-import { TrashIcon, UploadIcon } from '@/components/icons';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { Alert, btn, Card, EmptyState, Field, inputClass, Spinner } from '@/components/ui';
-import type { AddonFile, AddonProduct, ContentForm } from '@/lib/addons';
-import { api, assetUrl, errorMessage, upload } from '@/lib/api';
+import type { AddonProduct, ContentForm } from '@/lib/addons';
+import { assetUrl } from '@/lib/api';
 import { useBusiness } from '@/lib/business-context';
-import { date, money, plural } from '@/lib/format';
-import { useAction, useApi } from '@/lib/hooks';
+import { date, plural } from '@/lib/format';
+import { useApi } from '@/lib/hooks';
 import { DashboardPage, OwnerOnly } from '../../_components/shared';
+import PayPanel, { usePlaceOrder } from '../_components/PayPanel';
+import { MAX_MB, PHOTO_TYPES, PhotoUploads, useUploads } from '../_components/uploads';
 
-const PHOTO_TYPES = 'image/jpeg,image/png,image/webp';
-// As the API's PHOTO_BYTES
-const MAX_MB = 15;
 const DAY = { weekday: 'long', day: 'numeric', month: 'long' } as const;
 const WAITING: Record<string, string> = { pending: ' (waiting for approval)', scheduled: ' (starts later)' };
 
-/** Adds photos one at a time, so one that fails doesn't lose the others. */
-function usePhotos(businessId: string) {
-  const [photos, setPhotos] = useState<AddonFile[]>([]);
-  const [logo, setLogo] = useState<AddonFile | null>(null);
-  const [uploading, setUploading] = useState<'photo' | 'logo' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const add = async (kind: 'photo' | 'logo', files: File[]) => {
-    setUploading(kind);
-    setError(null);
-    for (const file of files) {
-      try {
-        if (file.size > MAX_MB * 1024 * 1024) throw new Error(`it’s bigger than ${MAX_MB} MB`);
-        const saved = await upload<AddonFile>(`/businesses/${businessId}/addons/files`, file, { kind });
-        if (kind === 'logo') setLogo(saved);
-        else setPhotos((all) => [...all, saved]);
-      } catch (err) {
-        setError(`${file.name} wasn’t added: ${errorMessage(err)}`);
-      }
-    }
-    setUploading(null);
-  };
-  return { photos, logo, uploading, error, add, setLogo, remove: (id: string) => setPhotos((all) => all.filter((p) => p._id !== id)) };
-}
-
 function OrderForm({ product, form, businessId, startOffer }: { product: AddonProduct; form: ContentForm; businessId: string; startOffer: string | null }) {
-  const router = useRouter();
-  const action = useAction();
-  const files = usePhotos(businessId);
+  const { place, busy, error } = usePlaceOrder(businessId);
+  const uploads = useUploads(businessId);
   // The one they came from, or else the newest that is live
   const [offerId, setOfferId] = useState(() => (form.offers.find((o) => o._id === startOffer) ?? form.offers.find((o) => !WAITING[o.status]) ?? form.offers[0])._id);
   const [notes, setNotes] = useState('');
   const [rights, setRights] = useState(false);
-  const placed = useRef<string | null>(null);
   const video = product.key === 'promo_video';
   const offer = form.offers.find((o) => o._id === offerId);
   const endsFirst = !!offer?.endsAt && !!product.readyBy && offer.endsAt < product.readyBy;
-  const room = form.maxPhotos - files.photos.length;
-  const logoUrl = files.logo?.url ?? form.logoUrl;
-  const missing = !offer ? 'Choose an offer' : !files.photos.length ? 'Add at least one photo' : !rights ? 'Confirm you can use the photos' : null;
-
-  // Back from the payment page to this form as they left it: its photos are on that order now
-  useEffect(() => {
-    const back = (e: PageTransitionEvent) => {
-      if (e.persisted && placed.current) router.replace(`/dashboard/addons/orders/${placed.current}`);
-    };
-    window.addEventListener('pageshow', back);
-    return () => window.removeEventListener('pageshow', back);
-  }, [router]);
-
-  const pay = async () => {
-    const body = { productKey: product.key, offerId, brief: notes || undefined, logoId: files.logo?._id, photoIds: files.photos.map((p) => p._id), rights };
-    const done = await action.run('order', () => api<{ orderId: string; url?: string }>(`/businesses/${businessId}/addons/orders`, { method: 'POST', body: JSON.stringify(body) }));
-    if (!done) return;
-    placed.current = done.orderId;
-    if (done.url) window.location.href = done.url;
-    else router.push(`/dashboard/addons/orders/${done.orderId}`);
-  };
+  const photos = uploads.of('photo');
+  const [logo] = uploads.of('logo');
+  const logoUrl = logo?.url ?? form.logoUrl;
+  const missing = !offer ? 'Choose an offer' : !photos.length ? 'Add at least one photo' : !rights ? 'Confirm you can use the photos' : null;
 
   return (
     <div className="grid @3xl:grid-cols-[minmax(0,1fr)_300px] gap-6 items-start">
@@ -100,38 +54,10 @@ function OrderForm({ product, form, businessId, startOffer }: { product: AddonPr
           <div className="flex items-baseline justify-between gap-3 mb-2">
             <span className="text-sm font-extrabold">Photos</span>
             <span className="text-[13px] text-muted">
-              {files.photos.length} of {form.maxPhotos}
+              {photos.length} of {form.maxPhotos}
             </span>
           </div>
-          <div className="grid grid-cols-3 @lg:grid-cols-5 gap-2.5 @lg:gap-3">
-            {files.photos.map((photo) => (
-              <div key={photo._id} className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={assetUrl(photo.url)} alt={photo.name} className="w-full aspect-square object-cover rounded-xl" />
-                <button type="button" aria-label={`Remove ${photo.name}`} onClick={() => files.remove(photo._id)} className="tap-overlay absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-card/90 flex items-center justify-center cursor-pointer">
-                  <TrashIcon className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-            {room > 0 && (
-              <label className={`aspect-square rounded-xl border-2 border-dashed border-line flex flex-col items-center justify-center gap-1 text-muted text-xs font-bold cursor-pointer hover:border-primary focus-within:border-primary ${files.uploading ? 'opacity-50 pointer-events-none' : ''}`}>
-                <UploadIcon className="w-5 h-5" />
-                {files.uploading === 'photo' ? 'Uploading…' : 'Add photos'}
-                <input
-                  type="file"
-                  multiple
-                  accept={PHOTO_TYPES}
-                  className="sr-only"
-                  disabled={!!files.uploading}
-                  onChange={(e) => {
-                    const picked = [...(e.target.files ?? [])].slice(0, room);
-                    e.target.value = '';
-                    if (picked.length) void files.add('photo', picked);
-                  }}
-                />
-              </label>
-            )}
-          </div>
+          <PhotoUploads uploads={uploads} max={form.maxPhotos} />
           <p className="text-[12.5px] text-muted mt-2">Your food, your shop, your team. JPEG, PNG or WebP, up to {MAX_MB} MB each. Bigger, brighter photos work best.</p>
         </div>
 
@@ -144,31 +70,31 @@ function OrderForm({ product, form, businessId, startOffer }: { product: AddonPr
             )}
             <div className="flex flex-col items-start gap-1.5">
               <div className="flex items-center gap-3">
-                <label className={`${btn.small} focus-within:ring-2 focus-within:ring-primary ${files.uploading ? 'opacity-50 pointer-events-none' : ''}`}>
-                  {files.uploading === 'logo' ? 'Uploading…' : logoUrl ? 'Use a different one' : 'Upload'}
+                <label className={`${btn.small} focus-within:ring-2 focus-within:ring-primary ${uploads.uploading ? 'opacity-50 pointer-events-none' : ''}`}>
+                  {uploads.uploading === 'logo' ? 'Uploading…' : logoUrl ? 'Use a different one' : 'Upload'}
                   <input
                     type="file"
                     accept={PHOTO_TYPES}
                     className="sr-only"
-                    disabled={!!files.uploading}
+                    disabled={!!uploads.uploading}
                     onChange={(e) => {
                       const picked = [...(e.target.files ?? [])];
                       e.target.value = '';
-                      if (picked.length) void files.add('logo', picked);
+                      if (picked.length) void uploads.add('logo', picked);
                     }}
                   />
                 </label>
-                {files.logo && (
-                  <button type="button" className="text-[13px] font-bold text-muted hover:text-danger cursor-pointer" onClick={() => files.setLogo(null)}>
+                {logo && (
+                  <button type="button" className="text-[13px] font-bold text-muted hover:text-danger cursor-pointer" onClick={() => uploads.remove(logo._id)}>
                     Remove
                   </button>
                 )}
               </div>
-              {form.logoUrl && !files.logo && <span className="text-[12.5px] text-muted">We’ll use the one on your profile.</span>}
+              {form.logoUrl && !logo && <span className="text-[12.5px] text-muted">We’ll use the one on your profile.</span>}
             </div>
           </div>
         </div>
-        {files.error && <Alert tone="danger">{files.error}</Alert>}
+        {uploads.error && <Alert tone="danger">{uploads.error}</Alert>}
 
         <Field label="Notes (optional)">
           <textarea
@@ -186,7 +112,14 @@ function OrderForm({ product, form, businessId, startOffer }: { product: AddonPr
         </label>
       </Card>
 
-      <aside className="bg-surface rounded-3xl p-5 flex flex-col gap-4 text-sm @3xl:sticky @3xl:top-6">
+      <PayPanel
+        product={product}
+        missing={missing}
+        disabled={!!uploads.uploading}
+        busy={busy}
+        error={error}
+        onPay={() => void place({ productKey: product.key, offerId, brief: notes || undefined, logoId: logo?._id, photoIds: uploads.ids('photo'), rights })}
+      >
         <div>
           <div className="font-extrabold">{product.deliveryDays ? `Ready to check in ${plural(product.deliveryDays, 'working day')}` : 'Delivery time not set yet'}</div>
           {product.readyBy && <div className="text-muted">Order today and it’s ready by {date(product.readyBy, DAY)}.</div>}
@@ -196,31 +129,7 @@ function OrderForm({ product, form, businessId, startOffer }: { product: AddonPr
           <li>You check it first, with one round of changes included</li>
           <li>Then download it and use it wherever you like</li>
         </ul>
-        <div className="border-t border-line pt-3">
-          {!product.price.inclusive && (
-            <>
-              <div className="flex justify-between">
-                <span>Price</span>
-                <span>{money(product.price.amount)}</span>
-              </div>
-              <div className="flex justify-between text-muted">
-                <span>VAT</span>
-                <span>{money(product.price.vat)}</span>
-              </div>
-            </>
-          )}
-          <div className="flex justify-between font-extrabold mt-1">
-            <span>Total{product.price.inclusive ? ', including VAT' : ''}</span>
-            <span>{money(product.price.total)}</span>
-          </div>
-        </div>
-        {product.test && <Alert tone="info" title="Test mode">Order as a takeaway will. No real money is taken.</Alert>}
-        {action.error && <Alert tone="danger">{action.error}</Alert>}
-        <button type="button" className={btn.primary} disabled={!!missing || !!action.busy || !!files.uploading} onClick={() => void pay()}>
-          {action.busy ? 'One moment…' : product.test ? 'Place a test order' : `Pay ${money(product.price.total)}`}
-        </button>
-        {missing && <p className="text-[12.5px] text-muted text-center -mt-2">{missing} to continue.</p>}
-      </aside>
+      </PayPanel>
     </div>
   );
 }

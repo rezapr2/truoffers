@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Headers, Param, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { SkipThrottle, Throttle } from '@nestjs/throttler';
-import { IsBoolean, IsIn, IsMongoId, IsOptional, IsString, MaxLength } from 'class-validator';
+import { SkipThrottle } from '@nestjs/throttler';
+import { IsBoolean, IsMongoId, IsOptional, IsString, MaxLength } from 'class-validator';
 import type { Response } from 'express';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,13 +10,8 @@ import { pipeline } from 'node:stream/promises';
 import { AuthUser, CurrentUser, Public } from '../common/decorators';
 import { Capability, RequireCapability } from '../common/permissions';
 import { StorageService } from '../platform/storage.service';
-import { AddonFileKind } from '../schemas/addon.schema';
-import { AddonsService } from './addons.service';
-import { ContentOrdersService, PHOTO_BYTES, RESULT_BYTES } from './content-orders.service';
-
-class UploadDto {
-  @IsIn([AddonFileKind.LOGO, AddonFileKind.PHOTO]) kind: AddonFileKind.LOGO | AddonFileKind.PHOTO;
-}
+import { AddonFilesService } from './addon-files.service';
+import { ContentOrdersService, RESULT_BYTES } from './content-orders.service';
 
 class DeliverDto {
   // The owner reads this
@@ -37,33 +32,10 @@ class SocialDto {
   @IsBoolean() allowed: boolean;
 }
 
-/** Posts and videos for owners: what is on sale and what the order form needs, and their photos. */
-@Controller('businesses/:businessId/addons')
-export class BusinessContentController {
-  constructor(private readonly addons: AddonsService) {}
-
-  @Get('content')
-  content(@Param('businessId') businessId: string, @CurrentUser() user: AuthUser) {
-    return this.addons.content(businessId, user);
-  }
-
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @Post('files')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: PHOTO_BYTES } }))
-  upload(@Param('businessId') businessId: string, @Body() dto: UploadDto, @UploadedFile() file: { buffer: Buffer; originalname: string } | undefined, @CurrentUser() user: AuthUser) {
-    return this.addons.uploadPhoto(businessId, dto.kind, file, user);
-  }
-}
-
 /** One post or video order: the owner checks the finished file here. */
 @Controller('addon-orders')
 export class ContentOrdersController {
   constructor(private readonly content: ContentOrdersService) {}
-
-  @Get(':id')
-  detail(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.content.detail(id, user);
-  }
 
   @Post(':id/approve')
   approve(@Param('id') id: string, @Body() dto: ApproveContentDto, @CurrentUser() user: AuthUser) {
@@ -103,7 +75,7 @@ export class AdminContentController {
 @Controller('addon-files')
 export class AddonFilesController {
   constructor(
-    private readonly content: ContentOrdersService,
+    private readonly files: AddonFilesService,
     private readonly storage: StorageService,
   ) {}
 
@@ -117,7 +89,7 @@ export class AddonFilesController {
     @Headers('range') range: string | undefined,
     @Res() res: Response,
   ) {
-    const { view, opened } = await this.content.openLink(id, until, signature, range);
+    const { view, opened } = await this.files.openLink(id, until, signature, range);
     if (download) res.attachment(view.name);
     res.setHeader('Content-Type', view.mime);
     res.setHeader('Cache-Control', 'private, max-age=86400');

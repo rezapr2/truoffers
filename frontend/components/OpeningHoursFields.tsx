@@ -18,13 +18,13 @@ const SOURCE_NOTE: Record<HoursSource, string> = {
 };
 const EMPTY_NOTE = 'Leave every day empty and we’ll use the hours on the takeaway’s website or Google listing, if we find them.';
 
-/** A box per day, and where the hours came from. */
-export default function OpeningHoursFields({ hours, source, onChange }: { hours: Record<string, string>; source?: HoursSource; onChange: (hours: Record<string, string>) => void }) {
+/** A box per day, and where the hours came from. `note`: in place of that. */
+export default function OpeningHoursFields({ hours, source, note, onChange }: { hours: Record<string, string>; source?: HoursSource; note?: string; onChange: (hours: Record<string, string>) => void }) {
   const empty = WEEK.every((day) => !hours[day]?.trim());
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[12.5px] text-muted leading-snug">
-        Use the 24-hour clock, with a comma between two sittings: 12:00–14:00, 17:00–23:00. {empty ? EMPTY_NOTE : SOURCE_NOTE[source ?? 'manual']}
+        Use the 24-hour clock, with a comma between two sittings: 12:00–14:00, 17:00–23:00. {note ?? (empty ? EMPTY_NOTE : SOURCE_NOTE[source ?? 'manual'])}
       </p>
       <div className="grid sm:grid-cols-2 gap-3">
         {WEEK.map((day) => (

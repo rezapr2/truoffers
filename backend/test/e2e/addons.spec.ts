@@ -268,7 +268,7 @@ describe('add-ons', () => {
       await call('get', '/admin/addons/products', 'staff').expect(403);
 
       const unverified = await takeaway({ verificationLevel: VerificationLevel.CLAIM_PENDING });
-      const res = await call('post', `/businesses/${unverified._id}/addons/orders`, 'owner', { productKey: AddonKey.DONE_FOR_YOU }).expect(403);
+      const res = await call('post', `/businesses/${unverified._id}/addons/orders`, 'owner', { productKey: AddonKey.PROMO_VIDEO }).expect(403);
       expect(res.body.code).toBe('not_verified');
     });
 
@@ -665,7 +665,7 @@ describe('add-ons', () => {
       await payments.updateOne({ _id: paymentId }, { $set: { status: PaymentStatus.OPEN } });
       await service.cancel(order._id, 'Sorry, we can’t do this one');
       expect((await orders.findById(order._id).lean())!.refundedAt).toBeUndefined();
-      expect((await notes.findOne({ businessId: shop._id, type: 'addon_cancelled' }).lean())!.body).toMatch(/We’re refunding you in full/);
+      expect((await notes.findOne({ businessId: shop._id, type: 'addon_stage', title: /cancelled$/ }).lean())!.body).toMatch(/We’re refunding you in full/);
       await payments.updateOne({ _id: paymentId }, { $set: { status: PaymentStatus.PAID } });
       await service.retryRefunds();
       expect((await orders.findById(order._id).lean())!.refundedAt).toBeUndefined();
@@ -676,10 +676,13 @@ describe('add-ons', () => {
   });
 
   describe('work the team does', () => {
+    const form = { productKey: AddonKey.DONE_FOR_YOU, menuUrl: 'video.example/menu', offersWanted: '2 for 1 on Tuesdays', deliveryAddress: '1 High Street, Leeds, LS6 1AA', contactPhone: '07400 123456' };
+    beforeAll(() => products.updateOne({ key: AddonKey.DONE_FOR_YOU }, { $set: { active: true } }));
+
     it('goes through the queue, and the owner hears when it is ready', async () => {
       const shop = await takeaway();
-      const res = await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.DONE_FOR_YOU, brief: 'Menu is on the wall', contactPhone: '07400 123456' }).expect(201);
-      await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.DONE_FOR_YOU }).expect(409);
+      const res = await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { ...form, brief: 'Menu is on the wall' }).expect(201);
+      await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', form).expect(409);
       await call('post', `/addon-orders/${res.body.orderId}/cancel`, 'owner').expect(400);
       expect((await call('get', '/admin/overview', 'staff').expect(200)).body.queues.addonsWaiting).toBeGreaterThan(0);
 
@@ -687,7 +690,7 @@ describe('add-ons', () => {
       expect(queue.body.items).toMatchObject([{ name: 'Done-for-you setup', brief: 'Menu is on the wall', contactPhone: '07400 123456', businessId: { name: shop.name } }]);
       await call('patch', `/admin/addons/orders/${res.body.orderId}`, 'staff', { status: 'in_progress', staffNote: 'Rang them' }).expect(200);
       await call('patch', `/admin/addons/orders/${res.body.orderId}`, 'staff', { status: 'done', resultUrl: 'https://files.example/menu' }).expect(200);
-      expect(await notes.findOne({ businessId: shop._id, type: 'addon_done' }).lean()).toMatchObject({ title: 'Ready: Done-for-you setup' });
+      expect((await notes.find({ businessId: shop._id, type: 'addon_stage' }).sort({ createdAt: 1 }).lean()).map((n) => n.title)).toEqual(['we’ve got your order', 'we’re working on it', 'all done'].map((stage) => `Done-for-you setup: ${stage}`));
 
       const page = await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200);
       expect(page.body.orders).toMatchObject([{ status: 'done', resultUrl: 'https://files.example/menu' }]);
@@ -697,7 +700,7 @@ describe('add-ons', () => {
 
     it('is only cancelled and refunded by a super admin', async () => {
       const shop = await takeaway();
-      const res = await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.DONE_FOR_YOU }).expect(201);
+      const res = await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', form).expect(201);
       await call('post', `/admin/addons/orders/${res.body.orderId}/cancel`, 'staff', { reason: 'They changed their mind' }).expect(403);
       const cancelled = await call('post', `/admin/addons/orders/${res.body.orderId}/cancel`, 'admin', { reason: 'They changed their mind' }).expect(201);
       expect(cancelled.body).toMatchObject({ status: 'cancelled', cancelReason: 'They changed their mind' });

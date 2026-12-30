@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { track } from '@/lib/analytics';
+import { useQrScan } from '@/lib/qr-visit';
 import { referralUrl, trackOrderClick } from '@/lib/order-link';
 import type { Business, Offer } from '@/lib/types';
 import VerifiedBadge, { FoodbellTag } from '@/components/VerifiedBadge';
@@ -79,6 +80,7 @@ export default function TakeawayProfile({
   useEffect(() => {
     if (businessId) track('business_profile_view', { businessId });
   }, [businessId]);
+  useQrScan(businessId);
 
   if (notFound) return <TakeawayNotFound />;
   if (!data) return <div className="py-24 text-center text-muted font-bold">Loading…</div>;

@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore, ViewTransition, type ReactNo
 import { api } from '@/lib/api';
 import { responsiveImage } from '@/lib/images';
 import { track } from '@/lib/analytics';
+import { useQrScan } from '@/lib/qr-visit';
 import { ukDayMonth } from '@/lib/dates';
 import { offerDescription, offerTitle } from '@/lib/offer-wording';
 import { referralUrl, trackOrderClick } from '@/lib/order-link';
@@ -94,6 +95,7 @@ export default function OfferDetail({ offer, url, nearby }: { offer: Offer; /** 
   useEffect(() => {
     track('offer_detail_view', { offerId: offer._id, businessId: business._id });
   }, [offer._id, business._id]);
+  useQrScan(business._id, offer._id);
 
   // The copied-code notice stays a few seconds, long enough to tap through to the order site
   useEffect(() => {

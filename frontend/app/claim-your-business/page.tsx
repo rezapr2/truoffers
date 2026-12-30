@@ -3,9 +3,11 @@
 import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { priceLabel, type SetupForm } from '@/lib/addons';
 import { api, ApiError, errorMessage } from '@/lib/api';
 import { track } from '@/lib/analytics';
 import { useAuth } from '@/lib/auth-context';
+import { useApi } from '@/lib/hooks';
 import { FOODBELL_VERIFIED, saveToken, savedToken, type OnboardingView } from '@/lib/onboarding';
 import type { Business } from '@/lib/types';
 import AccountStep from '@/components/onboarding/AccountStep';
@@ -184,6 +186,9 @@ function OnboardingInner() {
 /** The end of sign-up: what still stands between them and the verified badge. */
 function Done({ view, account, emailVerified }: { view: OnboardingView; account: { email: string; devVerifyUrl?: string } | null; emailVerified: boolean }) {
   const name = view.business?.name ?? 'Your takeaway';
+  // While it is on sale to them, and there is something left to do
+  const { data: offered } = useApi<SetupForm>(view.business?._id ? `/businesses/${view.business._id}/addons/setup` : null);
+  const setup = offered && offered.missing.length > 0 && !offered.order ? offered.product : null;
   const paid = view.planKey && view.planKey !== 'free';
   const foodbell = view.codeTo === 'foodbell';
   const evidence = foodbell
@@ -217,6 +222,20 @@ function Done({ view, account, emailVerified }: { view: OnboardingView; account:
       </Link>
     ),
   };
+  const setUp = setup
+    ? [
+        {
+          done: false,
+          title: 'Or let us set it up for you',
+          body: `We add your photos, menu, opening hours and description, write your first offers and post you a printed QR poster, for ${priceLabel(setup.price)}.${view.verified ? '' : ' You can order it once you’re verified.'}`,
+          extra: view.verified ? (
+            <Link href="/dashboard/addons/setup" className={`${btn.secondary} mt-2`}>
+              Set it up for me
+            </Link>
+          ) : null,
+        },
+      ]
+    : [];
   const verifiedSteps = [
     ...(foodbell
       ? [
@@ -259,6 +278,7 @@ function Done({ view, account, emailVerified }: { view: OnboardingView; account:
       ) : null,
     },
     ...(view.verified ? verifiedSteps : [evidence, firstOffer]),
+    ...setUp,
   ];
   return (
     <div className="flex flex-col gap-6">

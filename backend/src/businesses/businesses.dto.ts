@@ -3,7 +3,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsMongoId, IsNumber,
 import { BusinessMemberRole } from '../common/enums';
 
 // Our own uploads (/api/files/public/...) or an https image elsewhere.
-const IMAGE_URL = /^(\/api\/files\/public\/\S+|https:\/\/\S+)$/;
+export const IMAGE_URL = /^(\/api\/files\/public\/\S+|https:\/\/\S+)$/;
 // The logo and cover can also be removed (empty)
 const IMAGE_URL_OR_NONE = /^(\/api\/files\/public\/\S+|https:\/\/\S+|)$/;
 

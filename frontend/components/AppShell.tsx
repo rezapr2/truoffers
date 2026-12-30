@@ -148,7 +148,7 @@ export function WorkspaceFrame({
       }`}
     >
       <div className="mx-auto max-w-[1680px] bg-card lg:rounded-4xl lg:shadow-canvas lg:min-h-[calc(100vh-3rem)] lg:flex">
-        <aside className="hidden lg:block w-72 flex-none border-r border-line">
+        <aside className="hidden lg:block print:hidden w-72 flex-none border-r border-line">
           <div className="sticky top-6 h-[calc(100vh-3rem)] overflow-y-auto p-6">{sidebar(() => undefined)}</div>
         </aside>
 

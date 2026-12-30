@@ -618,13 +618,13 @@ export class OffersService {
     return { offer, decision: { status: offer.status, flags: offer.moderationFlags ?? [] } };
   }
 
-  async submit(offerId: string, user: AuthUser) {
+  async submit(offerId: string, user: AuthUser, options: { reviewed?: boolean } = {}) {
     const { offer, business } = await this.loadManaged(offerId, user);
     if (![OfferStatus.DRAFT, OfferStatus.REJECTED].includes(offer.status)) throw new BadRequestException(`This offer is already ${offer.status}`);
     if (offer.endsAt && offer.endsAt < new Date()) throw new BadRequestException('This offer has already ended. Change the end date first.');
     const plan = await this.plans.planFor(business._id);
     await this.publishing.assertWithinLimit(business, plan, offer._id);
-    const decision = await this.publishing.decide(business, offer, plan);
+    const decision = await this.publishing.decide(business, offer, plan, options);
     const previous = offer.status;
     offer.set({
       status: decision.status,
