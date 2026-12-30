@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { SUPPLIERS_ENABLED } from "./lib/features";
+import { MOVED_TOWNS } from "./lib/moved-towns";
 
 const nextConfig: NextConfig = {
   // Emits .next/standalone with a minimal server.js so the production image
@@ -26,9 +27,11 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // Pricing and the supplier marketplace moved into the For business area
   async redirects() {
     return [
+      // 301 rather than the 308 that `permanent` sends
+      ...Object.entries(MOVED_TOWNS).map(([from, to]) => ({ source: `/takeaways/${from}/:path*`, destination: `/takeaways/${to}`, statusCode: 301 as const })),
+      // Pricing and the supplier marketplace moved into the For business area
       { source: "/pricing", destination: "/business/pricing", permanent: true },
       { source: "/suppliers", destination: "/business/suppliers", permanent: true },
       { source: "/suppliers/:slug", destination: "/business/suppliers/:slug", permanent: true },

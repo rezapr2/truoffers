@@ -219,7 +219,8 @@ export class ClaimsService {
         });
       }
     } else if (input.newBusiness) {
-      const business = await this.businessesService.create(input.newBusiness, { source: BusinessSource.OWNER, status: BusinessStatus.PENDING });
+      // Its town was checked when it was typed (onboarding), and there is no going back to that step from here
+      const business = await this.businessesService.create(input.newBusiness, { source: BusinessSource.OWNER, status: BusinessStatus.PENDING, dropUnknownTown: true });
       claim = await this.claims.create({
         businessId: business._id,
         userId: new Types.ObjectId(user.userId),

@@ -647,6 +647,23 @@ describe('MVP: verification, moderation and permissions', () => {
     expect(shown.body).toEqual([expect.objectContaining({ author: 'Sam', business: 'Sam’s Kitchen', town: 'Leeds' })]);
   });
 
+  it('refuses a street as the town, when a takeaway is added and when it is edited', async () => {
+    const shop = { name: 'Town Check Grill', postcode: 'LS6 1AA' };
+    const refused = await request(http).post('/api/admin/businesses').set(as('admin')).send({ ...shop, town: 'Dartmouth Middleway' }).expect(400);
+    expect(refused.body.code).toBe('unknown_town');
+    const model = app.get<Model<Business>>(getModelToken(Business.name));
+    expect(await model.countDocuments({ name: shop.name })).toBe(0);
+
+    const { body } = await request(http).post('/api/admin/businesses').set(as('admin')).send({ ...shop, town: ' Leeds ' }).expect(201);
+    expect(body.town).toBe('Leeds');
+    const edit = (fields: object) => request(http).patch(`/api/admin/businesses/${body._id}`).set(as('admin')).send(fields);
+    await edit({ town: 'Otley Road' }).expect(400);
+    // Saved before towns were checked: the rest of the form still saves
+    await model.updateOne({ _id: body._id }, { $set: { town: 'Otley Road' } });
+    await edit({ town: 'Otley Road', description: 'Grilled to order' }).expect(200);
+    await model.deleteOne({ _id: body._id });
+  });
+
   it('filters and sorts the takeaway directory, and counts live offers per cuisine', async () => {
     const [kebab, sushi] = await app.get<Model<Category>>(getModelToken(Category.name)).create([
       { name: 'Kebab test', slug: 'kebab-test', businessCount: 3 },

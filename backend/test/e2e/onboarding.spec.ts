@@ -150,6 +150,10 @@ describe('Business onboarding (claim flow)', () => {
     expect(dup.body.code).toBe('possible_duplicates');
     await call('post', '/onboarding', { business: { name: 'Noodle Bar', postcode: 'LS6 9ZZ', phone: 'nope' } }).expect(400);
 
+    // A street typed as the town would get a town page of its own
+    const street = await call('post', '/onboarding', { business: { name: 'Noodle Bar', postcode: 'LS6 9ZZ', phone: '0113 496 0099', town: 'Otley Road' } }).expect(400);
+    expect(street.body).toMatchObject({ code: 'unknown_town', message: expect.stringContaining('“Otley Road” near LS6 9ZZ') });
+
     const start = await call('post', '/onboarding', { business: { name: 'Noodle Bar', postcode: 'LS6 9ZZ', phone: '0113 496 0099', town: 'Leeds' } }).expect(201);
     expect(start.body.business).toMatchObject({ name: 'Noodle Bar', isNew: true });
     const sent = await call('post', `/onboarding/${start.body.token}/phone/send`, { channel: 'call' }).expect(201);

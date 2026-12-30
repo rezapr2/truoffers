@@ -12,6 +12,7 @@ import { Model, Types } from 'mongoose';
 import { AuthService, RequestMeta } from '../auth/auth.service';
 import { BillingService } from '../billing/billing.service';
 import { BusinessesService } from '../businesses/businesses.service';
+import { requireTown } from '../common/towns';
 import { CreateBusinessDto } from '../businesses/businesses.dto';
 import { ClaimsService } from '../claims/claims.service';
 import { canReceiveTexts, normaliseUkPhone } from '../common/business-identity';
@@ -179,6 +180,7 @@ export class OnboardingService {
       if (!normaliseUkPhone(dto.business.phone)) {
         throw new BadRequestException('Enter the shop’s UK phone number: we send a code to it to prove the line is yours.');
       }
+      await requireTown(dto.business.town, dto.business.postcode);
       const duplicates = await this.businessesService.possibleDuplicates(dto.business);
       if (duplicates.length && !dto.confirmNotDuplicate) {
         throw new ConflictException({ message: 'This takeaway may already be listed', code: 'possible_duplicates', duplicates });

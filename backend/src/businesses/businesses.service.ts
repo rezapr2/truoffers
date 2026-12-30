@@ -54,6 +54,7 @@ import { releaseWebsiteLogo } from '../common/website-logo';
 import { PlansService } from '../plans/plans.service';
 import { BoostsService, inPlace } from '../promotions/boosts.service';
 import { ReviewsService } from '../reviews/reviews.module';
+import { isTownNear, requireTown } from '../common/towns';
 import { CreateBusinessDto, CreateMenuItemDto, UpdateBusinessDto, UpdateMenuItemDto } from './businesses.dto';
 
 // Listings are unique by canonical postcode and normalised name.
@@ -531,11 +532,16 @@ export class BusinessesService {
       source: BusinessSource;
       status?: BusinessStatus;
       importSource?: { scrapedWebsiteRef: Types.ObjectId; domain: string; importedAt: Date; lastCheckedAt?: Date };
+      /** Leaves out a town that isn't one, where nobody is there to correct it; otherwise it is refused */
+      dropUnknownTown?: boolean;
     },
   ) {
     const slug = await this.uniqueSlug(dto.name);
     const postcode = normalisePostcode(dto.postcode);
     const geo = await geocodePostcode(postcode);
+    let town = dto.town?.trim() || undefined;
+    if (!options.dropUnknownTown) await requireTown(town, postcode, geo);
+    else if (town && !(await isTownNear(town, postcode, geo))) town = undefined;
     const website = normaliseUrl(dto.website) ?? undefined;
     const orderUrl = normaliseUrl(dto.orderUrl) ?? undefined;
     if (dto.orderUrl && !orderUrl) throw new BadRequestException('The order link is not a valid web address');
@@ -543,6 +549,7 @@ export class BusinessesService {
     const business = await this.businessModel
       .create({
         ...dto,
+        town,
         website,
         orderUrl,
         openingHours,
@@ -669,6 +676,7 @@ export class BusinessesService {
         incoming[field] = url || undefined;
       }
     }
+    if (typeof incoming.town === 'string') incoming.town = incoming.town.trim();
     if (typeof incoming.postcode === 'string') incoming.postcode = normalisePostcode(incoming.postcode as string);
     // A removed logo or cover, or a cleared delivery detail, is stored as none
     for (const field of ['logoUrl', 'coverUrl', 'email'] as const) if (incoming[field] === '') incoming[field] = undefined;
@@ -695,6 +703,8 @@ export class BusinessesService {
       const currentJson = JSON.stringify(current && typeof current === 'object' && 'toObject' in current ? (current as { toObject(): unknown }).toObject() : current ?? null);
       return JSON.stringify(value ?? null) !== currentJson;
     });
+    // One saved before towns were checked doesn't stop the rest of the form saving
+    if (changes.some(([field]) => field === 'town')) await requireTown(incoming.town as string, (incoming.postcode as string) ?? business.postcode);
     const locked = staffEdit ? [] : lockedFields(business.verificationLevel);
     const direct = changes.filter(([field]) => !locked.includes(field));
     const held = changes.filter(([field]) => locked.includes(field));

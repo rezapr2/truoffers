@@ -12,6 +12,7 @@ import { BusinessAccessService } from '../common/business-access';
 import { AuthUser } from '../common/decorators';
 import { BusinessMemberRole, ClaimStatus, isVerifiedLevel, OfferStatus, Role, VerificationLevel } from '../common/enums';
 import { ActorKind } from '../common/scraper.enums';
+import { isTownNear } from '../common/towns';
 import { CreateOfferDto } from '../offers/offers.dto';
 import { OfferPublishingService } from '../offers/offer-publishing.service';
 import { OffersService } from '../offers/offers.service';
@@ -379,7 +380,10 @@ export class FoodbellService {
       const current = business[field] as string | undefined;
       if (!value) continue;
       if (!current) {
-        if (business.verificationLevel < VerificationLevel.VERIFIED && field !== 'phone') fields[field] = value;
+        if (business.verificationLevel >= VerificationLevel.VERIFIED || field === 'phone') continue;
+        // Left out, or it would be refused along with everything else in the profile
+        if (field === 'town' && !(await isTownNear(value, business.postcode))) summary.skipped.push({ id: 'town', title: 'Town', reason: `“${value}” isn’t a town we can find near ${business.postcode}` });
+        else fields[field] = value;
       } else if (current.replace(/\s+/g, '').toLowerCase() !== value.replace(/\s+/g, '').toLowerCase()) {
         summary.differences.push({ field, listing: current, foodbell: value });
       }

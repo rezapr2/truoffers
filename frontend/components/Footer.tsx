@@ -2,7 +2,7 @@ import Link from 'next/link';
 import Logo from './Logo';
 import { SUPPLIERS_ENABLED } from '@/lib/features';
 import { sharedApi } from '@/lib/server-api';
-import { townHref, townsWithOffers, type CityOffers, type TownOffers } from '@/lib/town-url';
+import { townsWithOffers, type CityOffers, type TownOffers } from '@/lib/town-url';
 
 // The footer's link columns. Everything for takeaway owners and suppliers sits under one "For business"
 // heading, so customers' links and businesses' links never mix in a single row.
@@ -38,9 +38,6 @@ const GROUPS: { heading: string; links: { href: string; label: string; highlight
   },
 ];
 
-// Not real towns, only how two takeaways' addresses were typed. Remove once those addresses are corrected.
-const NOT_TOWNS = ['smethwick-s', 'darthmouth-middleway'].map(townHref);
-
 /** The town pages that have a live offer to show, A to Z. */
 async function townLinks(): Promise<{ href: string; name: string }[]> {
   const [cities, towns] = await Promise.all([
@@ -48,7 +45,6 @@ async function townLinks(): Promise<{ href: string; name: string }[]> {
     sharedApi<TownOffers[]>('/businesses/towns', 600),
   ]);
   return townsWithOffers(cities, towns)
-    .filter(({ href }) => !NOT_TOWNS.includes(href))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
