@@ -59,3 +59,22 @@ export function checkLink(
   if (knownProviders.some((provider) => domain === provider || host === provider || host.endsWith(`.${provider}`))) return 'ordering_provider';
   return 'mismatch';
 }
+
+/** Checks in a row, a day or more apart, before a link counts as broken: a site can be down for an hour (src/addons/order-links.service.ts). */
+export const BROKEN_AFTER = 2;
+
+type OrderLink = { orderUrl?: string | null; orderLinkCheck?: { url?: string; failures?: number } | null };
+
+export const orderLinkBroken = (b: OrderLink): boolean => !!b.orderUrl && b.orderLinkCheck?.url === b.orderUrl && (b.orderLinkCheck.failures ?? 0) >= BROKEN_AFTER;
+
+export type OrderLinkProblem = 'broken' | 'invalid' | 'mismatch';
+
+/**
+ * The "Order link problem" flag in /admin/businesses: the link didn't open when we checked it, isn't a web address, or is
+ * on neither the takeaway's own website nor an ordering site we know (that one may still work).
+ */
+export function orderLinkProblem(b: OrderLink & { website?: string | null }, knownProviders: readonly string[]): OrderLinkProblem | null {
+  if (orderLinkBroken(b)) return 'broken';
+  const check = checkLink(b.orderUrl?.trim(), b, knownProviders);
+  return check === 'invalid' || check === 'mismatch' ? check : null;
+}

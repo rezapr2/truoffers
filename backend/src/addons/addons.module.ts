@@ -1,7 +1,8 @@
 import { Body, Controller, Get, Injectable, Logger, Module, Param, Patch, Post, Query } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsISO8601, IsMongoId, IsNumber, IsOptional, IsString, IsUrl, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsISO8601, IsMongoId, IsNumber, IsOptional, IsString, IsUrl, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { BillingModule } from '../billing/billing.module';
 import { BusinessesModule } from '../businesses/businesses.module';
 import { AuthUser, CurrentUser } from '../common/decorators';
@@ -13,7 +14,7 @@ import { systemResolver } from '../scraper/safety/pinned-lookup';
 import { networkPolicyFromEnv } from '../scraper/safety/fixture-hosts';
 import { SafeFetchService } from '../scraper/safety/safe-fetch.service';
 import { HOST_RESOLVER, NETWORK_POLICY } from '../scraper/scraper.tokens';
-import { AddonFile, AddonFileSchema, AddonKey, AddonOrder, AddonOrderSchema, AddonOrderStatus, AddonProduct, AddonProductSchema } from '../schemas/addon.schema';
+import { AddonFile, AddonFileSchema, AddonKey, AddonOrder, AddonOrderSchema, AddonOrderStatus, AddonProduct, AddonProductSchema, LEAD_PLACES, LeadPlace } from '../schemas/addon.schema';
 import { AnalyticsEvent, AnalyticsEventSchema } from '../schemas/analytics-event.schema';
 import { Offer, OfferSchema } from '../schemas/offer.schema';
 import { Payment, PaymentSchema } from '../schemas/payment.schema';
@@ -22,6 +23,7 @@ import { AddonsAdminService, STAFF_MOVES } from './addons-admin.service';
 import { AddonsService } from './addons.service';
 import { AddonFilesController, AdminContentController, ContentOrdersController } from './content-orders.controller';
 import { ContentOrdersService } from './content-orders.service';
+import { FoodbellLeadsService } from './foodbell-leads.service';
 import { LocalDealsService } from './local-deals.service';
 import { OrderLinksService } from './order-links.service';
 import { OrderStagesService } from './order-stages.service';
@@ -45,6 +47,11 @@ class OrderDto {
   // Posts and videos
   @IsOptional() @IsMongoId() logoId?: string;
   @IsOptional() @IsBoolean() rights?: boolean;
+  // Foodbell, with contactPhone
+  @IsOptional() @IsString() @MaxLength(120) takeawayName?: string;
+  @IsOptional() @IsString() @MaxLength(80) contactName?: string;
+  @IsOptional() @IsBoolean() agreed?: boolean;
+  @IsOptional() @IsIn(LEAD_PLACES) place?: LeadPlace;
 }
 
 class ReachQuery {
@@ -59,7 +66,10 @@ class AddonProductDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(10_000) cost?: number | null;
   // Posts and videos
   @IsOptional() @IsInt() @Min(1) @Max(60) deliveryDays?: number;
-  // The rest is for the alert; the test takeaways are for services too
+  // Foodbell. Either may be cleared while it is off sale
+  @IsOptional() @ValidateIf((dto: AddonProductDto) => dto.leadEmail !== '') @IsEmail({}, { message: 'Enter an email address for the leads' }) @MaxLength(200) leadEmail?: string;
+  @IsOptional() @IsString() @MaxLength(300) setupTerms?: string;
+  // The rest is for the alert; the test takeaways are for everything
   @IsOptional() @IsInt() @Min(1) @Max(10_000) minReach?: number;
   @IsOptional() @IsBoolean() approvalRequired?: boolean;
   @IsOptional() @IsInt() @Min(1) @Max(MAX_DEALS_PER_WEEK) perWeek?: number;
@@ -72,6 +82,10 @@ class OrdersQuery {
   @IsOptional() @IsString() @MaxLength(100) status?: string;
   @IsOptional() @IsEnum(AddonKey) product?: AddonKey;
   @IsOptional() @IsMongoId() businessId?: string;
+}
+
+class FoodbellStatsQuery {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(730) days?: number;
 }
 
 class UpdateOrderDto {
@@ -94,9 +108,14 @@ export class BusinessAddonsController {
     return this.service.overview(businessId, user);
   }
 
-  @Get('ordering-website')
-  orderingWebsite(@Param('businessId') businessId: string, @CurrentUser() user: AuthUser) {
-    return this.service.orderingWebsite(businessId, user);
+  @Get('foodbell')
+  foodbell(@Param('businessId') businessId: string, @CurrentUser() user: AuthUser) {
+    return this.service.foodbellOffer(businessId, user);
+  }
+
+  @Post('foodbell/dismiss')
+  dismissFoodbell(@Param('businessId') businessId: string, @CurrentUser() user: AuthUser) {
+    return this.service.dismissFoodbell(businessId, user);
   }
 
   @Get('reach')
@@ -127,7 +146,10 @@ export class AddonOrdersController {
 
 @Controller('admin/addons')
 export class AdminAddonsController {
-  constructor(private readonly admin: AddonsAdminService) {}
+  constructor(
+    private readonly admin: AddonsAdminService,
+    private readonly leads: FoodbellLeadsService,
+  ) {}
 
   @RequireCapability(Capability.PROMOTIONS_MANAGE)
   @Get('products')
@@ -153,6 +175,19 @@ export class AdminAddonsController {
   @Get('alert-audience')
   alertAudience() {
     return this.admin.alertAudience();
+  }
+
+  // Views, clicks and leads from the owners' dashboard
+  @RequireCapability(Capability.ADMIN_PANEL)
+  @Get('foodbell')
+  foodbell(@Query() query: FoodbellStatsQuery) {
+    return this.leads.stats(query.days ?? 30);
+  }
+
+  @RequireCapability(Capability.BUSINESS_EDIT)
+  @Post('orders/:id/send-lead')
+  sendLead(@Param('id') id: string) {
+    return this.leads.sendAgain(id);
   }
 
   @RequireCapability(Capability.ADMIN_PANEL)
@@ -248,6 +283,7 @@ export class AddonsJobs {
     OrderStagesService,
     ContentOrdersService,
     SetupOrdersService,
+    FoodbellLeadsService,
     LocalDealsService,
     OrderLinksService,
     AddonsJobs,

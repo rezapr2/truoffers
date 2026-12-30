@@ -10,8 +10,8 @@ export interface TestTakeaway {
   verificationLevel?: number;
 }
 
-/** The takeaways that can order an add-on while it is off sale. */
-export default function TestTakeaways({ value, onChange, children }: { value: TestTakeaway[]; onChange: (value: TestTakeaway[]) => void; children: ReactNode }) {
+/** The takeaways that can order an add-on while it is off sale. `unverified`: it doesn't have to be verified first. */
+export default function TestTakeaways({ value, onChange, unverified, children }: { value: TestTakeaway[]; onChange: (value: TestTakeaway[]) => void; unverified?: boolean; children: ReactNode }) {
   const [adding, setAdding] = useState(false);
   return (
     <div>
@@ -27,7 +27,7 @@ export default function TestTakeaways({ value, onChange, children }: { value: Te
           + Add a takeaway
         </button>
       </div>
-      {value.some((b) => (b.verificationLevel ?? 2) < 2) && <p className="text-[12.5px] font-bold text-danger mt-2">A test takeaway has to be verified too.</p>}
+      {!unverified && value.some((b) => (b.verificationLevel ?? 2) < 2) && <p className="text-[12.5px] font-bold text-danger mt-2">A test takeaway has to be verified too.</p>}
       <Modal open={adding} onClose={() => setAdding(false)} title="Add a test takeaway">
         <TakeawayPicker
           onPick={(b) => {

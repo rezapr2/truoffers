@@ -54,6 +54,9 @@ export const EVENT_NAMES = [
   'google_reviews_click',
   // A deal opened from a paid alert. It, and the order and call clicks that follow, carry the alert's id (src/addons)
   'alert_open',
+  // Foodbell shown to an owner in their dashboard, and their tap on "Ask about Foodbell"; metadata.place says where (src/addons)
+  'foodbell_view',
+  'foodbell_click',
 ] as const;
 
 // Crawlers, link previews and headless browsers don't count (spec T5.4: bot traffic filtered).

@@ -25,6 +25,12 @@ export default function PrivacyPage() {
           <Link href="/cookies" className="text-primary underline underline-offset-2">cookies page</Link>.
         </p>
         <p>
+          <strong className="text-ink">Asking about Foodbell.</strong> When a takeaway&rsquo;s owner asks about a Foodbell ordering
+          website in their dashboard, we send the takeaway, name and phone number they checked on the form, with their public listing
+          details, to the Foodbell team so they can get in touch. Foodbell and TruOffers are run by the same team. Nothing is sent
+          unless the owner asks and agrees.
+        </p>
+        <p>
           <strong className="text-ink">Alerts about deals near you.</strong> These are off unless you say yes, and saying yes
           is separate from following a takeaway. Takeaways pay us to send them, always marked &ldquo;Promoted&rdquo;, between
           11am and 9pm, and you never get more a week than the number you agreed to. To send them we keep your postcode

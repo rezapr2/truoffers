@@ -13,12 +13,14 @@ import { holidayHoursFrom } from '@/lib/offer-display';
 import type { Business, Category, HolidayHours } from '@/lib/types';
 import { Alert, btn, Card, Field, inputClass, SectionTitle, Spinner, Toggle } from '@/components/ui';
 import { TrashIcon, UploadIcon } from '@/components/icons';
+import { FoodbellNote } from '../_components/Foodbell';
 import { DashboardPage } from '../_components/shared';
 
 const LINK_CHECK: Record<string, [string, 'success' | 'warning' | 'danger' | 'info']> = {
   own_domain: ['Your order link is on your own website.', 'success'],
   ordering_provider: ['Your order link is on a known ordering provider.', 'success'],
   mismatch: ['Your order link is not on your website or a known ordering provider, so a moderator checks it.', 'warning'],
+  broken: ['Your order link didn’t open when we checked it, so customers can’t order from it.', 'danger'],
   invalid: ['Your order link is not a valid web address.', 'danger'],
   none: ['Add a link to where customers order online.', 'info'],
 };
@@ -344,6 +346,7 @@ export default function ProfilePage() {
             </Field>
           </div>
           <Alert tone={linkTone}>{linkText}</Alert>
+          <FoodbellNote key={`${business._id} ${business.orderUrl ?? ''} ${manage.pendingChanges.length}`} />
           <div className="grid @lg:grid-cols-2 gap-4">
             {(['facebook', 'instagram', 'tiktok', 'x'] as const).map((network) => (
               <Field key={network} label={network === 'x' ? 'X (Twitter)' : network.charAt(0).toUpperCase() + network.slice(1)}>

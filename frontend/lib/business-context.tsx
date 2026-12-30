@@ -34,7 +34,8 @@ export interface ManageData {
   } | null;
   lockedFields: string[];
   pendingChanges: { _id: string; changes: { field: string; from?: unknown; to?: unknown }[]; createdAt: string }[];
-  orderLinkCheck: 'none' | 'invalid' | 'own_domain' | 'ordering_provider' | 'mismatch';
+  /** broken: it didn't open when we checked it, on two different days */
+  orderLinkCheck: 'broken' | 'none' | 'invalid' | 'own_domain' | 'ordering_provider' | 'mismatch';
   reverificationDue: boolean;
 }
 

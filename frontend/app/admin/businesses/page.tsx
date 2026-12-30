@@ -26,7 +26,8 @@ interface BusinessRow {
   featured?: boolean;
   frozen?: boolean;
   activeOfferCount: number;
-  orderLinkCheck: string;
+  /** broken, invalid or mismatch */
+  orderLinkProblem?: string | null;
   ownerId?: { name: string; email: string };
   suspensionReview?: { flaggedAt?: string; resolvedAt?: string };
   createdAt: string;
@@ -204,7 +205,7 @@ function BusinessesList() {
                       {b.featured && <Tag tone="info">Featured</Tag>}
                       {b.frozen && <Tag tone="bad">Frozen</Tag>}
                       {b.suspensionReview?.flaggedAt && !b.suspensionReview.resolvedAt && <Tag tone="bad">Review</Tag>}
-                      {(b.orderLinkCheck === 'mismatch' || b.orderLinkCheck === 'invalid') && <Tag tone="warn">Order link</Tag>}
+                      {b.orderLinkProblem && <Tag tone="warn">Order link</Tag>}
                       {b.source === 'import' && <Tag>Imported</Tag>}
                     </div>
                   </Td>

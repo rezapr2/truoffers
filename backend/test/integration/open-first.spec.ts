@@ -74,6 +74,22 @@ describe('a postcode search lists takeaways that are open first', () => {
     expect((await listed()).slice(0, 2)).toEqual(['Opens later', 'Open near']);
   });
 
+  it('whether or not they are on Foodbell: it moves nobody up', async () => {
+    await shop('Near', 1, OPEN);
+    await shop('Middle', 2, OPEN);
+    await shop('Far', 3, OPEN);
+    const onFoodbell = async (...names: string[]) => {
+      await businesses.updateMany({}, { $set: { isFoodbellClient: false }, $unset: { foodbell: 1 } });
+      await businesses.updateMany({ name: { $in: names } }, { $set: { isFoodbellClient: true, foodbell: { storeId: 's1', status: 'connected', connectedAt: new Date() } } });
+    };
+    for (const partners of [[], ['Far'], ['Middle', 'Far'], ['Near']]) {
+      await onFoodbell(...partners);
+      expect(await offered()).toEqual(['Near', 'Middle', 'Far']);
+      expect((await near()).businesses.map((b) => b.name)).toEqual(['Near', 'Middle', 'Far']);
+      expect(await listed()).toEqual(['Near', 'Middle', 'Far']);
+    }
+  });
+
   it('keeps an open one that would have been past the end of the list', async () => {
     for (let i = 1; i <= 5; i++) await shop(`Shut ${i}`, i / 10, SHUT);
     await shop('Open', 3, OPEN);

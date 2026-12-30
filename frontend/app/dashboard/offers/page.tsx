@@ -12,6 +12,7 @@ import { isMirrored, type Offer, type OfferSource } from '@/lib/types';
 import { Alert, btn, EmptyState, Feedback, Spinner, StatusPill, Tabs } from '@/components/ui';
 import { MoreIcon, PlusIcon } from '@/components/icons';
 import ContentProducts from '../_components/ContentProducts';
+import { FoodbellCard } from '../_components/Foodbell';
 import { DashboardPage, PlanUsage } from '../_components/shared';
 import { flagText, OFFER_TYPE_LABELS, offerSummary, REJECT_REASON_LABELS, REVISION_FIELD_LABELS, revisionText } from '../_components/offer-meta';
 
@@ -306,6 +307,7 @@ function OffersInner() {
         <Tabs scroll tabs={TABS} active={tab} counts={data?.counts as Partial<Record<Tab, number>>} onChange={(value) => router.replace(`/dashboard/offers?tab=${value}`)} />
       </div>
       <Feedback error={error} notice={notice} className="mb-4" />
+      {posted && <FoodbellCard key={business._id} place="offer_posted" className="mb-6" />}
       {posted && (
         <ContentProducts offerId={posted} title="Get your new offer seen" className="mb-6">
           Our team can make something for you to share. You send the photos, we do the rest.

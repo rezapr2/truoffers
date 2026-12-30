@@ -38,8 +38,8 @@ const ukTime = (days: number, hour: number) => DateTime.now().setZone('Europe/Lo
 /**
  * Add-ons: a quiet-day alert only reaches people nearby who turned on local deals, never more often than the weekly
  * limit, and is refunded when it can't go out; it stays off sale until an admin switches it on with Stripe connected, and
- * a test takeaway can try it all before that; work the team does goes through a queue; the Foodbell website is offered to
- * takeaways without an ordering link that works.
+ * a test takeaway can try it all before that; work the team does goes through a queue; Foodbell is offered to takeaways
+ * customers can't order from online, and their requests reach the Foodbell team.
  */
 describe('add-ons', () => {
   let app: NestExpressApplication;
@@ -718,39 +718,180 @@ describe('add-ons', () => {
     });
   });
 
-  describe('the ordering website', () => {
+  describe('Foodbell, for takeaways customers can’t order from online', () => {
     const fetched = (result: number | Error) => async () => {
       if (result instanceof Error) throw result;
       return { status: result } as never;
     };
+    const product = (values: object) => call('patch', `/admin/addons/products/${AddonKey.ORDERING_WEBSITE}`, 'admin', values);
+    const offered = async (shop: { _id: Types.ObjectId }) => (await call('get', `/businesses/${shop._id}/addons/foodbell`, 'owner').expect(200)).body.offer;
+    const details = { productKey: AddonKey.ORDERING_WEBSITE, takeawayName: 'Quiet  Curry House', contactName: 'Sam Owner', contactPhone: '07400 123456', agreed: true, place: 'home' };
+    const ask = (shop: { _id: Types.ObjectId }, body: object = {}) => call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { ...details, ...body });
+    const leadEmails = () => emails.find({ template: 'foodbell_lead' }).sort({ createdAt: 1 }).lean();
 
-    it('is offered to a takeaway without an ordering link, and asked for without paying', async () => {
-      const shop = await takeaway({ verificationLevel: VerificationLevel.CLAIM_PENDING });
-      const offered = await call('get', `/businesses/${shop._id}/addons/ordering-website`, 'helper').expect(200);
-      expect(offered.body).toMatchObject({ reason: 'no_link', per: 'month', price: { amount: 45 } });
-      const res = await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.ORDERING_WEBSITE, contactPhone: '0113 496 0001' }).expect(201);
-      expect(res.body.mode).toBe('enquiry');
-      expect(await payments.countDocuments({ businessId: shop._id })).toBe(0);
-      // Already asked
-      expect((await call('get', `/businesses/${shop._id}/addons/ordering-website`, 'owner').expect(200)).body.reason).toBeNull();
-      await call('post', `/addon-orders/${res.body.orderId}/cancel`, 'stranger').expect(403);
-      await call('post', `/addon-orders/${res.body.orderId}/cancel`, 'owner').expect(201);
+    it('goes on sale once we know where leads go, and the setup fee and trial', async () => {
+      const shop = await takeaway();
+      expect(await offered(shop)).toBeNull();
+      await ask(shop).expect(400);
+      expect((await product({ active: true }).expect(400)).body.code).toBe('lead_details_needed');
+      expect((await product({ active: true, leadEmail: 'leads@foodbell.test' }).expect(400)).body.code).toBe('lead_details_needed');
+      await product({ leadEmail: 'not an address' }).expect(400);
+
+      // A test takeaway can try it before that; without an address, its lead only goes to the admin's queue
+      await product({ testBusinessIds: [String(shop._id)] }).expect(200);
+      expect(await offered(shop)).toMatchObject({ reason: 'no_link', test: true });
+      const tried = await ask(shop).expect(201);
+      expect(await orders.findById(tried.body.orderId).lean()).toMatchObject({ test: true, status: 'new', lead: { emailResult: 'no_address' } });
+      expect(await leadEmails()).toHaveLength(0);
+      await product({ leadEmail: 'leads@foodbell.test' }).expect(200);
+      await call('post', `/admin/addons/orders/${tried.body.orderId}/send-lead`, 'staff').expect(201);
+      expect((await leadEmails()).map((e) => [e.to, e.subject])).toEqual([['leads@foodbell.test', 'Test: Foodbell lead: Quiet Curry House']]);
+
+      await product({ active: true, setupTerms: 'No setup fee. The first month is free.', testBusinessIds: [] }).expect(200);
+      expect((await product({ leadEmail: '' }).expect(400)).body.code).toBe('lead_details_needed');
     });
 
-    it('is not offered to Foodbell customers, or where the link works', async () => {
-      const foodbell = await takeaway({ isFoodbellClient: true });
-      const working = await takeaway({ orderUrl: 'https://order.example/' });
-      for (const shop of [foodbell, working]) {
-        const page = await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200);
-        expect(page.body.ordering).toBeNull();
-        expect(page.body.products.map((p: { key: string }) => p.key)).not.toContain(AddonKey.ORDERING_WEBSITE);
-        await call('post', `/businesses/${shop._id}/addons/orders`, 'owner', { productKey: AddonKey.ORDERING_WEBSITE }).expect(400);
+    it('is offered where there is no order link or a problem with it, and never to Foodbell partners', async () => {
+      const [none, elsewhere, invalid, own, known] = await Promise.all([
+        takeaway({ verificationLevel: VerificationLevel.CLAIM_PENDING }),
+        takeaway({ orderUrl: 'https://somewhere.example/menu' }),
+        takeaway({ orderUrl: 'http://' }),
+        takeaway({ website: 'https://quiet.example', orderUrl: 'https://order.quiet.example/' }),
+        takeaway({ orderUrl: 'https://www.foodhub.co.uk/leeds/quiet' }),
+      ]);
+      expect(await offered(none)).toMatchObject({ reason: 'no_link', card: true, price: { amount: 45 }, per: 'month', setupTerms: 'No setup fee. The first month is free.' });
+      expect(await offered(elsewhere)).toMatchObject({ reason: 'mismatch', url: 'https://somewhere.example/menu' });
+      expect(await offered(invalid)).toMatchObject({ reason: 'invalid' });
+      const flagged = await call('get', '/admin/businesses?flag=order_link', 'admin').expect(200);
+      expect(flagged.body.items.map((b: { _id: string }) => b._id).sort()).toEqual([String(elsewhere._id), String(invalid._id)].sort());
+
+      const partner = await takeaway({ isFoodbellClient: true });
+      const partnerWithProblem = await takeaway({ isFoodbellClient: true, orderUrl: 'https://somewhere.example/menu' });
+      const connected = await takeaway({ foodbell: { storeId: 's1', status: 'connected' } } as Partial<Business>);
+      const closed = await takeaway({ status: BusinessStatus.CLOSED });
+      for (const shop of [own, known, partner, partnerWithProblem, connected, closed]) {
+        expect(await offered(shop)).toBeNull();
+        expect((await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200)).body.foodbell).toBeNull();
+        await ask(shop).expect(400);
       }
+      // A verified takeaway's new link waits for a moderator: they have one now
+      const added = await takeaway();
+      await call('patch', `/businesses/${added._id}`, 'owner', { orderUrl: 'https://www.foodhub.co.uk/leeds/added' }).expect(200);
+      expect((await businesses.findById(added._id).lean())!.orderUrl).toBeUndefined();
+      expect(await offered(added)).toBeNull();
+      // Owners only
+      await call('get', `/businesses/${none._id}/addons/foodbell`, 'helper').expect(403);
+      await call('get', `/businesses/${none._id}/addons/foodbell`, 'stranger').expect(403);
+    });
+
+    it('sends the details the owner checked to the Foodbell team, once they agree to be contacted', async () => {
+      const shop = await takeaway({ address: '12 High Street' });
+      await ask(shop, { agreed: false }).expect(400);
+      await ask(shop, { agreed: undefined }).expect(400);
+      await ask(shop, { contactName: ' ' }).expect(400);
+      await ask(shop, { takeawayName: undefined }).expect(400);
+      await ask(shop, { contactPhone: '' }).expect(400);
+      await ask(shop, { contactPhone: '12345' }).expect(400);
+      await ask(shop, { place: 'elsewhere' }).expect(400);
+      const before = (await leadEmails()).length;
+
+      const { agreement } = await offered(shop);
+      const res = await ask(shop).expect(201);
+      expect(res.body.mode).toBe('enquiry');
+      expect(await payments.countDocuments({ businessId: shop._id })).toBe(0);
+      const lead = (await leadEmails())[before];
+      expect(lead).toMatchObject({ to: 'leads@foodbell.test', subject: 'Foodbell lead: Quiet Curry House' });
+      for (const line of ['Sam Owner asked about a Foodbell ordering website, and agreed to be contacted', 'Takeaway: Quiet Curry House', 'Name: Sam Owner', 'Phone: 07400 123456', `as: ${shop.name}, 12 High Street, Leeds, ${shop.postcode}`, 'they have no order link', `/takeaway/${shop.slug}`]) {
+        expect(lead.body).toContain(line);
+      }
+
+      const queue = await call('get', `/admin/addons/orders?kind=work&businessId=${shop._id}`, 'staff').expect(200);
+      expect(queue.body.items).toMatchObject([{ status: 'new', contactPhone: '07400 123456', lead: { takeaway: 'Quiet Curry House', name: 'Sam Owner', wording: agreement, place: 'home', reason: 'no_link', emailedTo: 'leads@foodbell.test', emailResult: 'logged' } }]);
+
+      // Asked already: nothing more to show until we have finished with it, and then not for a month
+      expect(await offered(shop)).toBeNull();
+      await ask(shop).expect(409);
+      const page = await call('get', `/businesses/${shop._id}/addons`, 'owner').expect(200);
+      expect(page.body.orders).toMatchObject([{ status: 'new', contactPhone: '07400 123456' }]);
+      expect(JSON.stringify(page.body)).not.toContain('leads@foodbell.test');
+      await call('patch', `/admin/addons/orders/${res.body.orderId}`, 'staff', { status: 'done' }).expect(200);
+      // Closed without a website: nothing is ready for the owner
+      expect(await notes.countDocuments({ businessId: shop._id, type: 'addon_done' })).toBe(0);
+      expect(await offered(shop)).toMatchObject({ card: false });
+      await orders.updateOne({ _id: res.body.orderId }, { $set: { finishedAt: new Date(Date.now() - 31 * DAY) } });
+      expect(await offered(shop)).toMatchObject({ card: true });
+      await call('post', `/admin/addons/orders/${res.body.orderId}/send-lead`, 'staff').expect(400);
+    });
+
+    it('tells the Foodbell team when the owner takes it back', async () => {
+      const shop = await takeaway();
+      const res = await ask(shop, { takeawayName: shop.name }).expect(201);
+      await call('post', `/addon-orders/${res.body.orderId}/cancel`, 'stranger').expect(403);
+      await call('post', `/addon-orders/${res.body.orderId}/cancel`, 'owner').expect(201);
+      expect((await leadEmails()).at(-1)).toMatchObject({ to: 'leads@foodbell.test', subject: `Foodbell lead cancelled: ${shop.name}` });
+      expect(await offered(shop)).toMatchObject({ card: false });
+    });
+
+    it('puts the card away for 30 days when the owner dismisses it', async () => {
+      const [shop, other] = [await takeaway(), await takeaway()];
+      const dismiss = (who: keyof typeof people) => call('post', `/businesses/${shop._id}/addons/foodbell/dismiss`, who);
+      await dismiss('helper').expect(403);
+      await dismiss('owner').expect(201);
+      expect(await offered(shop)).toMatchObject({ reason: 'no_link', card: false });
+      expect(await offered(other)).toMatchObject({ card: true });
+      const daysAgo = (days: number) => businesses.updateOne({ _id: shop._id }, { $set: { foodbellDismissedAt: new Date(Date.now() - days * DAY) } });
+      await daysAgo(29.9);
+      expect(await offered(shop)).toMatchObject({ card: false });
+      await daysAgo(30.1);
+      expect(await offered(shop)).toMatchObject({ card: true });
+      // Never on the public page
+      const listing = await request(http).get(`/api/businesses/${shop.slug}`).expect(200);
+      expect(JSON.stringify(listing.body)).not.toContain('foodbellDismissedAt');
+    });
+
+    it('counts views, clicks and leads by place, and tests apart', async () => {
+      await events.deleteMany({ eventName: /^foodbell_/ });
+      await orders.deleteMany({ productKey: AddonKey.ORDERING_WEBSITE });
+      const [one, two] = [await takeaway(), await takeaway()];
+      const saw = (eventName: string, shop: { _id: Types.ObjectId }, metadata: object) =>
+        request(http).post('/api/events').set('User-Agent', 'Mozilla/5.0 (Linux; Android 14)').set('X-Forwarded-For', `10.9.1.${++ip % 250}`).send({ eventName, businessId: String(shop._id), metadata }).expect(201);
+      await saw('foodbell_view', one, { place: 'home' });
+      await saw('foodbell_view', one, { place: 'home' });
+      await saw('foodbell_view', two, { place: 'home' });
+      await saw('foodbell_view', one, { place: 'profile' });
+      await saw('foodbell_click', one, { place: 'home' });
+      await saw('foodbell_view', two, { place: 'home', test: true });
+      await saw('foodbell_view', two, { place: 'nowhere' });
+      await ask(one).expect(201);
+
+      const stats = await call('get', '/admin/addons/foodbell?days=7', 'staff').expect(200);
+      const none = { total: 0, takeaways: 0 };
+      expect(stats.body).toMatchObject({ onSale: true, leadEmail: 'leads@foodbell.test', all: { views: { total: 4, takeaways: 2 }, clicks: { total: 1, takeaways: 1 }, leads: { total: 1, takeaways: 1 } }, tests: { views: { total: 1 }, clicks: none, leads: none } });
+      expect(stats.body.places).toEqual([
+        { place: 'home', views: { total: 3, takeaways: 2 }, clicks: { total: 1, takeaways: 1 }, leads: { total: 1, takeaways: 1 } },
+        { place: 'profile', views: { total: 1, takeaways: 1 }, clicks: none, leads: none },
+        { place: 'offer_posted', views: none, clicks: none, leads: none },
+        { place: 'addons', views: none, clicks: none, leads: none },
+      ]);
+      await call('get', '/admin/addons/foodbell', 'owner').expect(403);
+    });
+
+    it('was on sale before it had a form: it goes off sale once, and keeps what an admin wrote', async () => {
+      const before = await products.findOne({ key: AddonKey.ORDERING_WEBSITE }).lean();
+      const first = { active: true, description: 'A Foodbell website for your takeaway, where customers order from you. Your menu and deals show on TruOffers too.' };
+      await products.updateOne({ key: AddonKey.ORDERING_WEBSITE }, { $set: first, $unset: { testBusinessIds: 1 } });
+      await service.onModuleInit();
+      expect(await products.findOne({ key: AddonKey.ORDERING_WEBSITE }).lean()).toMatchObject({ active: false, testBusinessIds: [], description: before!.description });
+      await products.updateOne({ key: AddonKey.ORDERING_WEBSITE }, { $set: { active: true, description: 'Our own words' } });
+      await service.onModuleInit();
+      expect(await products.findOne({ key: AddonKey.ORDERING_WEBSITE }).lean()).toMatchObject({ active: true, description: 'Our own words' });
     });
 
     it('is offered once a link has been broken on two days, and the owner is told once', async () => {
       await businesses.updateMany({}, { $unset: { orderUrl: 1 } });
-      const [broken, blocked, marketplace] = [await takeaway({ orderUrl: 'https://gone.example/order' }), await takeaway({ orderUrl: 'https://blocks-robots.example/' }), await takeaway({ orderUrl: 'https://www.just-eat.co.uk/x' })];
+      const broken = await takeaway({ website: 'https://gone.example', orderUrl: 'https://gone.example/order' });
+      const blocked = await takeaway({ website: 'https://blocks-robots.example', orderUrl: 'https://blocks-robots.example/' });
+      const marketplace = await takeaway({ orderUrl: 'https://www.just-eat.co.uk/x' });
       const answers: Record<string, number | Error> = {
         'https://gone.example/order': 404,
         'https://blocks-robots.example/': 403,
@@ -758,7 +899,7 @@ describe('add-ons', () => {
       };
       const fetcher = (links as unknown as { fetcher: SafeFetchService }).fetcher;
       jest.spyOn(fetcher, 'fetch').mockImplementation((url: string) => fetched(answers[url])());
-      const reason = async (shop: { _id: Types.ObjectId }) => (await call('get', `/businesses/${shop._id}/addons/ordering-website`, 'owner').expect(200)).body.reason;
+      const reason = async (shop: { _id: Types.ObjectId }) => (await offered(shop))?.reason ?? null;
 
       const start = Date.now();
       expect(await links.run(new Date(start))).toEqual({ checked: 3, broken: 0 });
@@ -767,7 +908,10 @@ describe('add-ons', () => {
       expect((await links.run(new Date(start + 3600_000))).checked).toBe(0);
       expect(await links.run(new Date(start + 1.1 * DAY))).toEqual({ checked: 1, broken: 1 });
       expect(await links.run(new Date(start + 2.2 * DAY))).toEqual({ checked: 1, broken: 1 });
-      expect(await reason(broken)).toBe('broken_link');
+      expect(await offered(broken)).toMatchObject({ reason: 'broken', url: 'https://gone.example/order' });
+      // The admin's flag has it too
+      const flagged = await call('get', '/admin/businesses?flag=order_link', 'admin').expect(200);
+      expect(flagged.body.items).toMatchObject([{ _id: String(broken._id), orderLinkProblem: 'broken' }]);
       expect(await notes.countDocuments({ userId: people.owner._id, businessId: broken._id, type: 'order_link_broken' })).toBe(1);
       expect([await reason(blocked), await reason(marketplace)]).toEqual([null, null]);
       // Never on the public page

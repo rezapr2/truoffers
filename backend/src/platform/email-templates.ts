@@ -279,6 +279,14 @@ export const EMAIL_TEMPLATES: TemplateDefinition[] = [
     body: 'The {{product}} we made for {{businessName}}, about "{{offerTitle}}", is ready. Have a look, then approve it to download it. {{changes}}\n\n{{link}}',
   },
   {
+    key: 'foodbell_lead',
+    name: 'Foodbell lead',
+    audience: 'staff',
+    variables: ['headline', 'message', 'takeaway', 'name', 'phone', 'listing', 'why', 'askedAt', 'page'],
+    subject: '{{headline}}: {{takeaway}}',
+    body: '{{message}}\n\nTakeaway: {{takeaway}}\nName: {{name}}\nPhone: {{phone}}\n\nOn {{siteName}} as: {{listing}}\nWhy we showed them Foodbell: {{why}}\nAsked: {{askedAt}}\n\n{{page}}',
+  },
+  {
     key: 'business_suspended',
     name: 'Business suspended',
     audience: 'business',

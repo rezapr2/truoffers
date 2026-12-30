@@ -40,7 +40,7 @@ import { BUSINESS_INTERNAL_FIELDS, offerSlug, PUBLIC_BUSINESS_PROJECTION, PUBLIC
 import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '../common/postcode.util';
 import { shownNear } from '../common/search-radius';
 import { deriveBusinessIdentity } from '../common/business-identity';
-import { checkLink, LinkCheck, normaliseUrl } from '../common/order-link';
+import { checkLink, LinkCheck, normaliseUrl, orderLinkBroken } from '../common/order-link';
 import { isOpenNow, OpeningTimes } from '../opening-hours/open-now';
 import { DateHours, sameWeek, tidyHolidays, tidyWeek, WeekHours } from '../opening-hours/opening-hours';
 import { AuditService } from '../scraper/audit/audit.service';
@@ -643,7 +643,7 @@ export class BusinessesService {
       openClaim,
       lockedFields: lockedFields(business.verificationLevel),
       pendingChanges: changeRequests,
-      orderLinkCheck: checkLink(business.orderUrl, business, settings.knownOrderingDomains),
+      orderLinkCheck: orderLinkBroken(business) ? 'broken' : checkLink(business.orderUrl, business, settings.knownOrderingDomains),
       reverificationDue: !!business.reverificationDueAt && business.reverificationDueAt.getTime() < Date.now(),
     };
   }

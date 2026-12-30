@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Alert, btn, Detail, Drawer, EmptyState, Feedback, Field, inputClass, Modal, Spinner, StatusPill, Tabs, Tag, Toggle } from '@/components/ui';
-import { addonStatus, isContent, isService, isSetup, OPEN_WORK, type AddonKey, type AddonOrder, type AddonOrderStatus, type OrderMessage } from '@/lib/addons';
+import { addonStatus, isContent, isService, isSetup, OPEN_WORK, type AddonKey, type AddonOrder, type AddonOrderStatus, type FoodbellLead, type OrderMessage } from '@/lib/addons';
 import { api } from '@/lib/api';
 import { can, useAuth } from '@/lib/auth-context';
 import { date, dateTime, money, timeAgo } from '@/lib/format';
@@ -12,6 +12,7 @@ import { AdminPage, qs, RequireCapability, Table, Td, Th } from '../_components/
 import TestTakeaways, { type TestTakeaway } from '../_components/TestTakeaways';
 import AskOwner from './AskOwner';
 import ContentWork, { type ContentFields } from './ContentWork';
+import FoodbellStats, { LeadDetails, LeadEmail } from './Foodbell';
 
 interface Order extends AddonOrder, ContentFields {
   businessId?: { _id: string; name: string; slug: string; town?: string; address?: string; postcode?: string; phone?: string; orderUrl?: string; logoUrl?: string } | null;
@@ -19,6 +20,8 @@ interface Order extends AddonOrder, ContentFields {
   paymentId?: string;
   staffNote?: string;
   messages?: OrderMessage[];
+  /** Foodbell */
+  lead?: FoodbellLead;
   /** Done-for-you setups */
   offersWanted?: string;
   menuUrl?: string;
@@ -36,6 +39,9 @@ interface Product {
   cost?: number;
   /** Posts and videos: working days until the first version */
   deliveryDays?: number;
+  /** Foodbell: where leads are emailed, and what owners read after the price */
+  leadEmail?: string;
+  setupTerms?: string;
   testBusinessIds?: TestTakeaway[];
   active: boolean;
 }
@@ -43,7 +49,7 @@ type StripeMode = 'live' | 'test' | null;
 type Counts = Partial<Record<AddonOrderStatus, number>>;
 
 type Queue = 'new' | 'waiting_for_owner' | 'in_progress' | 'ready_to_check' | 'done' | 'cancelled';
-type Tab = Queue | 'prices';
+type Tab = Queue | 'foodbell' | 'prices';
 
 const STATUSES: Record<Queue, AddonOrderStatus[]> = {
   new: ['new'],
@@ -111,7 +117,7 @@ function OrderDrawer({ order, onClose, onChanged }: { order: Order; onClose: () 
               </button>
             )}
             {open && mayFinish && (
-              <button className={order.status === 'new' || service ? btn.secondary : btn.primary} disabled={!!action.busy} onClick={() => void save({ status: 'done' }, 'Done. The owner has been told.')}>
+              <button className={order.status === 'new' || service ? btn.secondary : btn.primary} disabled={!!action.busy} onClick={() => void save({ status: 'done' }, service || resultUrl ? 'Done. The owner has been told.' : 'Done')}>
                 {!service ? 'Mark as done' : order.ownerApprovedAt ? 'Close without a poster' : 'Close without approval'}
               </button>
             )}
@@ -130,6 +136,7 @@ function OrderDrawer({ order, onClose, onChanged }: { order: Order; onClose: () 
       }
     >
       <Feedback error={action.error} notice={action.notice} className="mb-4" />
+      {order.lead && <LeadEmail orderId={order._id} lead={order.lead} open={open} onSent={() => onChanged()} />}
       <dl className="mb-6">
         <Detail label="Status">
           <span className="flex gap-2 flex-wrap">
@@ -139,10 +146,11 @@ function OrderDrawer({ order, onClose, onChanged }: { order: Order; onClose: () 
         </Detail>
         {order.dueAt && open && <Detail label="Due">{date(order.dueAt)}</Detail>}
         <Detail label="Price">{order.paymentId ? `${money(order.price)} before VAT, paid` : order.test ? 'Nothing, it’s a test' : `${money(order.price)}${order.per === 'month' ? ' a month' : ''}, not paid here`}</Detail>
-        <Detail label="Ordered">
+        <Detail label={order.lead ? 'Asked' : 'Ordered'}>
           {dateTime(order.createdAt)}
           {order.createdBy ? ` by ${order.createdBy.name} (${order.createdBy.email})` : ''}
         </Detail>
+        {order.lead && <LeadDetails lead={order.lead} />}
         {order.contactPhone && <Detail label="Call them on">{order.contactPhone}</Detail>}
         {business && (
           <Detail label="Shop">
@@ -276,7 +284,7 @@ function Orders({ tab, openId, setOpenId, onMove, onCounts }: { tab: Queue; open
                   <button type="button" className="font-bold text-left cursor-pointer">
                     {o.name}
                   </button>
-                  <div className="text-[12.5px] text-muted truncate max-w-xs">{o.offerId?.title ?? o.offersWanted ?? o.brief}</div>
+                  <div className="text-[12.5px] text-muted truncate max-w-xs">{o.offerId?.title ?? o.offersWanted ?? o.lead?.name ?? o.brief}</div>
                 </Td>
                 <Td>
                   <div className="font-semibold">{o.businessId?.name ?? 'Deleted business'}</div>
@@ -312,11 +320,11 @@ function Prices() {
   const { data, error, reload } = useApi<{ products: Product[]; stripe: StripeMode }>('/admin/addons/products');
   const action = useAction();
   const [editing, setEditing] = useState<Product | null>(null);
-  const [form, setForm] = useState({ name: '', description: '', price: '', cost: '', deliveryDays: '', testers: [] as TestTakeaway[], active: true });
+  const [form, setForm] = useState({ name: '', description: '', price: '', cost: '', deliveryDays: '', leadEmail: '', setupTerms: '', testers: [] as TestTakeaway[], active: true });
   const edit = (p: Product) => {
     action.setError(null);
     setEditing(p);
-    setForm({ name: p.name, description: p.description, price: String(p.price), cost: p.cost === undefined ? '' : String(p.cost), deliveryDays: String(p.deliveryDays ?? ''), testers: p.testBusinessIds ?? [], active: p.active });
+    setForm({ name: p.name, description: p.description, price: String(p.price), cost: p.cost === undefined ? '' : String(p.cost), deliveryDays: String(p.deliveryDays ?? ''), leadEmail: p.leadEmail ?? '', setupTerms: p.setupTerms ?? '', testers: p.testBusinessIds ?? [], active: p.active });
   };
   const save = async () => {
     const body = {
@@ -326,7 +334,8 @@ function Prices() {
       cost: amount(form.cost),
       active: form.active,
       ...(isContent(editing!.key) ? { deliveryDays: amount(form.deliveryDays) ?? undefined } : {}),
-      ...(isService(editing!.key) ? { testBusinessIds: form.testers.map((t) => t._id) } : {}),
+      ...(editing!.kind === 'enquiry' ? { leadEmail: form.leadEmail.trim(), setupTerms: form.setupTerms } : {}),
+      testBusinessIds: form.testers.map((t) => t._id),
     };
     const saved = await action.run('save', () => api(`/admin/addons/products/${editing!.key}`, { method: 'PATCH', body: JSON.stringify(body) }), `${form.name} saved`);
     if (saved) {
@@ -340,13 +349,16 @@ function Prices() {
   const products = data.products.filter((p) => p.kind !== 'alert');
   const { stripe } = data;
   const [content, service] = [!!editing && isContent(editing.key), !!editing && isService(editing.key)];
+  const foodbell = editing?.kind === 'enquiry';
   // Nobody could pay for it, or would know when to expect it
   const notYet =
     service && stripe !== 'live'
       ? `${stripe === 'test' ? 'Stripe is on a test key. Connect a live key' : 'Connect Stripe'} in Settings before this goes on sale.`
       : content && !Number(form.deliveryDays)
         ? 'Enter the delivery time first.'
-        : null;
+        : foodbell && !(form.leadEmail.trim() && form.setupTerms.trim())
+          ? 'Enter where leads go, and the setup fee and trial, first.'
+          : null;
   return (
     <>
       {!editing && <Feedback error={action.error} notice={action.notice} className="mb-4" />}
@@ -415,6 +427,16 @@ function Prices() {
                 <input type="number" min={1} max={60} step={1} className={inputClass} value={form.deliveryDays} onChange={(e) => setForm({ ...form, deliveryDays: e.target.value })} />
               </Field>
             )}
+            {foodbell && (
+              <>
+                <Field label="Setup fee and trial" hint="Owners read this on the form, after the price.">
+                  <textarea className={`${inputClass} min-h-20`} maxLength={300} value={form.setupTerms} onChange={(e) => setForm({ ...form, setupTerms: e.target.value })} />
+                </Field>
+                <Field label="Send leads to" hint="The Foodbell team’s email address. Each lead also waits here, in New.">
+                  <input type="email" className={inputClass} maxLength={200} value={form.leadEmail} onChange={(e) => setForm({ ...form, leadEmail: e.target.value })} />
+                </Field>
+              </>
+            )}
             <Toggle
               checked={form.active}
               disabled={!!notYet && !form.active}
@@ -426,14 +448,14 @@ function Prices() {
                   ? 'Verified takeaways see it in Promote, in Add-ons and after they post an offer.'
                   : service
                     ? 'Takeaways see it when they finish claiming, and on their dashboard while something is missing from their page. They can order once they’re verified.'
-                    : undefined)
+                    : 'Takeaways with no order link, or a problem with it, see it on their dashboard. Foodbell partners never do.')
               }
             />
-            {service && (
-              <TestTakeaways value={form.testers} onChange={(testers) => setForm({ ...form, testers })}>
-                They can order this while it is off sale, to try it from start to finish. {stripe === 'test' ? 'They pay with a Stripe test card.' : 'They pay nothing.'}
-              </TestTakeaways>
-            )}
+            <TestTakeaways value={form.testers} onChange={(testers) => setForm({ ...form, testers })} unverified={foodbell}>
+              {foodbell
+                ? 'They see it while it is off sale, if they have no order link or a problem with it. Their leads are sent, marked as tests.'
+                : `They can order this while it is off sale, to try it from start to finish. ${stripe === 'test' ? 'They pay with a Stripe test card.' : 'They pay nothing.'}`}
+            </TestTakeaways>
           </div>
         </Modal>
       )}
@@ -454,6 +476,7 @@ function Addons() {
     { value: 'ready_to_check', label: 'Ready to check' },
     { value: 'done', label: 'Done' },
     { value: 'cancelled', label: 'Cancelled' },
+    { value: 'foodbell', label: 'Foodbell' },
     ...(can(user, 'promotions.manage') ? [{ value: 'prices' as const, label: 'Prices' }] : []),
   ];
   return (
@@ -470,7 +493,7 @@ function Addons() {
           scroll
         />
       </div>
-      {tab === 'prices' ? <Prices /> : <Orders key={tab} tab={tab} openId={openId} setOpenId={setOpenId} onMove={setTab} onCounts={setCounts} />}
+      {tab === 'prices' ? <Prices /> : tab === 'foodbell' ? <FoodbellStats /> : <Orders key={tab} tab={tab} openId={openId} setOpenId={setOpenId} onMove={setTab} onCounts={setCounts} />}
     </AdminPage>
   );
 }

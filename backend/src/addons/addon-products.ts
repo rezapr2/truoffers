@@ -3,7 +3,7 @@ import { AddonKey, AddonOrder, AddonProduct, CONTENT_KEYS, SERVICE_KEYS } from '
 
 /**
  * What a fresh database starts with. Prices, costs and what is on sale are edited in /admin/addons after that, and the
- * alert in /admin/promotions. The alert, the setup, the post and the video stay off sale until an admin switches them on.
+ * alert in /admin/promotions. All of them stay off sale until an admin switches them on.
  */
 export const DEFAULT_ADDON_PRODUCTS: AddonProduct[] = [
   {
@@ -22,11 +22,12 @@ export const DEFAULT_ADDON_PRODUCTS: AddonProduct[] = [
   {
     key: AddonKey.ORDERING_WEBSITE,
     kind: 'enquiry',
-    name: 'Your own ordering website',
-    description: 'A Foodbell website for your takeaway, where customers order from you. Your menu and deals show on TruOffers too.',
+    name: 'Foodbell ordering website',
+    description: 'Foodbell gives you your own ordering website with 0% commission on orders. Subscription and card fees apply.',
     price: 45,
     per: 'month',
-    active: true,
+    testBusinessIds: [],
+    active: false,
     sortOrder: 1,
   },
   {
@@ -70,8 +71,13 @@ export const isService = (key: AddonKey | string) => (SERVICE_KEYS as string[]).
 export const isSetup = (key: AddonKey | string) => key === AddonKey.DONE_FOR_YOU;
 export const orderPage = (order: Pick<AddonOrder, 'productKey'> & { _id: unknown }) => (isService(order.productKey) ? `/dashboard/addons/orders/${String(order._id)}` : '/dashboard/addons');
 
-/** What the services were called, and described as, before they had their own order form (December 2026). */
+/** On the product's test list: it can order while the product is off sale. */
+export const isTester = (product: Pick<AddonProduct, 'testBusinessIds'> | undefined | null, businessId: unknown): boolean =>
+  !!product?.testBusinessIds?.some((id) => String(id) === String(businessId));
+
+/** What these were called, and described as, before they had their own form (December 2026). */
 export const FIRST_WORDING: Partial<Record<AddonKey, { name: string; description: string }>> = {
+  [AddonKey.ORDERING_WEBSITE]: { name: 'Your own ordering website', description: 'A Foodbell website for your takeaway, where customers order from you. Your menu and deals show on TruOffers too.' },
   [AddonKey.DONE_FOR_YOU]: { name: 'Done-for-you setup', description: 'We add your photos, menu and first offers for you, and post a printed QR poster to your shop.' },
   [AddonKey.SOCIAL_POST]: { name: 'Social media post', description: 'A post about your takeaway or one of your deals, ready to share on Facebook and Instagram.' },
   [AddonKey.PROMO_VIDEO]: { name: 'Promo video', description: 'A short video of your food and your deal, ready to share on TikTok, Instagram and Facebook.' },

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { OPEN_BUSINESS_STATUSES, VerificationLevel } from '../common/enums';
+import { BROKEN_AFTER } from '../common/order-link';
 import { NotificationsService } from '../platform/notifications.service';
 import { FetchFailedError } from '../scraper/safety/errors';
 import { SafeFetchService } from '../scraper/safety/safe-fetch.service';
@@ -9,21 +10,8 @@ import { Business, BusinessDocument } from '../schemas/business.schema';
 
 const DAY = 24 * 3600_000;
 const TIMEOUT_MS = 20_000;
-/** Checks in a row, a day or more apart, before a link counts as broken: a site can be down for an hour. */
-export const BROKEN_AFTER = 2;
 
 type LinkResult = 'works' | 'gone' | 'no_site' | 'unknown';
-type OrderingFields = Pick<Business, 'orderUrl' | 'orderLinkCheck' | 'isFoodbellClient' | 'foodbell'>;
-
-export const orderLinkBroken = (b: Pick<Business, 'orderUrl' | 'orderLinkCheck'>): boolean =>
-  !!b.orderUrl && b.orderLinkCheck?.url === b.orderUrl && (b.orderLinkCheck.failures ?? 0) >= BROKEN_AFTER;
-
-/** Why a takeaway could do with an ordering website, or null when it has one that works, or is on Foodbell already. */
-export function orderingNeed(b: OrderingFields): 'no_link' | 'broken_link' | null {
-  if (b.isFoodbellClient || b.foodbell?.status === 'connected') return null;
-  if (!b.orderUrl?.trim()) return 'no_link';
-  return orderLinkBroken(b) ? 'broken_link' : null;
-}
 
 /**
  * Opens the order link of each claimed takeaway once a week, and daily while it is failing, with the import robot's
@@ -91,8 +79,8 @@ export class OrderLinksService {
         await this.notifications.notifyBusiness(business._id, {
           type: 'order_link_broken',
           title: 'Your order link isn’t working',
-          body: `${url} didn’t open when we checked it. Change it in your profile, or see how to get your own ordering website.`,
-          link: '/dashboard/addons',
+          body: `${url} didn’t open when we checked it, so customers can’t order from it. Change it in your profile.`,
+          link: '/dashboard/profile',
         }, 'owners');
       }
     }

@@ -3,17 +3,18 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
-import { Alert, btn, Card, EmptyState, Feedback, Field, inputClass, Modal, SectionTitle, Spinner, StatusPill, Tag } from '@/components/ui';
-import { addonStatus, isService, OPEN_WORK, orderForm, priceLabel, type AddonOrder, type AddonProduct, type AddonsOverview, type AlertReach, type OrderingNeed } from '@/lib/addons';
+import { Alert, btn, Card, EmptyState, Feedback, Field, inputClass, SectionTitle, Spinner, StatusPill } from '@/components/ui';
+import { addonStatus, isService, OPEN_WORK, orderForm, priceLabel, type AddonOrder, type AddonProduct, type AddonsOverview, type AlertReach } from '@/lib/addons';
 import { api } from '@/lib/api';
 import { useBusiness } from '@/lib/business-context';
 import { ukDateInputValue, ukDateTime, ukTimeInputValue } from '@/lib/dates';
 import { date, dateTime, money, plural } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
+import { FoodbellProduct } from '../_components/Foodbell';
 import { DashboardPage, List, ListRow, OwnerOnly } from '../_components/shared';
 
 interface Ordered {
-  mode: 'stripe' | 'mock' | 'enquiry' | 'test';
+  mode: 'stripe' | 'mock' | 'test';
   url?: string;
 }
 
@@ -171,31 +172,16 @@ function QuietDayAlert({ product, data, takeaway, order, busy }: { product: Addo
   );
 }
 
-function AddonCard({ product, need, locked, onAsk }: { product: AddonProduct; need: OrderingNeed | null; locked: boolean; onAsk: () => void }) {
+function AddonCard({ product, locked }: { product: AddonProduct; locked: boolean }) {
   return (
     <Card className="flex flex-col gap-3">
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="font-display text-lg font-extrabold">{product.name}</h3>
-        {need?.reason === 'broken_link' && <Tag tone="bad">Your link is broken</Tag>}
-      </div>
+      <h3 className="font-display text-lg font-extrabold">{product.name}</h3>
       <p className="text-sm text-muted">{product.description}</p>
-      {need && (
-        <p className="text-sm font-semibold wrap-anywhere">
-          {need.reason === 'broken_link' ? `${need.url} didn’t open when we checked it, so customers can’t order from it.` : 'Your listing has no ordering link, so customers can only call you.'}{' '}
-          <Link href="/dashboard/profile" className={btn.link}>
-            {need.reason === 'broken_link' ? 'Fix the link' : 'Add a link'}
-          </Link>
-        </p>
-      )}
       <div className="mt-auto pt-2 flex items-center justify-between gap-3 flex-wrap">
         <span className="font-display text-lg font-extrabold">
           {priceLabel(product.price)} <span className="text-sm text-muted font-semibold">{PER[product.per] ?? product.per}</span>
         </span>
-        {product.kind === 'enquiry' ? (
-          <button type="button" className={btn.secondary} onClick={onAsk}>
-            Ask about it
-          </button>
-        ) : locked ? (
+        {locked ? (
           <button type="button" className={btn.secondary} disabled>
             Order
           </button>
@@ -206,53 +192,6 @@ function AddonCard({ product, need, locked, onAsk }: { product: AddonProduct; ne
         )}
       </div>
     </Card>
-  );
-}
-
-/** The few details the team needs to call them back. Nothing is paid here. */
-function EnquiryModal({ product, data, order, busy, error, onClose }: { product: AddonProduct; data: AddonsOverview; order: Order; busy: boolean; error: string | null; onClose: () => void }) {
-  const [brief, setBrief] = useState('');
-  const [phone, setPhone] = useState(data.business.phone ?? '');
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={product.name}
-      footer={
-        <>
-          <button type="button" className={btn.secondary} onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            className={btn.primary}
-            disabled={busy}
-            onClick={async () => {
-              const ok = await order(
-                { productKey: product.key, brief: brief || undefined, contactPhone: phone || undefined },
-                'Thank you. Our team will call you about your ordering website.',
-              );
-              if (ok) onClose();
-            }}
-          >
-            Ask us to call
-          </button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-muted">
-          {product.description} It costs {priceLabel(product.price)} {PER[product.per] ?? product.per}. You pay nothing now: we call you to talk it through first.
-        </p>
-        <Field label="Anything we should know? (optional)">
-          <textarea className={`${inputClass} min-h-28`} maxLength={1000} placeholder="For example, how you take orders now" value={brief} onChange={(e) => setBrief(e.target.value)} />
-        </Field>
-        <Field label="Best number to reach you on">
-          <input type="tel" autoComplete="tel" className={inputClass} value={phone} onChange={(e) => setPhone(e.target.value)} />
-        </Field>
-        {error && <Alert tone="danger">{error}</Alert>}
-      </div>
-    </Modal>
   );
 }
 
@@ -332,7 +271,6 @@ function Addons() {
   const params = useSearchParams();
   const { data, error, reload } = useApi<AddonsOverview>(business ? `/businesses/${business._id}/addons` : null);
   const action = useAction();
-  const [asking, setAsking] = useState<AddonProduct | null>(null);
   const [paid] = useState(params.get('checkout') === 'success');
   if (!business || (!data && !error)) return <Spinner />;
   if (!data) return <Alert tone="danger">{error}</Alert>;
@@ -356,8 +294,8 @@ function Addons() {
   const others = data.products.filter((p) => p.kind !== 'alert');
   const alerts = data.orders.filter((o) => o.kind === 'alert');
   const work = data.orders.filter((o) => o.kind !== 'alert');
-  // Asked for once at a time
-  const underWay = (key: AddonProduct['key']) => (key === 'ordering_website' || key === 'done_for_you') && data.orders.some((o) => o.productKey === key && OPEN_WORK.includes(o.status));
+  // Ordered once at a time
+  const underWay = (key: AddonProduct['key']) => key === 'done_for_you' && data.orders.some((o) => o.productKey === key && OPEN_WORK.includes(o.status));
 
   return (
     <DashboardPage title="Add-ons" subtitle="Extras that bring in more orders, when you want them.">
@@ -368,7 +306,7 @@ function Addons() {
           </Alert>
         )}
         {paid && !action.notice && !action.error && <Alert tone="success" title="Thank you!">Your payment went through. Your order shows below once Stripe confirms it, usually within a minute.</Alert>}
-        {!asking && <Feedback error={action.error} notice={action.notice} />}
+        <Feedback error={action.error} notice={action.notice} />
 
         {alert && <QuietDayAlert key={business._id} product={alert} data={data} takeaway={business} order={order} busy={!!action.busy} />}
 
@@ -383,21 +321,21 @@ function Addons() {
           </section>
         )}
 
-        {others.length > 0 && (
+        {(others.length > 0 || data.foodbell) && (
           <div className="grid @2xl:grid-cols-2 gap-4">
+            {data.foodbell && (
+              <FoodbellProduct
+                offer={data.foodbell}
+                onSent={(notice) => {
+                  action.setNotice(notice);
+                  void reload();
+                }}
+              />
+            )}
             {others
               .filter((p) => !underWay(p.key))
               .map((p) => (
-                <AddonCard
-                  key={p.key}
-                  product={p}
-                  need={p.key === 'ordering_website' ? data.ordering : null}
-                  locked={!data.business.verified}
-                  onAsk={() => {
-                    action.setError(null);
-                    setAsking(p);
-                  }}
-                />
+                <AddonCard key={p.key} product={p} locked={!data.business.verified} />
               ))}
           </div>
         )}
@@ -413,7 +351,6 @@ function Addons() {
           </section>
         )}
       </div>
-      {asking && <EnquiryModal product={asking} data={data} order={order} busy={!!action.busy} error={action.error} onClose={() => setAsking(null)} />}
     </DashboardPage>
   );
 }

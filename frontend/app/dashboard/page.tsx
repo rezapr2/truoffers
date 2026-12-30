@@ -10,7 +10,7 @@ import { useBusiness } from '@/lib/business-context';
 import { useApi } from '@/lib/hooks';
 import { timeAgo } from '@/lib/format';
 import type { Notification, Offer } from '@/lib/types';
-import OrderingWebsiteCard from './_components/OrderingWebsiteCard';
+import { FoodbellCard } from './_components/Foodbell';
 import SetupCard from './_components/SetupCard';
 import { DashboardPage, PlanUsage, VerificationBanner } from './_components/shared';
 
@@ -99,7 +99,7 @@ function Home() {
             </Card>
           </section>
 
-          <OrderingWebsiteCard />
+          <FoodbellCard key={business._id} place="home" />
         </div>
 
         <aside>

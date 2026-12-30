@@ -237,6 +237,10 @@ export class Business {
   @Prop({ type: OrderLinkCheck })
   orderLinkCheck?: OrderLinkCheck;
 
+  // Their owner said "Not now" to the Foodbell card (src/addons/foodbell-leads.service.ts)
+  @Prop({ type: Date })
+  foodbellDismissedAt?: Date;
+
   // Shown as the separate "Foodbell partner" tag; never stands in for TruOffers verification.
   @Prop({ default: false })
   isFoodbellClient: boolean;

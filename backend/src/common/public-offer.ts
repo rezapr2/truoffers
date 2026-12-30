@@ -67,6 +67,7 @@ export const BUSINESS_INTERNAL_FIELDS = [
   'searchRadiusMiles',
   'openingHoursCheckedAt',
   'orderLinkCheck',
+  'foodbellDismissedAt',
   'logoSourceUrl',
   'logoRejectedUrl',
   // The Foodbell connection (store id, sync state); the public "Foodbell partner" tag is isFoodbellClient

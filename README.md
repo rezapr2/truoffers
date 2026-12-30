@@ -162,9 +162,22 @@ Where the two disagree, the MVP spec wins.
       analytics events, without saying who.
     - **Test mode**: takeaways on the product's test list can book while it is off sale. Nothing is charged (with a Stripe
       test key they go through its test checkout), and only their own team and TruOffers staff who said yes get it.
-  - *Ordering website*: a request to the team for a Foodbell website, shown to takeaways with no order link or a broken
-    one. Nothing is charged here. Claimed takeaways' order links are checked weekly, and one counts as broken after
-    failing on two different days (`backend/src/addons/order-links.service.ts`).
+  - *Foodbell ordering website*: shown to the owners of takeaways customers can't order from online
+    (`backend/src/addons/foodbell-leads.service.ts`). Nothing is charged here.
+    - **Who sees it**: takeaways with no order link, or with the *Order link problem* flag of `/admin/businesses`: the link
+      didn't open, isn't a web address, or is on neither their own website nor a known ordering domain. Never Foodbell partners,
+      or an owner whose new link a moderator is still to check. Claimed takeaways' links are checked weekly, and one counts as
+      broken after failing on two different days (`backend/src/addons/order-links.service.ts`).
+    - **Where**: a card on the dashboard's home, a line by the order link in the profile, a card after posting an offer while
+      there is no order link, and the Add-ons page. *Not now* puts the cards away for 30 days for that takeaway.
+    - **Leads**: the owner checks their details and agrees to be contacted; the date and wording are kept
+      (`CONTACT_WORDING`; change it there only). Each lead is emailed to the address in `/admin/addons` > *Prices*, waits in *New*
+      there, and says whether the email went out, with a button to send it again. The Foodbell team is also told when an owner
+      takes a request back.
+    - It is **off sale** until an admin has entered that address and the setup fee and trial wording, and switched it on. Takeaways
+      on its test list see it before that, and their leads arrive marked as tests.
+    - Views, clicks and leads by place are in `/admin/addons` > *Foodbell*. Tests are counted apart.
+    - Being on Foodbell never changes a takeaway's place in search (`backend/test/integration/open-first.spec.ts` checks it).
   - **Orders for the team** (setups, posts and videos) go through *New*, *Waiting for owner*, *In progress*, *Ready to check*
     and *Done* in `/admin/addons`. The owner gets an email at each one. The team can ask the owner a question at any time,
     which they answer on the order with text or files. Stages and emails are in `backend/src/addons/order-stages.service.ts`.

@@ -20,10 +20,10 @@ import { BusinessDocument } from '../schemas/business.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { Payment, PaymentDocument } from '../schemas/payment.schema';
 import { AddonFilesService, MAX_MENUS, MAX_PHOTOS, OwnerFileKind } from './addon-files.service';
-import { DEFAULT_ADDON_PRODUCTS, FIRST_WORDING, isContent, isService, isSetup, orderPage } from './addon-products';
+import { DEFAULT_ADDON_PRODUCTS, FIRST_WORDING, isContent, isService, isSetup, isTester, orderPage } from './addon-products';
 import { ContentInput, ContentOrdersService, PROMOTABLE_STATUSES, RIGHTS_WORDING, workingDaysAfter } from './content-orders.service';
 import { AlertRules, AlertTarget, LATEST_START_MS, LocalDealsService, offerProblem } from './local-deals.service';
-import { orderingNeed } from './order-links.service';
+import { FoodbellLeadsService, LeadInput } from './foodbell-leads.service';
 import { OrderStagesService } from './order-stages.service';
 import { SetupInput, SetupOrdersService } from './setup-orders.service';
 
@@ -41,9 +41,9 @@ const ONE_AT_A_TIME = [AddonKey.ORDERING_WEBSITE, AddonKey.DONE_FOR_YOU];
 /** Never given away: off sale without Stripe's live key, though test takeaways can still order it. */
 const needsStripe = (product: Pick<AddonProduct, 'kind' | 'key'>) => product.kind === 'alert' || isService(product.key);
 // Never sent to owners. What the team is drafting is only shown when it's ready (setup-orders.service.ts)
-const STAFF_ONLY = '-setup -staffNote -stripeCheckoutSessionId -cursor -lockedUntil -refundTriedAt';
+const STAFF_ONLY = '-setup -lead -staffNote -stripeCheckoutSessionId -cursor -lockedUntil -refundTriedAt';
 
-export interface OrderInput extends ContentInput, SetupInput {
+export interface OrderInput extends ContentInput, SetupInput, LeadInput {
   productKey: AddonKey;
   offerId?: string;
   // ISO time, or left out for "now"
@@ -88,6 +88,7 @@ export class AddonsService implements OnModuleInit {
     private readonly stages: OrderStagesService,
     private readonly contentOrders: ContentOrdersService,
     private readonly setupOrders: SetupOrdersService,
+    private readonly foodbell: FoodbellLeadsService,
   ) {}
 
   async onModuleInit() {
@@ -97,8 +98,8 @@ export class AddonsService implements OnModuleInit {
       { key: AddonKey.QUIET_DAY_ALERT, approvalRequired: { $exists: false } },
       { $set: { active: false, approvalRequired: true, perWeek: DEFAULT_DEALS_PER_WEEK } },
     );
-    // So were the services, before they had an order form. Once only too; a name or description an admin wrote stays
-    for (const product of await this.products.find({ key: { $in: SERVICE_KEYS }, testBusinessIds: { $exists: false } })) {
+    // So were the services and Foodbell, before they had their own form. Once only too; a name or description an admin wrote stays
+    for (const product of await this.products.find({ key: { $in: Object.keys(FIRST_WORDING) }, testBusinessIds: { $exists: false } })) {
       const [first, now] = [FIRST_WORDING[product.key]!, DEFAULT_ADDON_PRODUCTS.find((p) => p.key === product.key)!];
       if (product.name === first.name) product.name = now.name;
       if (product.description === first.description) product.description = now.description;
@@ -123,11 +124,6 @@ export class AddonsService implements OnModuleInit {
     return !needsStripe(product) || (await this.stripe.mode()) === 'live';
   }
 
-  /** On the product's test list: it can order while the product is off sale. Only its team and our staff are sent its alerts. */
-  private isTester(product: AddonProduct | undefined | null, businessId: Types.ObjectId): boolean {
-    return !!product && needsStripe(product) && !!product.testBusinessIds?.some((id) => String(id) === String(businessId));
-  }
-
   private alertProduct() {
     return this.products.findOne({ key: AddonKey.QUIET_DAY_ALERT }).lean();
   }
@@ -148,10 +144,10 @@ export class AddonsService implements OnModuleInit {
       this.orders.find({ businessId: business._id }).sort({ createdAt: -1 }).limit(50).select(STAFF_ONLY).populate('offerId', 'title displayLabel').lean(),
       this.offers.find({ businessId: business._id, status: { $in: PUBLIC_OFFER_STATUSES } }).sort({ createdAt: -1 }).limit(100).lean(),
     ]);
-    const need = orderingNeed(business);
     const alert = products.find((p) => p.key === AddonKey.QUIET_DAY_ALERT);
-    const test = this.isTester(alert, business._id);
-    const offered = await Promise.all(products.map(async (p) => (p.key === AddonKey.ORDERING_WEBSITE && !need ? false : this.isTester(p, business._id) || (await this.onSale(p)))));
+    const test = isTester(alert, business._id);
+    // Foodbell isn't bought here: `foodbell` below has it, for the takeaways it is for
+    const offered = await Promise.all(products.map(async (p) => p.kind !== 'enquiry' && (isTester(p, business._id) || (await this.onSale(p)))));
     const results = await this.results(orders);
     return {
       products: await Promise.all(
@@ -170,7 +166,7 @@ export class AddonsService implements OnModuleInit {
         approval: !!alert?.approvalRequired,
         test,
       },
-      ordering: need ? { reason: need, url: need === 'broken_link' ? business.orderUrl : undefined } : null,
+      foodbell: await this.foodbell.offer(business),
       business: { verified: isVerifiedLevel(business.verificationLevel), live: business.status === BusinessStatus.ACTIVE, address: [business.address, business.town, business.postcode].filter(Boolean).join(', '), phone: business.phone },
     };
   }
@@ -184,7 +180,7 @@ export class AddonsService implements OnModuleInit {
       description: p.description,
       per: p.per,
       price: await this.billing.breakdown(p.price),
-      ...(isService(p.key) ? { test: this.isTester(p, businessId) } : {}),
+      ...(isService(p.key) ? { test: isTester(p, businessId) } : {}),
       ...(isContent(p.key) ? { deliveryDays: p.deliveryDays, readyBy: p.deliveryDays && workingDaysAfter(new Date(), p.deliveryDays) } : {}),
     };
   }
@@ -227,7 +223,7 @@ export class AddonsService implements OnModuleInit {
   /** The products of a kind that a takeaway can order now. */
   private async offered(business: BusinessDocument, of: (key: AddonKey) => boolean) {
     const products = (await this.catalogue()).filter((p) => of(p.key));
-    const offered = await Promise.all(products.map(async (p) => this.isTester(p, business._id) || (await this.onSale(p))));
+    const offered = await Promise.all(products.map(async (p) => isTester(p, business._id) || (await this.onSale(p))));
     return products.filter((_, i) => offered[i]);
   }
 
@@ -241,17 +237,15 @@ export class AddonsService implements OnModuleInit {
     return this.files.upload(business._id, kind, file, user);
   }
 
-  /** Whether to offer the ordering website, for the dashboard's home page (staff see it too). */
-  async orderingWebsite(businessId: string, user: AuthUser) {
-    const business = await this.access.load(businessId, user);
-    const need = orderingNeed(business);
-    if (!need) return { reason: null };
-    const [product, asked] = await Promise.all([
-      this.catalogue().then((all) => all.find((p) => p.key === AddonKey.ORDERING_WEBSITE && p.active)),
-      this.orders.exists({ businessId: business._id, productKey: AddonKey.ORDERING_WEBSITE, status: { $in: OPEN_WORK } }),
-    ]);
-    if (!product || asked) return { reason: null };
-    return { reason: need, url: need === 'broken_link' ? business.orderUrl : undefined, name: product.name, per: product.per, price: await this.billing.breakdown(product.price) };
+  /** Foodbell, for the owner's dashboard: null when it isn't for this takeaway. */
+  async foodbellOffer(businessId: string, user: AuthUser) {
+    const business = await this.access.load(businessId, user, 'owner');
+    await this.catalogue();
+    return { offer: await this.foodbell.offer(business) };
+  }
+
+  async dismissFoodbell(businessId: string, user: AuthUser) {
+    return this.foodbell.dismiss(await this.access.load(businessId, user, 'owner', { write: true }));
   }
 
   /**
@@ -278,7 +272,7 @@ export class AddonsService implements OnModuleInit {
   async reachAt(businessId: string, input: { sendAt?: string; area?: string }, user: AuthUser) {
     const business = await this.access.load(businessId, user, 'owner');
     const product = await this.alertProduct();
-    return this.reachOf(business, this.sendTime(input.sendAt), product, { area: input.area && postcodeDistrict(input.area)!, test: this.isTester(product, business._id) });
+    return this.reachOf(business, this.sendTime(input.sendAt), product, { area: input.area && postcodeDistrict(input.area)!, test: isTester(product, business._id) });
   }
 
   /** What each alert that went out led to: opened, then ordered or called from the deal or the takeaway's page. */
@@ -321,12 +315,13 @@ export class AddonsService implements OnModuleInit {
     const business = await this.access.load(businessId, user, 'owner', { write: true });
     await this.catalogue();
     const product = await this.products.findOne({ key: input.productKey }).lean();
-    const test = this.isTester(product, business._id);
+    const test = isTester(product, business._id);
     if (!product || !(test || (await this.onSale(product)))) throw new BadRequestException('That add-on is not available right now');
     if (product.kind !== 'enquiry' && !isVerifiedLevel(business.verificationLevel)) {
       throw new ForbiddenException({ message: 'Add-ons are for verified businesses. Finish verification first.', code: 'not_verified' });
     }
-    if (product.key === AddonKey.ORDERING_WEBSITE && !orderingNeed(business)) throw new BadRequestException('You already have an ordering link that works');
+    const need = product.key === AddonKey.ORDERING_WEBSITE ? await this.foodbell.need(business) : null;
+    if (product.key === AddonKey.ORDERING_WEBSITE && !need) throw new BadRequestException('Foodbell is for takeaways without an order link that works');
     if (ONE_AT_A_TIME.includes(product.key) && (await this.orders.exists({ businessId: business._id, productKey: product.key, status: { $in: OPEN_WORK } }))) {
       throw new ConflictException('We’re already working on this for you');
     }
@@ -354,6 +349,7 @@ export class AddonsService implements OnModuleInit {
     }
     const orderId = new Types.ObjectId();
     if (isContent(product.key)) Object.assign(details, { deliveryDays: product.deliveryDays }, await this.contentOrders.prepare(orderId, business._id, offer, input));
+    if (need) Object.assign(details, this.foodbell.prepare(need, business, input));
     if (isSetup(product.key)) Object.assign(details, await this.setupOrders.prepare(orderId, business._id, input));
 
     const order = await this.orders.create({
@@ -369,7 +365,10 @@ export class AddonsService implements OnModuleInit {
       ...details,
     });
     await this.audit.record({ action: 'addon.ordered', targetType: 'AddonOrder', targetId: order._id, after: { product: product.key, price: product.price, offer: offer && String(offer._id), sendAt: details.sendAt, area: details.area, test: details.test } });
-    if (product.kind === 'enquiry') return { mode: 'enquiry', orderId: order._id };
+    if (product.kind === 'enquiry') {
+      await this.foodbell.send(order);
+      return { mode: 'enquiry', orderId: order._id };
+    }
     // A trial pays only when Stripe is on a test key, with a test card
     if (test && (await this.stripe.mode()) !== 'test') {
       await this.confirm(order);
@@ -459,6 +458,7 @@ export class AddonsService implements OnModuleInit {
     const { modifiedCount } = await this.orders.updateOne(open, { $set: { status: AddonOrderStatus.CANCELLED, cancelledAt: new Date() } });
     if (!modifiedCount) throw new BadRequestException('Paid orders can only be cancelled by our team; contact us');
     await this.audit.record({ action: 'addon.withdrawn', targetType: 'AddonOrder', targetId: order._id });
+    await this.foodbell.takeBack(order);
     return { cancelled: true };
   }
 

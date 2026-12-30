@@ -23,6 +23,9 @@ export interface AddonProductInput {
   approvalRequired?: boolean;
   perWeek?: number;
   deliveryDays?: number;
+  // Foodbell; '' takes them off
+  leadEmail?: string;
+  setupTerms?: string;
   testBusinessIds?: string[];
   active?: boolean;
 }
@@ -81,11 +84,13 @@ export class AddonsAdminService {
       active: product.active,
       ...(product.kind === 'alert' ? { minReach: product.minReach, perWeek: product.perWeek, approvalRequired: product.approvalRequired } : {}),
       ...(content ? { deliveryDays: product.deliveryDays } : {}),
-      ...(service || product.kind === 'alert' ? { testBusinessIds: (product.testBusinessIds ?? []).map(String) } : {}),
+      ...(product.kind === 'enquiry' ? { leadEmail: product.leadEmail, setupTerms: product.setupTerms } : {}),
+      testBusinessIds: (product.testBusinessIds ?? []).map(String),
     });
     const before = values();
     product.set(Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)));
     if (input.cost === null) product.cost = undefined;
+    for (const field of ['leadEmail', 'setupTerms'] as const) if (input[field] !== undefined) product[field] = input[field].trim() || undefined;
     // Compared before VAT, which isn't ours to keep
     const { amount } = await this.billing.breakdown(product.price);
     if (product.cost !== undefined && amount <= product.cost) {
@@ -93,6 +98,9 @@ export class AddonsAdminService {
     }
     if (content && product.active && !product.deliveryDays) {
       throw new BadRequestException({ message: 'Enter the delivery time first. Owners see it before they pay.', code: 'delivery_needed' });
+    }
+    if (product.kind === 'enquiry' && product.active && !(product.leadEmail && product.setupTerms)) {
+      throw new BadRequestException({ message: 'Enter where leads go, and the setup fee and trial, before this goes on sale.', code: 'lead_details_needed' });
     }
     if ((service || product.kind === 'alert') && input.active && !before.active && (await this.stripe.mode()) !== 'live') {
       throw new BadRequestException({ message: 'Connect Stripe with a live key first, in Settings. Until then nobody can pay for it.', code: 'stripe_needed' });
@@ -149,11 +157,12 @@ export class AddonsAdminService {
     if (order.kind === 'service') {
       // Back to New puts right a slip: nothing for the owner to know
       if (order.status !== AddonOrderStatus.NEW) await this.stages.tell(order);
-    } else if (order.status === AddonOrderStatus.DONE) {
+    } else if (order.status === AddonOrderStatus.DONE && order.resultUrl) {
+      // Without a website to show, a lead was only closed
       await this.notifications.notifyBusiness(order.businessId, {
         type: 'addon_done',
         title: `Ready: ${order.name}`,
-        body: order.resultUrl ? 'Open it from your add-ons page.' : undefined,
+        body: 'Open it from your add-ons page.',
         link: orderPage(order),
       }, 'owners');
     }

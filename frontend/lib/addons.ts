@@ -186,9 +186,42 @@ export interface AlertReach {
   radiusMiles: number;
 }
 
-export interface OrderingNeed {
-  reason: 'no_link' | 'broken_link';
+/** Where in the dashboard an owner is shown Foodbell. */
+export type FoodbellPlace = 'home' | 'profile' | 'offer_posted' | 'addons';
+export type FoodbellReason = 'no_link' | 'broken' | 'invalid' | 'mismatch';
+
+/** Foodbell for a takeaway customers can't order from online (GET /businesses/:id/addons/foodbell). */
+export interface FoodbellOffer {
+  reason: FoodbellReason;
+  /** The order link that has the problem */
   url?: string;
+  name: string;
+  description: string;
+  per: string;
+  price: AddonPrice;
+  /** The setup fee and the trial, in words */
+  setupTerms?: string;
+  /** What the owner ticks on the form */
+  agreement: string;
+  /** False for 30 days after "Not now", or after we finished with their last request */
+  card: boolean;
+  /** This takeaway is trying it out while it's off sale */
+  test: boolean;
+}
+
+/** What the owner checked and agreed to, for staff. */
+export interface FoodbellLead {
+  takeaway: string;
+  /** Gone once they delete their account */
+  name?: string;
+  agreedAt: string;
+  wording: string;
+  place: FoodbellPlace;
+  reason: FoodbellReason;
+  orderUrl?: string;
+  emailedTo?: string;
+  emailedAt?: string;
+  emailResult?: 'sent' | 'logged' | 'disabled' | 'failed' | 'no_address';
 }
 
 export interface AddonsOverview {
@@ -196,7 +229,7 @@ export interface AddonsOverview {
   orders: AddonOrder[];
   offers: { _id: string; title: string; displayLabel?: string; endsAt?: string }[];
   alert: AlertReach & { perWeek: number; fromHour: number; untilHour: number; bookAheadDays: number; approval: boolean; test: boolean };
-  ordering: OrderingNeed | null;
+  foodbell: FoodbellOffer | null;
   business: { verified: boolean; live: boolean; address: string; phone?: string };
 }
 

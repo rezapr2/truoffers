@@ -11,6 +11,7 @@ import { JwtStrategy } from '../auth/jwt.strategy';
 import { randomToken } from '../platform/crypto';
 import { EmailService } from '../platform/email.service';
 import { AuditService } from '../scraper/audit/audit.service';
+import { AddonOrder, AddonOrderDocument } from '../schemas/addon.schema';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Claim, ClaimDocument } from '../schemas/claim.schema';
 import { Report, ReportDocument } from '../schemas/report.schema';
@@ -30,6 +31,7 @@ export class AdminUsersService {
     @InjectModel(Business.name) private readonly businesses: Model<BusinessDocument>,
     @InjectModel(Claim.name) private readonly claims: Model<ClaimDocument>,
     @InjectModel(Report.name) private readonly reports: Model<ReportDocument>,
+    @InjectModel(AddonOrder.name) private readonly addonOrders: Model<AddonOrderDocument>,
     private readonly auth: AuthService,
     private readonly strategy: JwtStrategy,
     private readonly email: EmailService,
@@ -189,6 +191,7 @@ export class AdminUsersService {
       await business.save();
     }
     await this.reports.updateMany({ reporterId: user._id }, { $unset: { reporterEmail: 1, reporterId: 1 } });
+    await this.addonOrders.updateMany({ createdBy: user._id }, { $unset: { contactPhone: 1, 'lead.name': 1 } });
     const followed = user.followedBusinesses.filter((b) => Types.ObjectId.isValid(b));
     if (followed.length) await this.businesses.updateMany({ _id: { $in: followed } }, { $inc: { followerCount: -1 } });
     user.set({

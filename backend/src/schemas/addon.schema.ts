@@ -67,6 +67,27 @@ export interface SetupDraft {
   menu?: { _id: Types.ObjectId; section: string; name: string; description?: string; price: number }[];
 }
 
+/** Where in the dashboard an owner asked about Foodbell. */
+export const LEAD_PLACES = ['home', 'profile', 'offer_posted', 'addons'] as const;
+export type LeadPlace = (typeof LEAD_PLACES)[number];
+
+/** What an owner who asked about Foodbell checked and agreed to, and whether it reached the Foodbell team (foodbell-leads.service.ts). */
+export interface FoodbellLead {
+  takeaway: string;
+  // Goes when they delete their account
+  name?: string;
+  agreedAt: Date;
+  wording: string;
+  place: LeadPlace;
+  // Why it was offered to them, and the link that has the problem
+  reason: string;
+  orderUrl?: string;
+  emailedTo?: string;
+  emailedAt?: Date;
+  // As EmailService.send answers; no_address when none was set
+  emailResult?: string;
+}
+
 /** What an owner can buy besides a plan or a promotion. Edited in /admin/addons; the alert in /admin/promotions. */
 @Schema({ timestamps: true })
 export class AddonProduct {
@@ -110,7 +131,14 @@ export class AddonProduct {
   @Prop()
   deliveryDays?: number;
 
-  // Alerts and services: takeaways that can try it while it is off sale. Their alerts only go to their own team and staff
+  // Foodbell only: where each lead is emailed, and what owners read after the price. It goes on sale once both are set
+  @Prop()
+  leadEmail?: string;
+
+  @Prop()
+  setupTerms?: string;
+
+  // Takeaways that can try it while it is off sale. Their alerts only go to their own team and staff
   @Prop({ type: [{ type: SchemaTypes.ObjectId, ref: 'Business' }], default: undefined })
   testBusinessIds?: Types.ObjectId[];
 
@@ -190,6 +218,13 @@ export class AddonOrder {
   @Prop({ type: String, enum: ['reply', 'changes', 'approval'] }) ownerSent?: OwnerSent;
   @Prop({ type: Date }) ownerSentAt?: Date;
   @Prop({ type: Date }) ownerApprovedAt?: Date;
+
+  // ---- Foodbell ----
+  @Prop({
+    type: { takeaway: String, name: String, agreedAt: Date, wording: String, place: String, reason: String, orderUrl: String, emailedTo: String, emailedAt: Date, emailResult: String },
+    _id: false,
+  })
+  lead?: FoodbellLead;
 
   // ---- Done-for-you setup ----
   @Prop() offersWanted?: string;

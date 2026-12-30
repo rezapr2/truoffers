@@ -14,7 +14,7 @@ import {
 } from '../common/enums';
 import { memberRole } from '../common/business-access';
 import { recountActiveOffers } from '../common/offer-counts';
-import { checkLink } from '../common/order-link';
+import { checkLink, orderLinkProblem } from '../common/order-link';
 import { OfferOrigin } from '../common/scraper.enums';
 import { DEFAULT_SEARCH_RADIUS_MILES } from '../common/search-radius';
 import { AuthService } from '../auth/auth.service';
@@ -122,8 +122,9 @@ export class AdminBusinessesService {
       plan: planOf.get(String(b._id))?.planKey ?? 'free',
       subscriptionStatus: planOf.get(String(b._id))?.status,
       orderLinkCheck: checkLink(b.orderUrl, b, settings.knownOrderingDomains),
+      orderLinkProblem: orderLinkProblem(b, settings.knownOrderingDomains),
     }));
-    if (query.flag === 'order_link') rows = rows.filter((b) => b.orderLinkCheck === 'mismatch' || b.orderLinkCheck === 'invalid');
+    if (query.flag === 'order_link') rows = rows.filter((b) => b.orderLinkProblem);
     return { items: rows, total, page, pages: Math.ceil(total / limit) };
   }
 
