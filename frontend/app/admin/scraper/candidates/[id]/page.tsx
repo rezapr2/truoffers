@@ -254,7 +254,7 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
           <EditForm candidate={candidate} onSaved={() => { setEditing(false); load(); }} />
         </Card>
       ) : (
-        <div className="grid lg:grid-cols-[1fr_380px] gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start">
           <div className="flex flex-col gap-6">
             <Card>
               <SectionTitle>Extracted offer and evidence</SectionTitle>
@@ -296,9 +296,12 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
                   </tbody>
                 </table>
               </div>
-              {(candidate.flags.length > 0 || candidate.conflicts.length > 0) && (
+              {/* Whole sentences, which a label would keep on one line */}
+              {candidate.conflicts.map((c) => (
+                <p key={c} className="mt-3 text-[13px] font-bold text-danger bg-danger/10 rounded-xl px-4 py-3 wrap-break-word">Conflict: {c}</p>
+              ))}
+              {candidate.flags.length > 0 && (
                 <div className="mt-4 flex gap-2 flex-wrap">
-                  {candidate.conflicts.map((c) => <StatusPill key={c} status="failed" label={`conflict: ${c}`} />)}
                   {candidate.flags.map((f) => <StatusPill key={f} status="delayed" label={f.replace(/_/g, ' ')} />)}
                 </div>
               )}
@@ -326,10 +329,11 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
               </div>
             </Card>
 
-            {(candidate.duplicate || previous) && (
+            {/* A conflict has no live offer or changes to show here: it is spelled out under the extracted details */}
+            {candidate.duplicate && candidate.duplicate.kind !== 'conflict' && (
               <Card>
                 <SectionTitle>
-                  {candidate.duplicate?.kind === 'changed_terms' ? 'Changes to a live offer' : `Possible duplicate: ${candidate.duplicate?.kind.replace(/_/g, ' ')}`}
+                  {candidate.duplicate.kind === 'changed_terms' ? 'Changes to a live offer' : `Possible duplicate: ${candidate.duplicate.kind.replace(/_/g, ' ')}`}
                 </SectionTitle>
                 {previous && (
                   <p className="text-sm font-semibold mb-3">
@@ -338,7 +342,7 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
                     <StatusPill status={previous.status} /> {previous.managedBy === 'merchant_managed' && <StatusPill status="info" label="managed by the business" />}
                   </p>
                 )}
-                {candidate.duplicate?.diff && (
+                {candidate.duplicate.diff && (
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="text-left text-[12px] uppercase text-muted">

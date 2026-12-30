@@ -281,7 +281,8 @@ export default function CandidatesPage() {
                         </div>
                       </div>
                       <div className="flex gap-2 flex-wrap">
-                        {c.duplicate && <StatusPill status="delayed" label={c.duplicate.kind.replace(/_/g, ' ')} />}
+                        {/* A conflict has its own label, kept up to date by every check */}
+                        {c.duplicate && c.duplicate.kind !== 'conflict' && <StatusPill status="delayed" label={c.duplicate.kind.replace(/_/g, ' ')} />}
                         {c.conflicts.length > 0 && <StatusPill status="failed" label="conflict" />}
                         <StatusPill status={c.status} />
                       </div>
