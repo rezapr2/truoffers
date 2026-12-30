@@ -223,7 +223,7 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
   const sourcePath = candidate.sources[0] ? new URL(candidate.sources[0].url).pathname : null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="@container flex flex-col gap-6">
       <Card>
         <div className="flex items-start gap-4 flex-wrap">
           <ConfidenceBadge score={candidate.confidenceScore} band={candidate.confidenceBand} />
@@ -254,7 +254,8 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
           <EditForm candidate={candidate} onSaved={() => { setEditing(false); load(); }} />
         </Card>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start">
+        // Two columns by the room beside the admin menus, not the window: at 1280px the menus leave about 600px
+        <div className="grid grid-cols-1 @min-[46rem]:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
           <div className="flex flex-col gap-6">
             <Card>
               <SectionTitle>Extracted offer and evidence</SectionTitle>
@@ -380,7 +381,7 @@ export default function CandidateDetailPage({ params }: { params: Promise<{ id: 
             </Card>
           </div>
 
-          <div className="flex flex-col gap-6 lg:sticky lg:top-6">
+          <div className="flex flex-col gap-6 @min-[46rem]:sticky @min-[46rem]:top-6">
             <Card>
               <SectionTitle>Decision</SectionTitle>
               {reasons.length > 0 && (
