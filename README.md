@@ -210,6 +210,11 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
 - **Search (§7.1, §10)** — postcode → geocode (postcodes.io + offline fallback) → `$geoNear`
   business lookup → live offers ranked by distance + trust score + rating. Cuisine, delivery/
   collection and verified-only filters.
+- **Open takeaways first** — a postcode search lists takeaways that are open at the moment before the rest, on
+  `/offers`, in the app and in the directory: paid and boosted offers, then open now, Featured, verified, plan
+  ranking boost and nearest. A sort the visitor picks decides instead. "Open" is what the cards label "Open now"
+  (`backend/src/opening-hours/open-now.ts`), so a takeaway without hours, or without holiday hours on a bank
+  holiday, is listed with the closed ones.
 - **Search radius** — a takeaway and its offers are shown to visitors whose postcode is within 4 miles of it, on
   `/offers`, in the directory (saved location or a postcode typed in its search) and in the cuisine counts. Admins
   set another distance for one takeaway in the business drawer (Businesses → Shown within, 0.5 to 50 miles;
@@ -264,7 +269,8 @@ Also built on top of the spec, closing the blueprint's remaining gaps:
 - **Holiday hours** — owners (dashboard, Profile) and admins (business drawer) set hours for single dates, which
   replace the usual ones that day. On a UK bank holiday without any, the site says "Hours may differ today"
   instead of "Open now". The bank holidays are worked out per nation in `frontend/lib/bank-holidays.ts`; a one-off
-  one, such as for a coronation, has to be added to its `ONE_OFF` list.
+  one, such as for a coronation, has to be added to its `ONE_OFF` list, and to the API's in
+  `backend/src/opening-hours/bank-holidays.ts`.
 - **Logos** — owners upload one in the dashboard and admins in the business drawer. A listing matched to
   a website without one gets the website's logo from the import robot: the logo in its structured data or
   header, or the icon it gives phones (no SVG). The image has to be on the website's own domain. Foodhub and

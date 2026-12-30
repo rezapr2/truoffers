@@ -178,7 +178,7 @@ export const STARTER_BLOG_POSTS = [
     body: [
       'TruOffers lists live offers from takeaways near you, from percentage discounts to meal deals and free extras.',
       '## Search by postcode',
-      'Enter your postcode to see offers from takeaways around you, nearest first. Filter by cuisine, delivery or collection, or show verified takeaways only.',
+      'Enter your postcode to see offers from takeaways around you: the ones open now first, then the nearest. Filter by cuisine, delivery or collection, or show verified takeaways only.',
       '## Check how to redeem',
       'Tap an offer to see how it works: some are applied when you order online, some need a code at checkout, some work when you call, and some you show on your phone in the shop. The terms, minimum spend and the days it runs are on the offer.',
       '## Follow your favourites',

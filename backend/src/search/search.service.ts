@@ -10,6 +10,7 @@ import { Area, AreaDocument } from '../schemas/taxonomy.schema';
 import { flashDealsFrom, inFlashDays, stillOn } from '../common/offer-end';
 import { PUBLIC_OFFER_PROJECTION, withPublicTitle } from '../common/public-offer';
 import { shownNear } from '../common/search-radius';
+import { isOpenNow } from '../opening-hours/open-now';
 import { PlansService } from '../plans/plans.service';
 import { BoostsService, inPlace, leadingOffers } from '../promotions/boosts.service';
 import { PromotionsService } from '../promotions/promotions.service';
@@ -29,7 +30,7 @@ export interface SearchParams {
   sort?: SearchSort;
 }
 
-/** The Offers page's sort menu. Without one: promoted, verified, plan boost, nearest, best rated. */
+/** The Offers page's sort menu. Without one: promoted, open now, featured, verified, plan boost, nearest, best rated. */
 export type SearchSort = 'nearest' | 'discount' | 'newest' | 'ending';
 
 /**
@@ -127,7 +128,8 @@ export class SearchService {
 
   /**
    * Spec: "Results rank promoted slots first, then verified businesses, then distance", with the plan's
-   * ranking boost after verification (T5.3). Promoted results are labelled "Promoted".
+   * ranking boost after verification (T5.3). Promoted results are labelled "Promoted". Takeaways open at the moment
+   * come before the rest, whatever else ranks them; a sort the visitor picks decides instead.
    */
   async searchOffers(params: SearchParams) {
     let lng = params.lng;
@@ -177,6 +179,8 @@ export class SearchService {
     );
     const cuisinesOf = (b: NearbyBusiness) => (b.categories ?? []).map((id) => categories.get(String(id))).filter(Boolean);
     const now = new Date();
+    const open = new Set(businesses.filter((b) => isOpenNow(b, now)).map((b) => String(b._id)));
+    const openFirst = (a: unknown, b: unknown) => Number(open.has(String(b))) - Number(open.has(String(a)));
     const offerFilter: Record<string, unknown> = {
       businessId: { $in: businesses.map((b) => b._id) },
       status: { $in: PUBLIC_OFFER_STATUSES },
@@ -248,8 +252,8 @@ export class SearchService {
         },
       };
     });
-    // Promoted offers stay first (labelled so) whatever the sort; on the default order, offers an admin marked
-    // Featured come next.
+    // Promoted offers stay first (labelled so) whatever the sort; on the default order, takeaways open now come next,
+    // and among those the offers an admin marked Featured.
     const sorts: Record<SearchSort, (a: (typeof enriched)[number], b: (typeof enriched)[number]) => number> = {
       nearest: (a, b) => a.rank.distance - b.rank.distance,
       discount: (a, b) => b.rank.discount - a.rank.discount || a.rank.distance - b.rank.distance,
@@ -260,7 +264,7 @@ export class SearchService {
     enriched.sort(
       (a, b) =>
         a.rank.promoted - b.rank.promoted ||
-        (chosen ? chosen(a, b) : b.rank.featured - a.rank.featured) ||
+        (chosen ? chosen(a, b) : openFirst(a.businessId, b.businessId) || b.rank.featured - a.rank.featured) ||
         b.rank.verified - a.rank.verified ||
         b.rank.boost - a.rank.boost ||
         a.rank.distance - b.rank.distance ||
@@ -275,7 +279,12 @@ export class SearchService {
       flashDeals: flashDealsFrom(found, [...new Set([...paidFlashDeals, ...boostedFlash])], now),
       businesses: businesses
         .slice()
-        .sort((a, b) => Number(isVerifiedLevel(b.verificationLevel)) - Number(isVerifiedLevel(a.verificationLevel)) || (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0))
+        .sort(
+          (a, b) =>
+            openFirst(a._id, b._id) ||
+            Number(isVerifiedLevel(b.verificationLevel)) - Number(isVerifiedLevel(a.verificationLevel)) ||
+            (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0),
+        )
         .slice(0, 30)
         .map((b) => ({
           _id: b._id,

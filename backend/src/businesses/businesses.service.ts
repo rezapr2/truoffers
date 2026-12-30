@@ -22,6 +22,7 @@ import {
   BusinessMemberRole,
   BusinessSource,
   BusinessStatus,
+  isVerifiedLevel,
   OfferStatus,
   OPEN_BUSINESS_STATUSES,
   OPEN_CLAIM_STATUSES,
@@ -40,6 +41,7 @@ import { geocodePostcode, milesBetween, normalisePostcode, outwardCode } from '.
 import { shownNear } from '../common/search-radius';
 import { deriveBusinessIdentity } from '../common/business-identity';
 import { checkLink, LinkCheck, normaliseUrl } from '../common/order-link';
+import { isOpenNow, OpeningTimes } from '../opening-hours/open-now';
 import { DateHours, sameWeek, tidyHolidays, tidyWeek, WeekHours } from '../opening-hours/opening-hours';
 import { AuditService } from '../scraper/audit/audit.service';
 import { LONDON } from '../scraper/extraction/london-time';
@@ -144,7 +146,7 @@ export interface CuisinePage {
   listed: boolean;
 }
 
-/** The directory's sort orders; none means featured and verified first. `popular` is the Following page's suggestions. */
+/** The directory's sort orders; none means featured and verified first, after those open now when it is for a postcode. `popular` is the Following page's suggestions. */
 export type DirectorySort = 'nearest' | 'rating' | 'offers' | 'popular';
 
 @Injectable()
@@ -193,13 +195,20 @@ export class BusinessesService {
     const filter: Record<string, unknown> = { status: BusinessStatus.ACTIVE };
     let nearArea: string | undefined;
     let point: [number, number] | undefined;
+    // For a postcode, on the default order: how far each takeaway shown there is, and whether it is open
+    let nearby: Map<string, { open: boolean; distance: number }> | undefined;
     if (params.near?.trim()) {
       const geo = await geocodePostcode(params.near);
       if (geo) {
         point = [geo.lng, geo.lat];
         // Each has its own radius, so they are found first; the other filters, sorts and the total then work as usual
-        const shown = await this.businessModel.aggregate<{ _id: Types.ObjectId }>([...shownNear(point, { ...filter }), { $project: { _id: 1 } }]);
+        const shown = await this.businessModel.aggregate<OpeningTimes & { _id: Types.ObjectId; distanceMeters: number }>([
+          ...shownNear(point, { ...filter }),
+          { $project: { distanceMeters: 1, openingHours: 1, holidayHours: 1, postcode: 1, postcodeArea: 1 } },
+        ]);
         filter._id = { $in: shown.map((b) => b._id) };
+        const now = new Date();
+        if (!params.sort) nearby = new Map(shown.map((b) => [String(b._id), { open: isOpenNow(b, now), distance: b.distanceMeters }]));
         nearArea = geo.area;
       }
     }
@@ -269,6 +278,27 @@ export class BusinessesService {
         { $project: { ...hidden, distanceMeters: 0 } },
       ]);
       items = (await this.businessModel.populate(rows, { path: 'categories', select: 'name slug emoji', options: { lean: true } })) as typeof items;
+    } else if (nearby) {
+      // Open now first, then as the offers search ranks them: featured, verified, nearest
+      const here = nearby;
+      const ids = (await this.businessModel.find(others).select('featured verificationLevel').lean())
+        .map((b) => ({ id: String(b._id), featured: !!b.featured, verified: isVerifiedLevel(b.verificationLevel), ...here.get(String(b._id))! }))
+        .sort(
+          (a, b) =>
+            Number(b.open) - Number(a.open) ||
+            Number(b.featured) - Number(a.featured) ||
+            Number(b.verified) - Number(a.verified) ||
+            a.distance - b.distance ||
+            a.id.localeCompare(b.id),
+        )
+        .slice(skip, skip + left)
+        .map((b) => b.id);
+      items = await this.businessModel
+        .find({ _id: { $in: ids } })
+        .select(PUBLIC_BUSINESS_PROJECTION)
+        .populate('categories', 'name slug emoji')
+        .lean();
+      items.sort((a, b) => ids.indexOf(String(a._id)) - ids.indexOf(String(b._id)));
     } else {
       const sorts: Record<string, Record<string, 1 | -1>> = {
         popular: { followerCount: -1, activeOfferCount: -1, 'reviews.rating': -1, _id: 1 },
