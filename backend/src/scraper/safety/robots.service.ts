@@ -6,6 +6,7 @@ import { RobotsStatus } from '../../common/scraper.enums';
 import { RobotsCache, RobotsCacheDocument } from '../../schemas/robots-cache.schema';
 import { BOT_TOKEN, ROBOTS_LIMITS } from '../scraper.constants';
 import { FetchAbortedError } from './errors';
+import { RateLimitDelayError } from './rate-limiter.service';
 import { SafeFetchOptions, SafeFetchService } from './safe-fetch.service';
 import { siteDomainOf } from './url';
 
@@ -56,7 +57,8 @@ export class RobotsService {
         status = RobotsStatus.UNAVAILABLE;
       }
     } catch (err) {
-      if (err instanceof FetchAbortedError) throw err;
+      // Our own wait for the rate limit says nothing about the website.
+      if (err instanceof FetchAbortedError || err instanceof RateLimitDelayError) throw err;
       // Unreachable (or redirected somewhere we won't follow): assume complete disallow.
     }
 

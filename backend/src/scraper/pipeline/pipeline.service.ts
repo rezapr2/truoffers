@@ -216,7 +216,7 @@ export class PipelineService {
     return outputs;
   }
 
-  private loader(ctx: StageContext, siteDomain: string, adapterKey?: string): PageLoader {
+  private loader(ctx: StageContext, siteDomain: string, adapterKey?: string, options: { resumesBetweenPages?: boolean } = {}): PageLoader {
     return new PageLoader(
       {
         fetcher: this.fetcher,
@@ -232,6 +232,7 @@ export class PipelineService {
         adapterKey,
         signal: ctx.signal,
         log: (message, data) => void ctx.log(message, data),
+        ...options,
       },
     );
   }
@@ -470,7 +471,7 @@ export class PipelineService {
       aiPages: wantAi ? (partial.aiPages ?? []) : undefined,
     };
 
-    const loader = this.loader(ctx, site.domain, adapter.id);
+    const loader = this.loader(ctx, site.domain, adapter.id, { resumesBetweenPages: true });
     const wctx = this.websiteContext(site, ctx, loader, analyse!.homepageUrl, plan);
     const targets = plan.filter((p) => p.roles.some((r) => roles.includes(r)) && !done.has(pageKey(p.url)));
     for (const [index, page] of targets.entries()) {

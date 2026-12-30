@@ -8,7 +8,7 @@ import { pageDirectives } from '../safety/robots-directives';
 import { RobotsService } from '../safety/robots.service';
 import { SafeFetchResult, SafeFetchService } from '../safety/safe-fetch.service';
 import { normaliseUrl, pageKey, parseCrawlUrl, registrableDomainOf, siteDomainOf } from '../safety/url';
-import { LOGO_LIMITS } from '../scraper.constants';
+import { CRAWL_DEFAULTS } from '../scraper.constants';
 import type { ScraperSettingsService } from '../review/scraper-settings.service';
 
 export interface PageLoaderDeps {
@@ -26,6 +26,8 @@ export interface PageLoaderContext {
   adapterKey?: string;
   signal: AbortSignal;
   log: (message: string, data?: Record<string, unknown>) => void;
+  // The stage keeps each page as it is read, so a job handed back carries on with the next page.
+  resumesBetweenPages?: boolean;
 }
 
 // Failures that rule out one page but say nothing about the rest of the site.
@@ -34,6 +36,9 @@ const PAGE_LEVEL_FETCH_FAILURES = new Set(['content_type', 'too_large', 'decompr
 /**
  * Loads pages for one job. Every hop passes the crawl gate and the per-domain rate limiter; each page
  * is fetched at most once per job and counts towards the run's page cap. Page bodies stay in memory.
+ *
+ * A long wait for the rate limit hands the job back only when nothing would be lost. Starting over repeats the
+ * requests already made, which use up the slot the job was waiting for: it would hand itself back for ever.
  */
 export class PageLoader {
   private readonly memo = new Map<string, Promise<LoadedPage | null>>();
@@ -44,6 +49,8 @@ export class PageLoader {
   // Page keys that only redirect to another website, and the address there. That address is never requested.
   readonly leadsTo = new Map<string, string>();
   fetchedCount = 0;
+  // A request has been made that starting over would repeat.
+  private underway = false;
 
   // Pages loaded so far in this job, keyed by page key; their DOMs are still in memory.
   loadedPages(): Map<string, LoadedPage> {
@@ -76,11 +83,11 @@ export class PageLoader {
    * cap. Null when it may not be fetched or isn't there: a missing logo never fails the run. A cancelled run, an
    * emergency stop or a paused website still stops it.
    *
-   * Waits for the rate limit here, however slow the website asks us to be. Handing the job back instead would start
-   * the stage over without the images it had already read: with a second image to try, it would never finish.
+   * Waits for the rate limit here from the first image on: this stage has already matched the businesses.
    */
   async fetchImage(url: string): Promise<Buffer | null> {
     const settings = await this.deps.settings.get();
+    this.underway = true;
     try {
       const response = await this.deps.fetcher.fetch(url, {
         purpose: 'image',
@@ -90,9 +97,8 @@ export class PageLoader {
           await this.deps.gate.assertRequestAllowed(hop, {
             ...this.gateContext(),
             logo: true,
-            throttle: (robotsTxt) => this.throttle(robotsTxt, false, LOGO_LIMITS.maxWaitMs),
           });
-          await this.throttle(hop, true, LOGO_LIMITS.maxWaitMs);
+          await this.throttle(hop, true);
         },
       });
       if (response.status < 200 || response.status >= 300 || !response.raw?.length) return this.skip(url, `answered ${response.status}`);
@@ -157,7 +163,7 @@ export class PageLoader {
 
   // robots.txt requests use the plain rate limit; page requests also honour a stricter Crawl-delay,
   // read from the cache the gate has just filled (never fetched here, which would recurse).
-  private async throttle(url: URL, withCrawlDelay = false, inlineMaxMs?: number): Promise<void> {
+  private async throttle(url: URL, withCrawlDelay = false): Promise<void> {
     const policy = await this.deps.gate.crawlPolicyFor(url.hostname);
     let interval = policy.rateLimitMs;
     if (withCrawlDelay) {
@@ -166,8 +172,9 @@ export class PageLoader {
     }
     await this.deps.rateLimiter.acquire(DomainRateLimiter.key(registrableDomainOf(url.hostname)), interval, {
       signal: this.ctx.signal,
-      inlineMaxMs,
+      inlineMaxMs: this.underway ? CRAWL_DEFAULTS.inPlaceWaitMaxMs : CRAWL_DEFAULTS.inlineDelayMaxMs,
     });
+    this.underway = true;
   }
 
   private async fetchPage(url: string, key: string): Promise<LoadedPage | null> {
@@ -185,6 +192,7 @@ export class PageLoader {
     }
 
     const settings = await this.deps.settings.get();
+    if (this.ctx.resumesBetweenPages) this.underway = false;
     let response: SafeFetchResult;
     let lastHop = target;
     try {

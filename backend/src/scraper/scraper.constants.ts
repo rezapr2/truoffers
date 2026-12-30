@@ -29,8 +29,6 @@ export const LOGO_LIMITS = {
   size: 512,
   // Images tried per run at most
   maxTries: 4,
-  // Waits for a slow website's rate limit happen in the job, up to the longest there is (a 60 s crawl delay)
-  maxWaitMs: 61_000,
 } as const;
 
 export const ROBOTS_LIMITS = {
@@ -50,6 +48,9 @@ export const CRAWL_DEFAULTS = {
   pageCap: 50,
   // Waits up to this long are awaited inline; longer waits move the job to the delayed set.
   inlineDelayMaxMs: 2_000,
+  // A job that would lose what it has read by starting over waits in place instead, up to the longest wait there
+  // is (a 60 s crawl delay).
+  inPlaceWaitMaxMs: 61_000,
   pausedRecheckMs: 15 * 60 * 1000,
 } as const;
 
