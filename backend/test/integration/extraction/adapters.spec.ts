@@ -125,7 +125,7 @@ describe('built-in adapters on fixture sites', () => {
         discountPercentage: 20,
         promoCode: 'PIZZA20',
         minimumOrder: 20,
-        endDate: '2026-12-31',
+        endDate: '2099-12-31',
         extractionMethod: 'jsonld',
         adapterId: 'generic-jsonld',
         adapterVersion: '1.0.0',
