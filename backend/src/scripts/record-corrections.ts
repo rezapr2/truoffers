@@ -56,6 +56,14 @@ export const ADDRESS_CORRECTIONS: Correction[] = [
   },
 ];
 
+// Listed under their county before towns were checked. Both are in Birmingham, by their postcodes.
+export const TOWN_CORRECTIONS: Correction[] = [
+  // Pizza Marinos, B14 6EB
+  { collection: 'businesses', id: '6b33eeb48bb726395c54c0e2', was: { town: 'West Midlands' }, set: { town: 'Birmingham' } },
+  // Krispyz, B44 8PX
+  { collection: 'businesses', id: '6b3538912f8ec8d60a869297', was: { town: 'West Midlands' }, set: { town: 'Birmingham' } },
+];
+
 /** How many of them were still wrong, and are put right. */
 export async function correctRecords(db: mongoose.mongo.Db, corrections = RECORD_CORRECTIONS): Promise<number> {
   let corrected = 0;

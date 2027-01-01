@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ADDRESS_CORRECTIONS, correctBadgeWording, correctEmailWording, correctRecords } from '../../src/scripts/record-corrections';
+import { ADDRESS_CORRECTIONS, correctBadgeWording, correctEmailWording, correctRecords, TOWN_CORRECTIONS } from '../../src/scripts/record-corrections';
 import { connectTestMongo, disconnectTestMongo, resetTestMongo } from '../helpers/mongo';
 
 describe('correcting the live records found wrong', () => {
@@ -54,6 +54,18 @@ describe('correcting the live records found wrong', () => {
     expect((await business(stanley))?.address).toBe('20 Stanley Rd');
     expect(await business(santinos)).toMatchObject({ address: 'Unit 9b Premier Trading Estate, Dartmouth Middleway', town: 'Birmingham' });
     expect(await correctRecords(db(), ADDRESS_CORRECTIONS)).toBe(0);
+  });
+
+  it('moves the two listed under their county to their town, unless edited since', async () => {
+    const [marinos, krispyz] = ['6b33eeb48bb726395c54c0e2', '6b3538912f8ec8d60a869297'].map(id);
+    await db().collection('businesses').insertMany([
+      { _id: marinos, slug: 'pizza-marinos', address: '299A Alcester Road South, Kings Heath', town: 'West Midlands' },
+      { _id: krispyz, slug: 'krispyz', address: '130 Hawthorn Road, Birmingham', town: 'Kingstanding' },
+    ]);
+    expect(await correctRecords(db(), TOWN_CORRECTIONS)).toBe(1);
+    expect(await business(marinos)).toMatchObject({ address: '299A Alcester Road South, Kings Heath', town: 'Birmingham' });
+    expect((await business(krispyz))?.town).toBe('Kingstanding');
+    expect(await correctRecords(db(), TOWN_CORRECTIONS)).toBe(0);
   });
 
   it('leaves a record alone that was edited since', async () => {

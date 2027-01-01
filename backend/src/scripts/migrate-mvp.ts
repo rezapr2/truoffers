@@ -59,7 +59,7 @@ import { User, UserSchema } from '../schemas/user.schema';
 import { registrableDomain } from '../common/order-link';
 import { offerLinkFor } from '../scraper/lifecycle/offer-mapping';
 import { titleBackfillOf, unnamedCandidateFlags } from './offer-title-backfill';
-import { ADDRESS_CORRECTIONS, correctBadgeWording, correctEmailWording, correctRecords, RECORD_CORRECTIONS } from './record-corrections';
+import { ADDRESS_CORRECTIONS, correctBadgeWording, correctEmailWording, correctRecords, RECORD_CORRECTIONS, TOWN_CORRECTIONS } from './record-corrections';
 import { comparableCuisine, cuisineSeoText, loadDotEnv, MVP_PLANS, STARTER_AREAS, STARTER_CUISINES, STARTER_BLOG_POSTS, STARTER_FAQS, STARTER_HELP_PAGES, SUPPLIER_PLANS } from '../seed/mvp-defaults';
 
 loadDotEnv();
@@ -395,6 +395,9 @@ async function main() {
 
   // 9g. The same, for the emails an admin has edited
   await once(db, 'badge-wording-emails-v1', async () => `${await correctEmailWording(db)} edited email(s) name the badge as it reads now`);
+
+  // 9h. The same as 9e, for two listed under their county
+  await once(db, 'town-corrections-v1', async () => `${await correctRecords(db, TOWN_CORRECTIONS)} of ${TOWN_CORRECTIONS.length} wrong town(s) corrected`);
 
   // 10. Indexes (create only; nothing is dropped)
   const models: [string, Schema<any>][] = [
