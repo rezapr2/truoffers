@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import * as webpush from 'web-push';
 import { PushSubscription, PushSubscriptionDocument } from '../schemas/push-subscription.schema';
-import { AppDevice, AppDeviceDocument } from '../schemas/app-device.schema';
+import { AppDevice, AppDeviceDocument, CUSTOMER_APP } from '../schemas/app-device.schema';
 import { AppPushChannel, FcmService } from './fcm.service';
 
 export interface PushMessage {
@@ -93,7 +93,7 @@ export class PushService {
     if (userIds.length === 0) return new Set();
     const [web, app] = await Promise.all([
       this.ready ? this.subs.distinct('userId', { userId: { $in: userIds } }) : Promise.resolve([]),
-      this.fcm.enabled ? this.appDevices.distinct('userId', { userId: { $in: userIds }, followAlerts: true }) : Promise.resolve([]),
+      this.fcm.enabled ? this.appDevices.distinct('userId', { userId: { $in: userIds }, followAlerts: true, ...CUSTOMER_APP }) : Promise.resolve([]),
     ]);
     return new Set([...web, ...app].map(String));
   }
@@ -112,7 +112,7 @@ export class PushService {
     if (!this.fcm.enabled) return [];
     const channel = message.appChannel ?? 'followed_takeaways';
     try {
-      const ids = await this.appDevices.distinct('installationId', { userId: new Types.ObjectId(String(userId)), ...takesAlerts(channel) });
+      const ids = await this.appDevices.distinct('installationId', { userId: new Types.ObjectId(String(userId)), ...CUSTOMER_APP, ...takesAlerts(channel) });
       return await this.fcm.send(ids, {
         title: message.title,
         body: message.body,

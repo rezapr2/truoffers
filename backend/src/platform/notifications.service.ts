@@ -2,10 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { BusinessMemberRole } from '../common/enums';
+import { AppDevice, AppDeviceDocument } from '../schemas/app-device.schema';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { Notification, NotificationDocument } from '../schemas/notification.schema';
 import { User, UserDocument } from '../schemas/user.schema';
 import { EmailService } from './email.service';
+import { FcmService } from './fcm.service';
 
 export interface NotifyInput {
   type: string;
@@ -17,7 +19,7 @@ export interface NotifyInput {
   email?: { template: string; vars?: Record<string, unknown> };
 }
 
-/** In-app notifications plus the matching email, for users or for the people who run a business. */
+/** In-app notifications plus the matching email and push to TruOffers Business, for users or for the people who run a business. */
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -26,7 +28,9 @@ export class NotificationsService {
     @InjectModel(Notification.name) private readonly model: Model<NotificationDocument>,
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
     @InjectModel(Business.name) private readonly businesses: Model<BusinessDocument>,
+    @InjectModel(AppDevice.name) private readonly devices: Model<AppDeviceDocument>,
     private readonly email: EmailService,
+    private readonly fcm: FcmService,
   ) {}
 
   async notifyUsers(userIds: Array<Types.ObjectId | string>, input: NotifyInput) {
@@ -46,10 +50,30 @@ export class NotificationsService {
         link: input.link,
       })),
     );
+    // Not waited for: whoever caused this shouldn't wait for Google
+    void this.pushToBusinessApp(recipients.map((user) => user._id), input);
     if (input.email) {
       for (const user of recipients) {
         await this.email.send({ to: user.email, template: input.email.template, vars: input.email.vars });
       }
+    }
+  }
+
+  /** The same message on the phones where these people are signed in to TruOffers Business. Never throws. */
+  async pushToBusinessApp(userIds: Types.ObjectId[], input: NotifyInput): Promise<string[]> {
+    if (!this.fcm.enabled || userIds.length === 0) return [];
+    try {
+      const phones = await this.devices.distinct('installationId', { userId: { $in: userIds }, app: 'business' });
+      return await this.fcm.send(phones, {
+        title: input.title,
+        body: input.body ?? '',
+        channel: 'business_updates',
+        // What the app opens when it is tapped: the same page as the message in the inbox
+        data: { ...(input.link ? { link: input.link } : {}), ...(input.businessId ? { businessId: String(input.businessId) } : {}) },
+      });
+    } catch (err) {
+      this.logger.warn(`Push to the business app failed (${input.type}): ${(err as Error).message}`);
+      return [];
     }
   }
 

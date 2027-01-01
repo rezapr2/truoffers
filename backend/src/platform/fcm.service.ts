@@ -4,8 +4,8 @@ import { importPKCS8, SignJWT } from 'jose';
 import { Model } from 'mongoose';
 import { AppDevice, AppDeviceDocument } from '../schemas/app-device.schema';
 
-/** The app's notification channels (android/app/.../push/NotificationChannels.kt). */
-export type AppPushChannel = 'nearby_offers' | 'followed_takeaways';
+/** The apps' notification channels (android/app/.../push/NotificationChannels.kt, android/business/.../push/Push.kt). */
+export type AppPushChannel = 'nearby_offers' | 'followed_takeaways' | 'business_updates';
 
 export interface AppPushMessage {
   title: string;

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TruOffers Business</string>
+    <string name="channel_updates">Updates about your takeaway</string>
+    <string name="channel_updates_description">Offers going live, checks, reports, bookings and messages from our team</string>
+</resources>

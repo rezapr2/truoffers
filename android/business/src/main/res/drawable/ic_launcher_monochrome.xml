@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The % mark as drawn in the app's design (100 x 100), inside the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="220"
+    android:viewportHeight="220">
+    <group android:translateX="60" android:translateY="60">
+        <path android:fillColor="#FFFFFF" android:pathData="M7,24 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M59,76 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0 Z" />
+        <path android:pathData="M78,12 L22,88" android:strokeColor="#FFFFFF" android:strokeLineCap="round" android:strokeWidth="13" />
+    </group>
+</vector>

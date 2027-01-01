@@ -15,3 +15,4 @@ captures/
 
 # Firebase config differs per environment; see README "Android app"
 /app/google-services.json
+/business/google-services.json

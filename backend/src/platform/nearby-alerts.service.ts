@@ -5,7 +5,7 @@ import { Model, Types } from 'mongoose';
 import { BusinessStatus } from '../common/enums';
 import { offerSlug } from '../common/public-offer';
 import { DEFAULT_SEARCH_RADIUS_MILES, METRES_PER_MILE } from '../common/search-radius';
-import { AppDevice, AppDeviceDocument } from '../schemas/app-device.schema';
+import { AppDevice, AppDeviceDocument, CUSTOMER_APP } from '../schemas/app-device.schema';
 import { Business, BusinessDocument } from '../schemas/business.schema';
 import { FcmService } from './fcm.service';
 
@@ -116,7 +116,7 @@ export class NearbyAlertsService {
           distanceField: 'distanceMeters',
           maxDistance: Math.min(NEARBY_MAX_RADIUS_MILES, searchRadiusMiles) * METRES_PER_MILE,
           spherical: true,
-          query: { nearbyAlerts: true, ...cuisineMatch },
+          query: { nearbyAlerts: true, ...CUSTOMER_APP, ...cuisineMatch },
         },
       },
       { $match: { $expr: { $lte: ['$distanceMeters', { $multiply: ['$radiusMiles', METRES_PER_MILE] }] } } },

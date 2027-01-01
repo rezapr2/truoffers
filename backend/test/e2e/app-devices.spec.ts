@@ -3,11 +3,15 @@ import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type { Server } from 'node:http';
-import { Connection, Model } from 'mongoose';
+import { Connection, Model, Types } from 'mongoose';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { Role } from '../../src/common/enums';
+import { AppPushMessage, FcmService } from '../../src/platform/fcm.service';
+import { NearbyAlertsService } from '../../src/platform/nearby-alerts.service';
+import { NotificationsService } from '../../src/platform/notifications.service';
+import { PushService } from '../../src/platform/push.service';
 import { AppDevice } from '../../src/schemas/app-device.schema';
 import { Category } from '../../src/schemas/category.schema';
 import { User } from '../../src/schemas/user.schema';
@@ -15,6 +19,8 @@ import { User } from '../../src/schemas/user.schema';
 // Firebase installation IDs (22 URL-safe base64 characters)
 const FID = 'cAbCdEfGhIjKlMnOpQr_-1';
 const NEW_FID = 'dZyXwVuTsRqPoNmLkJiH_2';
+const OLD_FID = 'eOlDrEcOrDwItHnOaPpX_3';
+const SHOP_FID = 'fShOpOwNeRsPhOnEaBcD_4';
 
 /**
  * The Android app's phones: they register with or without an account, carry their own area and preferences for
@@ -29,6 +35,7 @@ describe('Android app devices', () => {
   let customerToken: string;
   let ownerToken: string;
   let customerId: string;
+  let ownerId: string;
 
   // The device routes allow 20 requests a minute per IP; each call here comes from its own address
   let ip = 0;
@@ -59,6 +66,7 @@ describe('Android app devices', () => {
       { name: 'Owen', email: 'owen@shop.test', role: Role.BUSINESS_OWNER, passwordHash: 'x' },
     ]);
     customerId = String(customer._id);
+    ownerId = String(owner._id);
     const jwt = app.get(JwtService);
     customerToken = jwt.sign({ sub: customerId, email: customer.email, role: Role.CUSTOMER, name: customer.name });
     ownerToken = jwt.sign({ sub: String(owner._id), email: owner.email, role: Role.BUSINESS_OWNER, name: owner.name });
@@ -158,6 +166,50 @@ describe('Android app devices', () => {
 
     await request(http).post('/api/auth/session/renew').set('X-Forwarded-For', from()).set('Authorization', `Bearer ${ownerToken}`).expect(403);
     await request(http).post('/api/auth/session/renew').set('X-Forwarded-For', from()).expect(401);
+  });
+
+  it("keeps the business app's phones apart from the customers' app", async () => {
+    // It has no place or offer alerts, whatever it sends
+    const res = await put({ installationId: SHOP_FID, app: 'business', lat: 53.8, lng: -1.55, area: 'LS1', cuisines: ['pizza'], nearbyAlerts: true, followAlerts: true, device: 'Pixel 9' }, ownerToken).expect(200);
+    expect(res.body).toMatchObject({ linked: true, area: null, cuisines: [], nearbyAlerts: false, followAlerts: false });
+    const saved = await devices.findOne({ installationId: SHOP_FID }).lean();
+    expect(saved).toMatchObject({ app: 'business', device: 'Pixel 9' });
+    expect(saved?.location).toBeUndefined();
+    await put({ installationId: SHOP_FID, app: 'admin' }, ownerToken).expect(400);
+
+    // An app that doesn't say which it is is the customers'
+    await put({ installationId: FID, lat: 53.8, lng: -1.55 }, ownerToken).expect(200);
+    expect((await devices.findOne({ installationId: FID }).lean())?.app).toBe('customer');
+  });
+
+  it("sends the owner's messages to the business app only, and customers' alerts to the other one only", async () => {
+    const sends: { ids: string[]; message: AppPushMessage }[] = [];
+    const fcm = app.get(FcmService);
+    const enabled = jest.spyOn(fcm, 'enabled', 'get').mockReturnValue(true);
+    const send = jest.spyOn(fcm, 'send').mockImplementation(async (ids, message) => {
+      sends.push({ ids, message: typeof message === 'function' ? message(ids[0]) : message });
+      return ids;
+    });
+    // A record from before there were two apps doesn't say which one it is
+    await devices.collection.insertOne({ installationId: OLD_FID, userId: new Types.ObjectId(ownerId), nearbyAlerts: true, followAlerts: true, radiusMiles: 5, cuisines: [], categoryIds: [], location: { type: 'Point', coordinates: [-1.55, 53.8] } });
+    // Even one left with its alerts on
+    await devices.collection.updateOne({ installationId: SHOP_FID }, { $set: { nearbyAlerts: true, followAlerts: true, location: { type: 'Point', coordinates: [-1.55, 53.8] } } });
+
+    const businessId = new Types.ObjectId();
+    await app.get(NotificationsService).notifyUsers([ownerId], { type: 'offer_approved', title: 'Your offer is live', body: '20% off', link: '/dashboard/offers', businessId });
+    for (let i = 0; i < 50 && sends.length === 0; i++) await new Promise((done) => setTimeout(done, 20));
+    expect(sends).toEqual([{ ids: [SHOP_FID], message: { title: 'Your offer is live', body: '20% off', channel: 'business_updates', data: { link: '/dashboard/offers', businessId: String(businessId) } } }]);
+
+    sends.length = 0;
+    await app.get(PushService).sendToUser(ownerId, { title: 'New offer', body: 'x', url: '/offer/1' });
+    expect(sends[0].ids.sort()).toEqual([FID, OLD_FID].sort());
+    expect([...(await app.get(PushService).usersWithDevices([new Types.ObjectId(ownerId)]))]).toEqual([ownerId]);
+    const near = await app.get(NearbyAlertsService).recipients([-1.55, 53.8], [], 5);
+    expect(near.map((d) => d.installationId).sort()).toEqual([FID, OLD_FID].sort());
+
+    send.mockRestore();
+    enabled.mockRestore();
+    await devices.deleteMany({ installationId: { $in: [FID, OLD_FID, SHOP_FID] } });
   });
 
   it("deleting the account deletes the person's phones too", async () => {

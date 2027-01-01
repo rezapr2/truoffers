@@ -7,11 +7,21 @@ export type AppDeviceDocument = HydratedDocument<AppDevice>;
 export const APP_DEVICE_PLATFORMS = ['android'] as const;
 export type AppDevicePlatform = (typeof APP_DEVICE_PLATFORMS)[number];
 
+/** The customers' app, or TruOffers Business for the people who run a takeaway. */
+export const APP_DEVICE_APPS = ['customer', 'business'] as const;
+export type AppDeviceApp = (typeof APP_DEVICE_APPS)[number];
+
+/** Phones with the customers' app. Records from before there were two apps don't say which one they have. */
+export const CUSTOMER_APP = { app: { $ne: 'business' } } as const;
+
 /**
  * A phone with the TruOffers app that can receive push notifications (Firebase Cloud Messaging, addressed by the app's
  * Firebase installation ID: FCM moved from registration tokens to installation IDs in 2026). Visitors don't need
  * an account: the phone keeps its own area and preferences for "new offers near you". When someone signs in on it,
  * `userId` links it so "a takeaway you follow posted an offer" reaches it too; signing out unlinks it.
+ *
+ * TruOffers Business is a second app with its own record on the same phone: it gets what is in the owner's inbox
+ * (NotificationsService), never customers' offer alerts, and it has no place or cuisines.
  *
  * Data minimisation: the position is the centre the visitor chose, rounded to about 1 km, and a phone not seen for
  * 90 days is deleted (AppDevicesService.forgetIdle).
@@ -24,6 +34,9 @@ export class AppDevice {
 
   @Prop({ type: String, enum: APP_DEVICE_PLATFORMS, default: 'android' })
   platform: AppDevicePlatform;
+
+  @Prop({ type: String, enum: APP_DEVICE_APPS, default: 'customer' })
+  app: AppDeviceApp;
 
   @Prop({ type: SchemaTypes.ObjectId, ref: 'User', index: true })
   userId?: Types.ObjectId;

@@ -719,10 +719,11 @@ choices, to `PUT /api/app/devices`; the API sends through FCM's HTTP v1 API (`fi
 
 Without Firebase set up, the app and API work and simply send no push. To turn it on:
 
-1. Create a Firebase project and add an Android app with the package `uk.co.truoffers.app` (add
-   `uk.co.truoffers.app.debug` and `.staging` too to get push in those builds).
-2. Download `google-services.json` into `android/app/` (it's gitignored; the build applies the Google services plugin
-   only when the file is there) and rebuild.
+1. The Firebase project is `truoffers-app` (Spark plan, free). Both Android apps are in it, each with its `.debug` and
+   `.staging` packages, so those builds get push too.
+2. On a new computer, download `google-services.json` (Project settings, General, Your apps) into `android/app/` and
+   `android/business/`. One file covers all six packages, so it is the same for both. It's gitignored; the build applies
+   the Google services plugin only when the file is there.
 3. In Project settings, Service accounts, generate a private key. Put the file in `FIREBASE_SERVICE_ACCOUNT` in the
    VPS `.env` (one line of JSON, or `base64 -i key.json | tr -d '\n'`) and restart: `docker compose up -d api`.
 4. Check it: in the app, follow a takeaway, then publish an offer for it from the dashboard. The phone gets
@@ -754,6 +755,74 @@ Customers stay signed in on the app: it swaps a day-old session for a fresh one 
 - The privacy policy (`/privacy`) describes the app; have it reviewed before launch.
 - Target SDK is 36, as Google Play currently requires. Moving to 37 needs a test pass for Android 17's behaviour
   changes.
+
+## Business app
+
+A second, separate Android app for takeaway owners and their staff, in `android/business/` (Gradle module `:business`).
+It has its own name (TruOffers Business), icon, app id and Google Play listing, and shares no code with the customers'
+app. It does what the website's dashboard does, through the same API: claim and verify a takeaway, post offers, see
+stats, edit the page, hours, photos and team, book promotions, manage the plan and talk to support.
+
+Kotlin, Jetpack Compose and Material 3, light only. `core/` has the rules without Android in them (hours, dates, offer
+wording), `data/` the Retrofit client, session and repositories, `push/` the notifications, and `ui/` the theme, the
+shared parts (`components/`) and one file per group of screens (`screens/`). `AppContainer` passes dependencies in by
+hand. Staff don't see the plan, promotions or extras, as on the website.
+
+### Run it
+
+Same tools as the customers' app above.
+
+```bash
+cd backend && npm run start:dev                 # the API on :4000
+cd android && ./gradlew :business:installDebug  # onto the running emulator
+```
+
+`-Ptruoffers.apiUrl=` and `-Ptruoffers.siteUrl=` point a debug build elsewhere; `-Ptruoffers.stagingApiUrl=` and
+`-Ptruoffers.stagingSiteUrl=` do the same for staging.
+
+| Build | App id |
+| --- | --- |
+| `debug` | `uk.co.truoffers.business.debug` |
+| `staging` (release code, debug key) | `uk.co.truoffers.business.staging` |
+| `release` | `uk.co.truoffers.business`: `./gradlew :business:bundleRelease` |
+
+Release signing reads the same `android/keystore.properties` as the customers' app. **The app id
+`uk.co.truoffers.business` can't change once the app is on Google Play.**
+
+Tests and checks: `./gradlew :business:testDebugUnitTest :business:lintDebug`.
+
+### Push notifications
+
+Owners get the messages of their dashboard inbox (offer approved, new follower, a reply from support) as
+notifications too. It is in the same Firebase project as the customers' app and uses the same key on the API: see
+"Push notifications (Firebase)" above. Without `android/business/google-services.json` the app works without push.
+
+Both apps' phones are in `app_devices`; `app: 'business'` marks the owners'. Such a phone is stored without a place,
+cuisines or offer alerts, gets only its owner's messages, and is deleted by the same rules (gone, unseen for 90 days,
+signed out, account deleted). Customer alerts skip it.
+
+### Google sign-in
+
+The button shows only in builds with `-Ptruoffers.googleClientId=` set to the website's `GOOGLE_CLIENT_ID`. In the same
+Google Cloud project, add an Android OAuth client for the app id and the signing key's SHA-1.
+
+### Before publishing on Google Play
+
+- **Payments.** Plans, promotions and extras are paid for on Stripe's page, opened from the app. Google's
+  [payments policy](https://support.google.com/googleplay/android-developer/answer/9858738) asks for Google Play's own
+  billing for subscriptions to business software sold inside an app, and doesn't allow links to another way to pay,
+  outside the programmes it lists. Settle this before sending the app for review: take the buying out of the app (an
+  app may say "go to our website to upgrade" without a link), or join a programme that covers the UK.
+- Data safety form: name, email address, phone number (text codes), photos and files the owner uploads, and device or
+  other IDs (the Firebase installation ID, for push). Accounts can be closed in the app: Shop, Sign-in security.
+- The privacy policy (`/privacy`) must cover this app as well.
+- Google's reviewers need a sign-in: make them an account with a verified takeaway.
+
+### Different from the website
+
+- Done-for-you setup and social posts and videos open the website to order.
+- A takeaway already verified on Foodbell is claimed on the website; the app has the usual proof only.
+- Owners sign in again after 7 days: only customers' sessions are renewed.
 
 ## Foodbell integration
 

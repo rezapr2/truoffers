@@ -22,7 +22,7 @@ import { Model, Types } from 'mongoose';
 import { CurrentUser, Public } from '../common/decorators';
 import { geocodePostcode, outwardCode } from '../common/postcode.util';
 import { FcmService } from '../platform/fcm.service';
-import { APP_DEVICE_PLATFORMS, AppDevice, AppDeviceDocument, AppDevicePlatform } from '../schemas/app-device.schema';
+import { APP_DEVICE_APPS, APP_DEVICE_PLATFORMS, AppDevice, AppDeviceApp, AppDeviceDocument, AppDevicePlatform } from '../schemas/app-device.schema';
 import { Category, CategoryDocument, CategorySchema } from '../schemas/category.schema';
 import { NEARBY_MAX_RADIUS_MILES } from '../platform/nearby-alerts.service';
 
@@ -38,6 +38,8 @@ export class RegisterDeviceDto {
   // The phone's previous ID after Firebase gave it a new one (restored backup, cleared data): that record is removed
   @IsOptional() @IsString() @Matches(INSTALLATION_ID) previousInstallationId?: string;
   @IsOptional() @IsIn(APP_DEVICE_PLATFORMS) platform?: AppDevicePlatform;
+  // TruOffers Business says so; the customers' app doesn't send this
+  @IsOptional() @IsIn(APP_DEVICE_APPS) app?: AppDeviceApp;
 
   // Where "near you" is: a position (the app looks postcodes up itself), or a postcode for us to look up
   @ValidateIf((o: RegisterDeviceDto) => o.lng !== undefined) @IsLatitude() lat?: number;
@@ -74,8 +76,21 @@ export class AppDevicesService {
    * The app sends its whole state each time something changes and when it opens: its installation ID, where "near you" is,
    * the distance, cuisines and which alerts are on. A signed-in request links the phone to the account; one without
    * a session unlinks it. `linked` tells the app which happened, so it can notice a session that has expired.
+   * The business app has no place, cuisines or offer alerts: whatever it sends of those is left out.
    */
-  async register(dto: RegisterDeviceDto, userId?: string) {
+  async register(input: RegisterDeviceDto, userId?: string) {
+    const business = input.app === 'business';
+    const dto: RegisterDeviceDto = business
+      ? {
+          installationId: input.installationId,
+          previousInstallationId: input.previousInstallationId,
+          platform: input.platform,
+          appVersion: input.appVersion,
+          device: input.device,
+          nearbyAlerts: false,
+          followAlerts: false,
+        }
+      : input;
     let location: { type: 'Point'; coordinates: [number, number] } | undefined;
     let area = dto.area?.trim().toUpperCase() || undefined;
     if (area && !DISTRICT.test(area)) area = undefined;
@@ -97,6 +112,7 @@ export class AppDevicesService {
 
     const set: Record<string, unknown> = {
       platform: dto.platform ?? 'android',
+      app: business ? 'business' : 'customer',
       radiusMiles: dto.radiusMiles ?? 5,
       cuisines,
       categoryIds,
@@ -151,7 +167,7 @@ export class AppDevicesService {
   }
 }
 
-/** The Android app's phones: register (anonymous or signed in) and forget. */
+/** The phones with our Android apps: register (anonymous or signed in) and forget. */
 @Controller('app/devices')
 export class AppDevicesController {
   constructor(private readonly service: AppDevicesService) {}

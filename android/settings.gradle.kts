@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "TruOffers"
 include(":app")
+include(":business")
