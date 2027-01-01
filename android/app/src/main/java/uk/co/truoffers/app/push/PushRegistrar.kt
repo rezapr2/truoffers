@@ -71,11 +71,14 @@ class PushRegistrar(
                 .debounce(800)
                 .collect { bestEffort { sync() } }
         }
-        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) {
-                scope.launch { bestEffort { sync() } }
-            }
-        })
+        // start() runs in the background, and Android only takes lifecycle observers on the main thread
+        scope.launch(Dispatchers.Main) {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    scope.launch { bestEffort { sync() } }
+                }
+            })
+        }
     }
 
     /** FCM registered this phone, with this installation ID (the same as before, or a new one). */
