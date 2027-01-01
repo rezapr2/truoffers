@@ -3,6 +3,9 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 /** The code given to an error page that didn't come from Foodbell's API: a wrong address, or a proxy in front of it. */
 export const NOT_FROM_API = 'NOT_FROM_API';
 
+/** All an owner is told when a sync fails, whatever the cause. The cause is in the log and on the admin's page. */
+export const SYNC_UNFINISHED = 'The last sync didn’t finish. We’ll try again shortly, or use Sync now.';
+
 function ownerMessage(foodbellStatus: number): string {
   if (foodbellStatus === 401 || foodbellStatus === 403) return 'Foodbell did not accept the request from TruOffers. This is a setup problem between the two services, not something you did. Please contact us.';
   if (foodbellStatus === 409) return 'Foodbell could not do this because of the store’s current connection. Check Site settings → TruOffers in your Foodbell dashboard: the store may already be connected to a listing.';

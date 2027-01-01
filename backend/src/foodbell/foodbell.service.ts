@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { plainToInstance } from 'class-transformer';
@@ -9,6 +9,7 @@ import { ClaimsAdminService } from '../claims/claims-admin.service';
 import { ClaimsService } from '../claims/claims.service';
 import { ActorContext } from '../common/actor-context';
 import { BusinessAccessService } from '../common/business-access';
+import { normaliseUkPhone } from '../common/business-identity';
 import { AuthUser } from '../common/decorators';
 import { BusinessMemberRole, ClaimStatus, isVerifiedLevel, OfferStatus, Role, VerificationLevel } from '../common/enums';
 import { ActorKind } from '../common/scraper.enums';
@@ -23,8 +24,8 @@ import { Business, BusinessDocument } from '../schemas/business.schema';
 import { MenuItem, MenuItemDocument } from '../schemas/menu.schema';
 import { Offer, OfferDocument } from '../schemas/offer.schema';
 import { User, UserDocument, UserStatus } from '../schemas/user.schema';
-import { FoodbellError, NOT_FROM_API } from './foodbell.error';
-import { dealToOffer, FoodbellSnapshot, FoodbellStore, offerHash, openingHoursFrom } from './foodbell.mapping';
+import { FoodbellError, NOT_FROM_API, SYNC_UNFINISHED } from './foodbell.error';
+import { dealToOffer, FoodbellSnapshot, FoodbellStore, offerHash, openingHoursFrom, storeAsText } from './foodbell.mapping';
 import { SIGNATURE_HEADER, signRequest, verifyRequest } from './foodbell.signature';
 
 const PROVIDER = 'foodbell';
@@ -36,6 +37,9 @@ const CONNECT_RETRY_MS = 2 * DAY;
 const LOOKUP_TIMEOUT_MS = 6_000;
 // Offer statuses a sync leaves alone: ended, removed, or turned down by a moderator.
 const FINAL = [OfferStatus.EXPIRED, OfferStatus.REMOVED];
+
+/** A detail without what doesn't make it a different one: spacing, capitals, and how a phone number is written. */
+const comparable = (field: string, value: string) => (field === 'phone' && normaliseUkPhone(value)) || value.replace(/\s+/g, '').toLowerCase();
 
 interface FoodbellEvent {
   id: string;
@@ -137,7 +141,7 @@ export class FoodbellService {
   private async callForSnapshot(method: 'GET' | 'POST', path: string, body?: unknown): Promise<FoodbellSnapshot> {
     const snapshot = await this.call<Partial<FoodbellSnapshot>>(method, path, body);
     if (!snapshot.store?.id) throw this.refused(method, path, 200, NOT_FROM_API, 'The answer has no store in it. Is the Foodbell API address right?');
-    return snapshot as FoodbellSnapshot;
+    return { ...snapshot, store: storeAsText(snapshot.store) } as FoodbellSnapshot;
   }
 
   /** Stores with this phone number, web address, or postcode and name. Foodbell answers with none when none fit. */
@@ -168,7 +172,7 @@ export class FoodbellService {
       status: fb.status,
       connectedAt: fb.connectedAt ?? null,
       lastSyncAt: fb.lastSyncAt ?? null,
-      lastSyncError: fb.lastSyncError ?? null,
+      lastSyncError: fb.lastSyncError ? SYNC_UNFINISHED : null,
       summary: fb.lastSyncSummary ?? null,
     };
   }
@@ -212,7 +216,8 @@ export class FoodbellService {
       throw err;
     }
     const linked = await this.link(business, snapshot, user.userId);
-    await this.apply(linked, snapshot);
+    // Connected even if this fails: it is tried again, and the page says it didn't finish
+    await this.apply(linked, snapshot).catch((err: Error) => this.syncFailed(linked, err));
     return this.status(businessId, user);
   }
 
@@ -280,7 +285,7 @@ export class FoodbellService {
     const business = user ? await this.access.load(businessId, user, 'owner', { write: true }) : await this.businesses.findById(businessId);
     if (!business) throw new NotFoundException('Business not found');
     if (business.foodbell?.status !== 'connected') throw new BadRequestException('This business is not connected to Foodbell');
-    await this.sync(business, true);
+    await this.sync(business, user ? 'owner' : 'admin');
     const fresh = await this.businesses.findById(business._id).lean();
     return this.publicConnection(fresh!);
   }
@@ -300,7 +305,8 @@ export class FoodbellService {
   // Sync
   // ---------------------------------------------------------------------------------------------------
 
-  private async sync(business: BusinessDocument, rethrow = false) {
+  /** `waiting` is who asked for it and is told when it fails. */
+  private async sync(business: BusinessDocument, waiting?: 'owner' | 'admin') {
     const storeId = business.foodbell!.storeId;
     try {
       const snapshot = await this.callForSnapshot('GET', `/partners/truoffers/stores/${storeId}/snapshot?businessId=${business._id}`);
@@ -308,18 +314,31 @@ export class FoodbellService {
     } catch (err) {
       if (err instanceof FoodbellError && err.foodbellStatus === 404 && err.foodbellCode === 'NOT_CONNECTED') {
         await this.markDisconnected(business, 'Disconnected in Foodbell');
-        if (rethrow) throw new BadRequestException('Foodbell says this store is no longer connected.');
+        if (waiting) throw new BadRequestException('Foodbell says this store is no longer connected.');
         return;
       }
       await this.syncFailed(business, err as Error);
-      if (rethrow) throw err;
+      if (waiting === 'owner') throw new ServiceUnavailableException(SYNC_UNFINISHED);
+      if (waiting) throw err;
     }
   }
 
   private async syncFailed(business: BusinessDocument, err: Error) {
     const reason = err instanceof FoodbellError ? err.reason : err.message;
     await this.businesses.updateOne({ _id: business._id }, { $set: { 'foodbell.lastSyncError': reason.slice(0, 300) } });
-    this.logger.warn(`Foodbell sync for ${String(business._id)} failed: ${reason}`);
+    this.logFailure(`Foodbell sync for ${String(business._id)} failed`, err, reason);
+  }
+
+  /** An error we didn't expect is a fault of ours: logged with where it happened. */
+  private logFailure(what: string, err: Error, reason = err.message) {
+    if (err instanceof HttpException) this.logger.warn(`${what}: ${reason}`);
+    else this.logger.error(`${what}: ${reason}`, err.stack);
+  }
+
+  /** Why one part of a sync was left out, for the owner's page. Only messages written for people are shown there. */
+  private leftOut(what: string, err: Error): string {
+    this.logFailure(what, err);
+    return err instanceof HttpException ? err.message : 'Something went wrong on our side with this one';
   }
 
   /** An owner of the business, to act as: the one who connected it while they still own it. */
@@ -384,7 +403,7 @@ export class FoodbellService {
         // Left out, or it would be refused along with everything else in the profile
         if (field === 'town' && !(await isTownNear(value, business.postcode))) summary.skipped.push({ id: 'town', title: 'Town', reason: `“${value}” isn’t a town we can find near ${business.postcode}` });
         else fields[field] = value;
-      } else if (current.replace(/\s+/g, '').toLowerCase() !== value.replace(/\s+/g, '').toLowerCase()) {
+      } else if (comparable(field, current) !== comparable(field, value)) {
         summary.differences.push({ field, listing: current, foodbell: value });
       }
     }
@@ -393,7 +412,7 @@ export class FoodbellService {
       if (hours) await this.businesses.updateOne({ _id: business._id }, { $set: { openingHoursSource: 'foodbell' }, $unset: { openingHoursCheckedAt: 1 } });
     } catch (err) {
       // One bad value (an email Foodbell accepts and we don't, say) must not stop the menu and deals syncing.
-      summary.skipped.push({ id: 'profile', title: 'Profile', reason: (err as Error).message });
+      summary.skipped.push({ id: 'profile', title: 'Profile', reason: this.leftOut(`Foodbell profile for ${String(business._id)} left out`, err as Error) });
     }
 
     // The order link is the store's own Foodbell site. The connection itself proved the owner runs that store
@@ -453,7 +472,7 @@ export class FoodbellService {
           summary.offers.created++;
         }
       } catch (err) {
-        summary.skipped.push({ id: deal.id, title: deal.title, reason: (err as Error).message });
+        summary.skipped.push({ id: deal.id, title: deal.title, reason: this.leftOut(`Foodbell deal ${deal.id} for ${String(business._id)} left out`, err as Error) });
       }
     }
 

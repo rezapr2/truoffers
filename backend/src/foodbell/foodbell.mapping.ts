@@ -66,6 +66,25 @@ export type FoodbellStore = Pick<FoodbellSnapshot['store'], 'id' | 'name' | 'des
   ownerEmail?: string | null;
 };
 
+const text = (value: unknown): string | null => (value === null || value === undefined || value === '' ? null : String(value));
+
+/**
+ * The store with its details as text, whatever they arrived as. Foodbell reads its settings as JSON, so a phone saved
+ * as "441134960101" can come as a number.
+ */
+export function storeAsText(store: FoodbellSnapshot['store']): FoodbellSnapshot['store'] {
+  return {
+    ...store,
+    name: text(store.name) ?? '',
+    description: text(store.description),
+    address: text(store.address),
+    town: text(store.town),
+    postcode: text(store.postcode),
+    phone: text(store.phone),
+    email: text(store.email),
+  };
+}
+
 const DAY_NAMES: Record<string, string> = { mon: 'monday', tue: 'tuesday', wed: 'wednesday', thu: 'thursday', fri: 'friday', sat: 'saturday', sun: 'sunday' };
 const pounds = (n: number) => (Number.isInteger(n) ? `£${n}` : `£${n.toFixed(2)}`);
 

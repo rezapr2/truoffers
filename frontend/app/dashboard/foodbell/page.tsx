@@ -70,8 +70,8 @@ export default function FoodbellPage() {
     setNotice(null);
     const wasVerified = (business!.verificationLevel ?? 0) >= 2;
     try {
-      const status = await api<{ verified?: boolean }>(`/businesses/${business!._id}/foodbell/${action}`, { method: 'POST', body: JSON.stringify(action === 'connect' ? { code: code.trim() } : {}) });
-      setNotice(action === 'connect' ? `${!wasVerified && status.verified ? `${FOODBELL_VERIFIED} ` : ''}Connected. Your Foodbell menu and deals are on TruOffers.` : action === 'sync' ? 'Synced with Foodbell.' : 'Disconnected from Foodbell.');
+      const status = await api<{ verified?: boolean; connection?: FoodbellStatus['connection'] }>(`/businesses/${business!._id}/foodbell/${action}`, { method: 'POST', body: JSON.stringify(action === 'connect' ? { code: code.trim() } : {}) });
+      setNotice(action === 'connect' ? `${!wasVerified && status.verified ? `${FOODBELL_VERIFIED} ` : ''}${status.connection?.lastSyncError ? 'Connected to Foodbell.' : 'Connected. Your Foodbell menu and deals are on TruOffers.'}` : action === 'sync' ? 'Synced with Foodbell.' : 'Disconnected from Foodbell.');
       setCode('');
       await reload();
       await reloadBusiness();
@@ -111,7 +111,7 @@ export default function FoodbellPage() {
           Once you’ve passed the shop phone check, connecting the Foodbell store for this takeaway verifies you straight away, with no documents and no waiting.
         </Alert>
       )}
-      {connection ? <Connected status={data} connection={connection} /> : <NotConnected status={data} canManage={canManage} code={code} setCode={setCode} busy={busy === 'connect'} onConnect={() => run('connect')} />}
+      {connection ? <Connected status={data} connection={connection} saidAbove={error} /> : <NotConnected status={data} canManage={canManage} code={code} setCode={setCode} busy={busy === 'connect'} onConnect={() => run('connect')} />}
     </DashboardPage>
   );
 }
@@ -185,14 +185,15 @@ function NotConnected({
   );
 }
 
-function Connected({ status, connection }: { status: FoodbellStatus; connection: NonNullable<FoodbellStatus['connection']> }) {
+function Connected({ status, connection, saidAbove }: { status: FoodbellStatus; connection: NonNullable<FoodbellStatus['connection']>; saidAbove: string | null }) {
   const summary = connection.summary;
   const live = status.offers.filter((o) => ['active', 'scheduled'].includes(o.status)).length;
   return (
     <>
-      {connection.lastSyncError && (
-        <Alert tone="warning" title="The last sync didn’t finish" className="mb-5">
-          {connection.lastSyncError} We’ll try again shortly, or use Sync now.
+      {/* A failed "Sync now" has just said the same */}
+      {connection.lastSyncError && connection.lastSyncError !== saidAbove && (
+        <Alert tone="warning" className="mb-5">
+          {connection.lastSyncError}
         </Alert>
       )}
       <StatStrip

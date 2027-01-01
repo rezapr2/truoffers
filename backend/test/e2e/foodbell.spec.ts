@@ -8,8 +8,10 @@ import { Connection, Model, Types } from 'mongoose';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
+import { BusinessesService } from '../../src/businesses/businesses.service';
 import { deriveBusinessIdentity } from '../../src/common/business-identity';
 import { BusinessMemberRole, OfferStatus, Role, SubscriptionStatus, VerificationLevel } from '../../src/common/enums';
+import { SYNC_UNFINISHED } from '../../src/foodbell/foodbell.error';
 import { signRequest } from '../../src/foodbell/foodbell.signature';
 import { MVP_PLANS } from '../../src/seed/mvp-defaults';
 import { AnalyticsEvent } from '../../src/schemas/analytics-event.schema';
@@ -207,17 +209,60 @@ describe('Foodbell integration', () => {
     expect(d1).toMatchObject({ value: 25, displayLabel: '25% off', status: OfferStatus.ACTIVE });
   });
 
-  it('explains a failed "Sync now", and keeps the connection and Foodbell’s reason', async () => {
+  // Foodbell's settings turn a phone saved as digits into a number, which once stopped every sync of that store
+  it('syncs a store whose phone arrives as a number, and knows it for the same phone', async () => {
+    const before = (await businesses.findById(businessId).lean())!.foodbell!.lastSyncAt!;
+    const current = fake.state.snapshot;
+    fake.state.snapshot = { ...current, store: { ...(current.store as object), phone: 441134960101 } };
+    try {
+      const res = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(201);
+      expect(res.body.lastSyncError).toBeNull();
+      expect(new Date(res.body.lastSyncAt).getTime()).toBeGreaterThan(before.getTime());
+      expect(res.body.summary.differences).toEqual([]);
+    } finally {
+      fake.state.snapshot = current;
+    }
+  });
+
+  // What went wrong is for the log and admins, wherever the owner could come across it
+  const expectOwnerSeesOnly = async (message: string | null, hidden: RegExp) => {
+    const page = await request(http).get(`/api/businesses/${businessId}/foodbell`).set(as('owner')).expect(200);
+    expect(page.body.connection.lastSyncError).toBe(message);
+    const dashboard = await request(http).get(`/api/businesses/${businessId}/manage`).set(as('owner')).expect(200);
+    const mine = await request(http).get('/api/businesses/mine').set(as('owner')).expect(200);
+    for (const body of [page.body, dashboard.body, mine.body]) expect(JSON.stringify(body)).not.toMatch(hidden);
+  };
+
+  it('tells the owner only that a sync didn’t finish, and keeps the connection and Foodbell’s reason', async () => {
     fake.state.refuse = { status: 401, body: '{"code":"UNAUTHORIZED","message":"Invalid or missing signature"}' };
     try {
       const res = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(503);
-      expect(res.body.message).toContain('setup problem');
+      expect(res.body.message).toBe(SYNC_UNFINISHED);
       expect((await businesses.findById(businessId).lean())?.foodbell).toMatchObject({ status: 'connected', lastSyncError: 'Invalid or missing signature' });
+      await expectOwnerSeesOnly(SYNC_UNFINISHED, /signature/i);
     } finally {
       fake.state.refuse = null;
     }
     const again = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(201);
     expect(again.body.lastSyncError).toBeNull();
+  });
+
+  it('keeps our own errors from the owner too', async () => {
+    const broken = () => {
+      throw new TypeError('value.replace is not a function');
+    };
+    const menu = jest.spyOn(menuItems, 'deleteMany').mockImplementationOnce(broken);
+    const failed = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(503);
+    menu.mockRestore();
+    expect(failed.body.message).toBe(SYNC_UNFINISHED);
+    await expectOwnerSeesOnly(SYNC_UNFINISHED, /is not a function/);
+
+    // One part of the sync failing is listed on the page as left out, with a reason that is ours to show
+    const profile = jest.spyOn(app.get(BusinessesService), 'update').mockImplementationOnce(broken);
+    const partly = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(201);
+    profile.mockRestore();
+    expect(partly.body.summary.skipped).toContainEqual({ id: 'profile', title: 'Profile', reason: 'Something went wrong on our side with this one' });
+    await expectOwnerSeesOnly(null, /is not a function/);
   });
 
   it('counts orders Foodbell reports, once each, in the owner’s insights', async () => {
@@ -259,5 +304,16 @@ describe('Foodbell integration', () => {
     const res = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(400);
     expect(res.body.message).toContain('no longer connected');
     expect((await businesses.findById(businessId).lean())?.foodbell?.status).toBe('disconnected');
+  });
+
+  it('connects even when the first sync fails, and the next one catches up', async () => {
+    const menu = jest.spyOn(menuItems, 'deleteMany').mockImplementationOnce(() => {
+      throw new TypeError('value.replace is not a function');
+    });
+    const res = await request(http).post(`/api/businesses/${businessId}/foodbell/connect`).set(as('owner')).send({ code: CODE }).expect(201);
+    menu.mockRestore();
+    expect(res.body.connection).toMatchObject({ status: 'connected', lastSyncAt: null, lastSyncError: SYNC_UNFINISHED });
+    const synced = await request(http).post(`/api/businesses/${businessId}/foodbell/sync`).set(as('owner')).expect(201);
+    expect(synced.body).toMatchObject({ lastSyncError: null, lastSyncAt: expect.any(String) });
   });
 });

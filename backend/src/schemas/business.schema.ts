@@ -103,7 +103,16 @@ export class SuspensionReview {
 
 // The business's Foodbell store, when the owner connected it (src/foodbell). Foodbell is the ordering platform
 // the blueprint's §27 hooks point at: profile, hours, menu and deals are mirrored from it.
-@Schema({ _id: false })
+// Why a sync failed is for admins, who read it with lean(): it is left out wherever a business is sent to its team.
+@Schema({
+  _id: false,
+  toJSON: {
+    transform: (_doc: unknown, json: Record<string, unknown>) => {
+      delete json.lastSyncError;
+      return json;
+    },
+  },
+})
 export class FoodbellConnection {
   @Prop({ required: true }) storeId: string;
   @Prop() domain?: string;
